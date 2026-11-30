@@ -890,8 +890,21 @@ func Stop(outputs []string) (StopResult, error) {
 // stopInDir es Stop con el lock ya tomado: lo comparte Apply.
 func stopInDir(dir string, outputs []string) (StopResult, error) {
 	res := StopResult{Stopped: make([]Stopped, 0)}
+	// La salida se recorta igual que en apply (BUG-3): `stop " eDP-1 "` tiene
+	// que encontrar el pidfile que apply guardó como eDP-1.
+	wanted := make([]string, 0, len(outputs))
+	for _, o := range outputs {
+		if v := strings.TrimSpace(o); v != "" {
+			wanted = append(wanted, v)
+		}
+	}
+	if len(outputs) > 0 && len(wanted) == 0 {
+		// Pidió salidas y todas quedaron vacías: eso no es "sin salidas", así
+		// que no puede degenerar en un barrido global.
+		return res, nil
+	}
 	targets := make([]ProcState, 0, 4)
-	if len(outputs) == 0 {
+	if len(wanted) == 0 {
 		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return res, fmt.Errorf("leer %s: %w", dir, err)
@@ -908,19 +921,15 @@ func stopInDir(dir string, outputs []string) (StopResult, error) {
 			targets = append(targets, st)
 		}
 	} else {
-		for _, output := range outputs {
-			wanted := strings.TrimSpace(output)
-			if wanted == "" {
-				continue
-			}
-			st, err := decodeState(pidPath(dir, wanted))
+		for _, out := range wanted {
+			st, err := decodeState(pidPath(dir, out))
 			if err != nil {
 				continue
 			}
 			// Un pidfile copiado o de una versión anterior puede declarar otra
 			// salida: pedir DP-1 no puede bajar el wallpaper de eDP-1 (BUG-2).
-			if strings.TrimSpace(st.Output) != wanted {
-				_ = os.Remove(pidPath(dir, wanted))
+			if strings.TrimSpace(st.Output) != out {
+				_ = os.Remove(pidPath(dir, out))
 				continue
 			}
 			targets = append(targets, st)
@@ -937,11 +946,11 @@ func stopInDir(dir string, outputs []string) (StopResult, error) {
 
 	// El barrido cubre los procesos sin pidfile de una versión anterior.
 	var kill func(output string) bool
-	if len(outputs) == 0 {
+	if len(wanted) == 0 {
 		kill = func(string) bool { return true }
 	} else {
-		want := make(map[string]bool, len(outputs))
-		for _, o := range outputs {
+		want := make(map[string]bool, len(wanted))
+		for _, o := range wanted {
 			want[o] = true
 		}
 		kill = func(output string) bool { return want[output] }
@@ -1081,7 +1090,17 @@ func Status(outputs []string) ([]ProcStatus, error) {
 		return nil, err
 	}
 	states := make([]ProcState, 0, 4)
-	if len(outputs) == 0 {
+	// Mismo recorte que stop/apply: la salida es una sola cadena (BUG-3).
+	wanted := make([]string, 0, len(outputs))
+	for _, o := range outputs {
+		if v := strings.TrimSpace(o); v != "" {
+			wanted = append(wanted, v)
+		}
+	}
+	if len(outputs) > 0 && len(wanted) == 0 {
+		return make([]ProcStatus, 0), nil
+	}
+	if len(wanted) == 0 {
 		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("leer %s: %w", dir, err)
@@ -1097,8 +1116,8 @@ func Status(outputs []string) ([]ProcStatus, error) {
 			states = append(states, st)
 		}
 	} else {
-		for _, output := range outputs {
-			st, err := decodeState(pidPath(dir, output))
+		for _, out := range wanted {
+			st, err := decodeState(pidPath(dir, out))
 			if err != nil {
 				continue
 			}

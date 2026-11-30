@@ -420,7 +420,9 @@ func TestEdgeStopDosVecesEsIdempotente(t *testing.T) {
 }
 
 // TestEdgeStopSalidaDesconocidaNoTocaOtras: pedir una salida que no existe no
-// puede llevarse por delante el wallpaper de otra.
+// puede llevarse por delante el wallpaper de otra. La misma salida con espacios
+// de más sí es eDP-1 y se baja (BUG-3): antes esta lista incluía "eDP-1 ", que
+// es una contradicción con el contrato de apply.
 func TestEdgeStopSalidaDesconocidaNoTocaOtras(t *testing.T) {
 	stubMotorVivo(t)
 	estadoAislado(t)
@@ -431,13 +433,25 @@ func TestEdgeStopSalidaDesconocidaNoTocaOtras(t *testing.T) {
 	t.Cleanup(func() { matarGrupo(t, res.PID) })
 	aislarBarrido(t, res.PID)
 
-	for _, out := range []string{"DP-9", "", "  ", "eDP-1 "} {
+	for _, out := range []string{"DP-9", "", "  "} {
 		if _, err := Stop([]string{out}); err != nil {
 			t.Fatalf("Stop(%q): %v", out, err)
 		}
 		if !pidAlive(res.PID) {
 			t.Fatalf("Stop(%q) mató el wallpaper de eDP-1", out)
 		}
+	}
+
+	// Con espacios de más la salida sigue siendo eDP-1: se recorta y se baja.
+	baja, err := Stop([]string{"eDP-1 "})
+	if err != nil {
+		t.Fatalf("Stop(\"eDP-1 \"): %v", err)
+	}
+	if len(baja.Stopped) != 1 || baja.Stopped[0].Output != "eDP-1" {
+		t.Fatalf("Stop(\"eDP-1 \") = %+v, quería bajar eDP-1", baja.Stopped)
+	}
+	if pidAlive(res.PID) {
+		t.Fatalf("la salida con espacios de más no bajó el wallpaper")
 	}
 }
 
