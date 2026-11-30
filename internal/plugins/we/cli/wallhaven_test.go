@@ -335,7 +335,7 @@ func TestWallhavenSearchFlagsSinValor(t *testing.T) {
 		w.Write([]byte(fixtureCLI))
 	})
 	for _, flag := range []string{"--page", "--query", "--purity", "--categories", "--sorting",
-		"--order", "--res", "--resmode", "--ratios", "--api-key"} {
+		"--order", "--res", "--resmode", "--ratios", "--seed", "--api-key"} {
 		codigo, _, errSalida := correr(t, "wallhaven", "search", flag)
 		if codigo != 1 {
 			t.Errorf("%s: código = %d, quería 1", flag, codigo)
@@ -397,5 +397,66 @@ func TestValidWallhavenFlagsExistenParaElCLI(t *testing.T) {
 	// default silencioso vuelve a entrar por la puerta de atrás.
 	if !we.ValidWallhavenSorting("toplist") {
 		t.Error("ValidWallhavenSorting no acepta el default")
+	}
+}
+
+func TestWallhavenSearchSeedViajaALaAPI(t *testing.T) {
+	var visto *url.URL
+	servidorCLI(t, func(w http.ResponseWriter, r *http.Request) {
+		visto = r.URL
+		_, _ = w.Write([]byte(`{"data":[],"meta":{"last_page":1,"seed":"aB3d5f"}}`))
+	})
+	// Las dos formas del flag son equivalentes y el seed llega a la URL.
+	for _, args := range [][]string{
+		{"wallhaven", "search", "--sorting", "random", "--seed", "aB3d5f", "--json"},
+		{"wallhaven", "search", "--sorting", "random", "--seed=aB3d5f", "--json"},
+	} {
+		codigo, salida, errSalida := correr(t, args...)
+		if codigo != 0 {
+			t.Fatalf("%v: código = %d, quería 0 (stderr: %s)", args, codigo, errSalida)
+		}
+		if visto == nil || visto.Query().Get("seed") != "aB3d5f" {
+			t.Fatalf("%v: query = %v, quería seed=aB3d5f", args, visto)
+		}
+		// El seed que devuelve la API viaja en el JSON para reusarlo en la
+		// página siguiente.
+		if !strings.Contains(salida, `"seed": "aB3d5f"`) {
+			t.Errorf("%v: stdout = %q, quería el seed del meta", args, salida)
+		}
+	}
+}
+
+func TestWallhavenSearchSeedInvalido(t *testing.T) {
+	servidorCLI(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("un --seed inválido no puede llamar a la API")
+		_, _ = w.Write([]byte(fixtureCLI))
+	})
+	casos := [][]string{
+		{"--seed", "abc12"},   // 5 caracteres
+		{"--seed", "abcdefg"}, // 7 caracteres
+		{"--seed", "abc-12"},  // guion fuera del alfabeto
+		{"--seed", "aB3d5 "},  // espacio final
+		{"--seed", "ÁÉÍÓÚ1"},  // fuera de ASCII
+		{"--seed", ""},        // vacío explícito
+		{"--seed="},           // vacío con `=`
+		{"--seed"},            // sin valor
+	}
+	for _, args := range casos {
+		codigo, salida, errSalida := correr(t, append([]string{"wallhaven", "search"}, args...)...)
+		if codigo != 1 {
+			t.Errorf("%v: código = %d, quería 1 (stderr: %s)", args, codigo, errSalida)
+			continue
+		}
+		if strings.TrimSpace(salida) != "" {
+			t.Errorf("%v: stdout = %q, quería nada", args, salida)
+		}
+		if !strings.Contains(errSalida, "--seed") {
+			t.Errorf("%v: stderr = %q, quería que nombre el flag", args, errSalida)
+		}
+	}
+	// El rechazo dice la forma que la API acepta.
+	codigo, _, errSalida := correr(t, "wallhaven", "search", "--seed", "abc12")
+	if codigo != 1 || !strings.Contains(errSalida, "6 caracteres alfanuméricos") {
+		t.Errorf("--seed abc12: código = %d, stderr = %q; quería la forma esperada", codigo, errSalida)
 	}
 }
