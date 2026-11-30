@@ -1458,3 +1458,445 @@ procesos falsos propios (nunca se tocó un monitor real):
 No se repitió la suite amplia (la verifica el orquestador). Nota fuera de
 alcance, como pide el encargo: `poster_test.go` deja un `sleep 30` vivo en la
 suite; es un bug preexistente de `poster.go`, no de esta rama.
+
+---
+
+# Ronda B — `b3l0w we wallhaven search` (cliente HTTP + CLI)
+
+Revisión de integridad en contexto cero del diff `4b08242..e9a30c2` (40ad3a0,
+8fdf4ab, e9a30c2): `internal/plugins/we/wallhaven.go`,
+`internal/plugins/we/cli/wallhaven.go`, sus tests y los docs. El contrato
+declarado para la normalización es
+`b3l0w-plugins@plugin/wallpaper:wallpaper/lib/wallhaven.luau`, que se leyó
+completo y se contrastó función por función. **No se arregló nada**: el árbol
+quedó limpio (`git status --short` sólo muestra este archivo).
+
+Sondas: un `_test.go` inyectado con `go test -overlay` (nunca existió en el
+árbol) y el binario real en el camino de error, siempre con una key **falsa**
+(`FAKE-KEY-PROBE-…`). Ninguna sonda salió a internet.
+
+## Resumen (Ronda B)
+
+| ID | Sev | Archivo:línea | Síntoma | Estado |
+|---|---|---|---|---|
+| WB1 | BAJO | `cli/wallhaven.go:166-167` | Un typo en el flag (`--apikey=…`, `--api_key=…`) **ecoa la key completa en stderr**, que va a journald/CI | ✅ arreglado |
+| WB2 | BAJO | `wallhaven.go:312-317` + `357-366` | Un `200` con `{"error":…}` imprime el cuerpo **sin tachar la key**: el tachado sólo existe en el camino `status != 200` | ✅ arreglado |
+| WB3 | BAJO | `cli/wallhaven.go:41` + `175` | El redirect del `http.Client` copia `X-API-Key` a **otro host** y acepta bajar de https a http (key en claro) | ✅ arreglado |
+| WB4 | BAJO | `wallhaven.go:251-261` + `319-322` | Un item con `id` numérico, `file_size` string o `resolution` numérico hunde **la página entera** (exit 1, 0 items); el Luau lo coacciona y sigue | ✅ arreglado |
+| WB5 | BAJO | `wallhaven.go:214-222` + `cli/wallhaven.go:136-141` | `--res` es el único filtro sin validar y su limpieza corrompe entradas plausibles (`1920X1080` → `atleast=19201080`) | ✅ arreglado |
+| WB6 | BAJO | `wallhaven.go:24-25` + `291` | Un cuerpo > 1 MiB se corta en silencio y se reporta «JSON inválido» | ✅ arreglado |
+| WI1 | INFO | `wallhaven.go:226-237` | La puntuación sin espacio concatena palabras: `--query "gato,negro"` → `q=gatonegro` (0 resultados, exit 0) | ✅ arreglado |
+| WI2 | INFO | `wallhaven.go:232` vs `wallhaven.luau:121` | Espacios Unicode: NBSP/thin space → `+` en Go y borrado en el Luau (`gato+negro` vs `gatonegro`) | ✅ arreglado |
+| WI3 | INFO | `cli/wallhaven.go:142-150` | `--resmode exact` sin `--res` se acepta y no viaja: el filtro no existe y nadie avisa | ✅ arreglado |
+| WI4 | INFO | `wallhaven.go:333-336` vs `wallhaven.luau:155` | El comentario dice «como en el Luau», pero el Luau **conserva** el item con `id: ""` y acá se descarta | ✅ arreglado |
+| WI5 | INFO | `cli/wallhaven.go:171-173` vs `README.md:209` | `--api-key=` vacío no pisa `WALLHAVEN_API_KEY`: «el flag manda» vale sólo para valores no vacíos | ✅ arreglado |
+
+**Totales:** 0 CRÍTICO · 0 ALTO · 0 MEDIO · 6 BAJO · 5 INFO — 11 hallazgos.
+Ninguno bloquea la PR: los tres primeros son de secreto y se arreglan con
+pocas líneas; WB4 es el único que puede costar la búsqueda completa.
+
+**Estado: los 11 están cerrados** (WB1–WB6, WI1–WI5), cada uno con su test, en un
+commit por fix. Un desvío respecto del fix sugerido: los saltos de redirect se
+rechazan cuando el **origen** es https, no cuando el salto no es https, así un
+`httptest` sobre http puede probar el resto de la política; en producción el
+origen siempre es https, así que el efecto es el mismo.
+
+---
+
+## WB1 — BAJO · Un typo en `--api-key` imprime la key completa en stderr
+
+**Dónde.** `internal/plugins/we/cli/wallhaven.go:166-167` (el `default` del
+`switch`) y `cli/root.go:138-141` (`fail` escribe en stderr).
+
+```go
+default:
+	return fail("opción desconocida: %s", a)
+```
+
+**Reproducción (binario real, key falsa).**
+
+```console
+$ b3l0w-we wallhaven search --apikey=FAKE-KEY-PROBE-0003 --json
+exit 1 | stdout: (vacío)
+stderr: b3l0w we: opción desconocida: --apikey=FAKE-KEY-PROBE-0003
+```
+
+Lo mismo con `--api_key=…`, `--api-keyy=…` o cualquier variante con `=`.
+
+**Impacto.** El README promete «La key nunca se imprime» (`README.md:208`) y el
+uso del comando dice «no se imprime» (`cli/wallhaven.go:35`). Un typo —el caso
+más probable justo cuando alguien pega una key— manda el secreto a stderr, que
+es lo que el panel y systemd/CI **sí** guardan, a diferencia de argv. El token
+completo también queda en el historial del shell.
+
+**Fix sugerido.** En el `default`, si el token tiene `=`, imprimir sólo la
+parte anterior al `=` (`--apikey=…`), o no imprimir el valor cuando el nombre
+se parezca a `--api-key`.
+
+---
+
+## WB2 — BAJO · Un `200` con `{"error":…}` no tacha la key
+
+**Dónde.** `internal/plugins/we/wallhaven.go:312-317` (camino `data` ausente)
+llama a `wallhavenAPIMessage` (`357-366`), que devuelve el `error` de la API
+**crudo**; el tachado vive sólo en `wallhavenSnippet` (`370-380`), que se usa
+únicamente cuando `StatusCode != 200` (`295-298`).
+
+**Reproducción (sonda, key falsa).** Servidor local que responde `200` con
+`{"error":"invalid api key FAKE-KEY-PROBE-0001"}`:
+
+```console
+$ go test -overlay=… -run TestProbeB -v
+err=wallhaven: invalid api key FAKE-KEY-PROBE-0001 | contiene la key=true
+```
+
+**Impacto.** Contradice `README.md:210` («Si un error trae el cuerpo de la
+respuesta, la key se tacha») y `TestSearchWallhavenNoFiltraLaKeyEnElError`
+cubre sólo el `403`. Una API que devuelva `200` con el `error` (o un proxy que
+lo haga) imprime la credencial. El arreglo de WB1 no tapa este camino.
+
+**Fix sugerido.** Pasar el texto de `wallhavenAPIMessage` por el mismo
+`wallhavenSnippet(body, key)` (o por un `redact(key)` compartido) antes de
+devolverlo.
+
+---
+
+## WB3 — BAJO · El redirect copia `X-API-Key` a otro host y baja a http
+
+**Dónde.** `cli/wallhaven.go:41` deja `clienteWallhaven = http.DefaultClient`
+(sigue hasta 10 redirects, sin política) y `wallhaven.go:281-283` pone la key
+en una cabecera propia, no en `Authorization`.
+
+**Reproducción (sonda, dos `httptest`, key falsa).** Origen que responde `302`
+a otro servidor:
+
+```console
+F http->http cross-host: err=<nil> | key en destino="FAKE-KEY-PROBE-0002" | LEAK=true
+F https->http:           err=<nil> | key en destino="FAKE-KEY-PROBE-0002" | LEAK=true
+```
+
+**Causa.** `net/http` sólo borra `Authorization`, `WWW-Authenticate`, `Cookie`
+y `Cookie2` en un salto a otro dominio: una cabecera custom viaja a donde diga
+el `Location`, incluso si el esquema baja de `https` a `http`.
+`X-API-Key` no es una de las que el transporte protege.
+
+**Impacto.** Requiere que `wallhaven.cc` (o un MITM con certificado válido para
+él) emita ese redirect, así que la probabilidad es baja; el efecto es el peor
+posible: la key entera en claro contra un host arbitrario. Sin key no hay nada
+que filtrar.
+
+**Fix sugerido.** `CheckRedirect` que corte cuando cambie el host o el esquema
+respecto de `WallhavenAPIBase` (o que borre `X-API-Key` del `req` del salto).
+
+---
+
+## WB4 — BAJO · Un item con un campo de otro tipo hunde la página entera
+
+**Dónde.** `internal/plugins/we/wallhaven.go:251-261` (`wallhavenEntry` con
+tipos estrictos), `319-322` (un solo `json.Unmarshal` para todo el array) y
+`247-249` (`meta.last_page` como `float64`).
+
+**Reproducción (sonda, cinco cuerpos).**
+
+```console
+C id numerico         err=wallhaven: data con forma inesperada: json: cannot unmarshal number into Go struct field .0.id of type string | items=0
+C file_size string    err=wallhaven: data con forma inesperada: json: cannot unmarshal string into Go struct field .0.file_size of type int64 | items=0
+C resolution numerica err=wallhaven: data con forma inesperada: json: cannot unmarshal number into Go struct field .0.resolution of type string | items=0
+C last_page string    err=wallhaven: JSON inválido: json: cannot unmarshal string into Go struct field wallhavenEnvelope.meta.last_page of type float64 | items=0
+C data objeto         err=wallhaven: data con forma inesperada: json: cannot unmarshal object into Go value of type []we.wallhavenEntry | items=0
+```
+
+**Causa.** El decodificado es todo-o-nada. El Luau, en cambio, coacciona y
+saltea: `tonumber(entry.file_size) or 0` (`wallhaven.luau:165`),
+`type(entry.id) == "string"` para descartar **sólo** ese item
+(`wallhaven.luau:155-156`) y `last_page` se usa sólo si es número
+(`wallhaven.luau:141-143`).
+
+**Impacto.** Un solo item raro de 24 cuesta la búsqueda completa: exit 1,
+stdout vacío, cero resultados, y el panel (que espera el JSON) se queda sin
+nada. Con el Luau mostraba los otros 23. La API hoy manda `file_size` numérico
+y `id` string, así que hace falta que cambie un tipo (o un proxy que reescriba
+el cuerpo) para dispararlo: de ahí el BAJO, pero es la diferencia de
+robustez más grande contra el contrato.
+
+**Fix sugerido.** Decodificar `data` como `[]json.RawMessage` y cada entrada a
+un struct con `json.Number`/`any` + coerción (`toInt`, `toString`), saltando el
+item inválido; y `meta.last_page` como `any` con la misma coerción.
+
+---
+
+## WB5 — BAJO · `--res` es el único filtro sin validar y su limpieza lo corrompe
+
+**Dónde.** `cli/wallhaven.go:136-141` guarda `--res` tal cual, sin validar; la
+limpieza está en `wallhaven.go:214-222` (`cleanWallhavenRes`: deja dígitos y
+`x` minúscula) y el envío en `178-184`.
+
+**Reproducción (sonda sobre `BuildWallhavenURL`).**
+
+```console
+res con coma         …&resolutions=1920x10802560x1440     (--res 1920x1080,2560x1440 --resmode exact)
+res con X mayúscula  …&atleast=19201080                   (--res 1920X1080)
+res px               …&atleast=1920x1080x                 (--res 1920x1080px)
+res solo x           …&atleast=xx                         (--res xx)
+```
+
+**Impacto.** `--purity`, `--categories`, `--sorting`, `--order`, `--resmode`,
+`--ratios` y `--page` fallan con un mensaje que nombra el flag; `--res` acepta
+cualquier cosa y la convierte en una resolución que no existe. El usuario ve
+`wallhaven: status 400: …` (o cero resultados) y no el flag culpable. La
+limpieza es idéntica al Luau —paridad—, pero el Luau no validaba nada, y este
+CLI sí: la asimetría es lo que confunde. El test fija la conducta en vez de
+señalarla (`wallhaven_test.go:100-106` afirma `atleast=1920x1080x`).
+
+**Fix sugerido.** Validar `--res` con `^\d+x\d+$` en el CLI (error de uso como
+los demás) y dejar la limpieza como red de seguridad de la biblioteca.
+
+---
+
+## WB6 — BAJO · Un cuerpo > 1 MiB se corta en silencio y se reporta «JSON inválido»
+
+**Dónde.** `internal/plugins/we/wallhaven.go:24-25` (`wallhavenMaxBody = 1 << 20`,
+comentado como «la API nunca manda más») y `291`
+(`io.ReadAll(io.LimitReader(resp.Body, wallhavenMaxBody))`, sin comprobar si se
+llegó al tope).
+
+**Reproducción (sonda).** Servidor que devuelve un JSON válido de 1.536.043
+bytes (relleno en un campo `pad`):
+
+```console
+D body=1536043 bytes (>1 MiB): err=wallhaven: JSON inválido: unexpected end of JSON input
+```
+
+**Impacto.** Un problema de tamaño se diagnostica como JSON roto: el mensaje
+manda a mirar el parser y no el límite. En el peor caso —cuerpo cortado en un
+punto donde el prefijo ya es JSON completo— el `Unmarshal` acepta y se
+devuelven datos parciales sin avisar. Con la API real (24 items ≈ 30 KB) no se
+alcanza, pero el comentario afirma algo que el código no verifica.
+
+**Fix sugerido.** Leer con `LimitReader(maxBody+1)` y, si `len(body) > maxBody`,
+devolver `wallhaven: respuesta demasiado grande (>1 MiB)`.
+
+---
+
+## WI1 — INFO · La puntuación sin espacio concatena palabras en `--query`
+
+**Dónde.** `internal/plugins/we/wallhaven.go:226-237` (`cleanWallhavenQuery`
+**borra** lo que no es `[A-Za-z0-9-_]`; `strings.Fields` sólo separa por lo que
+sobrevivió como espacio).
+
+**Reproducción (sonda).** `--query "gato,negro"` →
+`https://wallhaven.cc/api/v1/search?...&q=gatonegro`. `--query "a&b=c#d%20e"`
+→ `q=abcd20e`.
+
+**Impacto.** Dos palabras pegadas por puntuación se buscan como una sola: la
+búsqueda devuelve 0 items con exit 0, indistinguible de «no hay coincidencias»
+—y el default `toplist` ya devuelve 0 con frecuencia (`README.md:191-195`), así
+que el usuario culpa al orden. Es paridad exacta con el Luau
+(`wallhaven.luau:121`), pero el README ejemplifica sólo el caso con espacio
+(«"gato, negro!" → gato+negro», `README.md:203`).
+
+**Fix sugerido.** Reemplazar la puntuación por un espacio en vez de borrarla
+(mejora sobre el Luau, como ya se hizo con el `q=` vacío) o documentar el caso.
+
+---
+
+## WI2 — INFO · Espacios Unicode: divergencia real con el `%s` del Luau
+
+**Dónde.** `wallhaven.go:232` usa `unicode.IsSpace`, que incluye NBSP
+(U+00A0), thin space (U+2009), ideográfico (U+3000)…; `wallhaven.luau:121`
+usa `%s`, que en Lua es sólo el juego ASCII de `isspace`.
+
+**Reproducción (sonda).** `--query "gato\u00a0negro"` y `--query "gato\u2009negro"`
+→ `&q=gato+negro` en los dos casos. El Luau produce `gatonegro` (borra el
+separador y no lo reemplaza por `+`).
+
+**Impacto.** El mismo texto da consultas distintas según el camino (panel vs
+CLI) cuando viene de un portapapeles con espacio duro —típico de texto copiado
+de una web—, contra `README.md:166` («la normalización … son los mismos»).
+
+**Fix sugerido.** Limitar el separador a `' '`, `'\t'`, `'\n'`, `'\r'` (lo que
+matchea `%s`) o cambiar el `gsub` del Luau.
+
+---
+
+## WI3 — INFO · `--resmode exact` sin `--res` se acepta y no filtra nada
+
+**Dónde.** `cli/wallhaven.go:142-150` valida y guarda el valor;
+`wallhaven.go:178-184` sólo emite el parámetro si `cleanWallhavenRes` no quedó
+vacío, así que sin `--res` no viaja ni `resolutions` ni `atleast`.
+
+**Reproducción (sonda).** `--resmode exact --ratios 16x9` →
+`…&sorting=toplist&ratios=16x9` (ningún parámetro de resolución); exit 0.
+
+**Impacto.** El CLI se presenta como estricto («un flag inválido es error de
+uso», `README.md:197-200`) pero acepta un filtro que no hace nada: quien pide
+`--resmode exact` sin `--res` cree haber filtrado. Heredado del Luau, donde la
+misma combinación tampoco emitía nada.
+
+**Fix sugerido.** Error de uso si `--resmode` viene sin `--res` (o si `--res`
+queda vacío después de la limpieza).
+
+---
+
+## WI4 — INFO · El comentario del descarte por `id` dice «como en el Luau» y no lo es
+
+**Dónde.** `wallhaven.go:333-336`:
+
+```go
+// Sin id no hay forma de aplicarlo: se descarta, como en el Luau.
+if e.ID == "" {
+	continue
+}
+```
+
+**Contraste.** `wallhaven.luau:155` exige `type(entry.id) == "string"`, y `""`
+es un string: el Luau **conserva** el item con id vacío. Probado (sonda):
+`{"data":[{"id":""},{"id":"ok"}]}` → `items=1` (queda `ok`); el Luau habría
+devuelto 2.
+
+**Impacto.** Ninguno práctico (un id vacío no se puede aplicar y la API lo
+manda siempre). Es una divergencia de contrato documentada al revés: quien
+lea el comentario para portar el Luau se equivoca.
+
+**Fix sugerido.** Corregir el comentario («se descarta aunque el Luau lo
+conserve: sin id no se puede aplicar»).
+
+---
+
+## WI5 — INFO · `--api-key=` vacío no pisa el entorno
+
+**Dónde.** `cli/wallhaven.go:171-173`:
+
+```go
+if opts.APIKey == "" {
+	opts.APIKey = os.Getenv("WALLHAVEN_API_KEY")
+}
+```
+
+**Reproducción (lectura + binario).** `--api-key=` deja `opts.APIKey` en `""`
+y entonces gana la variable de entorno; el `--api-key` explícito nunca puede
+**quitar** la key de la sesión.
+
+**Impacto.** Contra `README.md:209` («el flag manda sobre el entorno»), que es
+cierto sólo para valores no vacíos. Menor: el caso útil es raro (probar sin key
+teniendo la variable exportada), pero la afirmación es absoluta.
+
+**Fix sugerido.** Un `bool` de «el flag vino» y usarlo en vez de comparar
+contra `""`, o precisar el README.
+
+---
+
+## Ejes sin hallazgos (Ronda B)
+
+Se revisaron y **no** tienen hallazgos, con qué se miró:
+
+- **Timeout y cancelación.** `SearchWallhaven` pone 10 s sólo si el contexto no
+  trae deadline (`wallhaven.go:269-273`) y arma la request con
+  `http.NewRequestWithContext` (`275`); el `cancel` es `defer` y el error de
+  `client.Do` sale envuelto (`285-288`). `TestSearchWallhavenRespetaElDeadlineDelContexto`
+  corta a los 50 ms con `context deadline exceeded`. No se repitió.
+- **Cierre y tope del cuerpo.** `defer resp.Body.Close()` (`289`) corre en
+  todos los caminos, incluso con `status != 200`; el cuerpo se lee acotado
+  (`291`). Lo único que falla es el diagnóstico del tope (WB6), no la
+  liberación.
+- **Status != 200.** Se chequea **antes** de parsear (`295-298`) y el mensaje
+  trae status + cuerpo recortado a 160 runas en una línea
+  (`wallhavenSnippet`, `370-380`). Probado en la suite con 429 y en el binario
+  con 500 (`TestWallhavenSearchFallaSinJSONVacio`).
+- **Encoding e inyección de la query.** Ningún valor del usuario puede meter
+  `&`, `=`, `#`, `%` ni un `+` literal: `q` se limpia a `[A-Za-z0-9-_ ]` y se
+  une con `+`; `res` a dígitos y `x`; `purity`, `categories`, `sorting`,
+  `order` y `ratios` pasan por whitelist. Probado: `--query "a&b=c#d%20e"` →
+  `q=abcd20e`. `BuildWallhavenURL` arma la URL por concatenación, pero no hay
+  camino para un separador inyectado.
+- **Página 0 y negativa.** El CLI las rechaza (`--page 0` → exit 1;
+  `--page -1` → exit 1, mensaje «necesita un valor» por la regla BUG-4) y la
+  biblioteca clampea a 1 (`wallhaven.go:163-166`). Probado con el binario.
+- **Contrato JSON.** `items` se crea con `make` (`331`) y el CLI normaliza un
+  `nil` por las dudas (`cli/wallhaven.go:179-181`): siempre `[]`. `bytes` no
+  lleva `omitempty` y viaja como número aunque sea 0 (`142`). `last_page` no
+  baja de 1 (`324-327`). Probado en los tests y en la sonda de lista vacía.
+- **stdout limpio con error.** Probado en siete caminos con el binario (flag
+  desconocido, sin valor, `--page` inválido, `--sorting` inválido,
+  `--json=false`, `--purity 000`, `--res` sin valor): exit 1 y stdout vacío en
+  todos.
+- **BUG-4 (un flag no se traga al siguiente).** El `value()` local
+  (`cli/wallhaven.go:66-75`) rechaza un valor que empiece con `-` salvo que
+  venga con `=`. Probado: `--query --json` y `--page -1` fallan en vez de
+  tomar el flag.
+- **`--help` y sus variantes.** `wallhaven help`, `-h`, `--help` y
+  `search --help` salen con 0 y la ayuda va a stdout (probado con el binario).
+- **`--json` en cualquier posición.** Se resuelve dentro del mismo bucle de
+  flags (`80-81`) y se usa después del bucle (`183`), así que no depende del
+  orden; `--json=false` es «opción desconocida» (probado), es decir el flag no
+  acepta valor.
+- **TLS.** Se usa el transporte por defecto (`cli/wallhaven.go:41`), con
+  verificación de certificado y sin `InsecureSkipVerify`; la base es una
+  constante `https`. Lo único que no se restringe es el salto (WB3).
+
+## Afirmaciones del `README.md` (Ronda B)
+
+| # | Afirmación (línea) | ¿Se sostiene? | Verificación |
+|---|---|---|---|
+| 1 | «La normalización y el orden de los parámetros son **los mismos**» (`166-167`) | **Parcial** | Orden y defaults: sí (`TestBuildWallhavenURLParidadLuau`). Normalización: WB4 (tipos), WI1/WI2 (query), WI4 (`id` vacío). La omisión del `q=` vacío sí está declarada en `205-206` |
+| 2 | «Con `toplist` … `--query landscape` devuelve 24; `--query gato` devuelve 0» (`191-195`) | **Sí** | Corrida real del orquestador (`last_page=16`, 24 items); no la repetí (sale a internet) |
+| 3 | «Un flag inválido es error de uso, no un default» y la lista de flags validados (`197-200`) | **Sí**, y honesto al excluir `--res` | Los siete flags listados fallan con exit 1 (probado). `--res` queda afuera y por eso es WB5 |
+| 4 | «En `--query` quedan sólo letras ASCII, dígitos, `-` y `_`, y las palabras se unen con `+`» (`202-203`) | **Sí**, con WI1/WI2 | Sonda: `café gato` → `q=caf+gato`; `gato,negro` → `q=gatonegro` |
+| 5 | «`1920x1080px`: esa `x` también sobrevive» (`203-205`) | **Sí** | Sonda: `--res 1920x1080px` → `atleast=1920x1080x` (el test lo fija) |
+| 6 | «Una query o una resolución que quedan vacías no se envían (el Luau manda `q=` vacío)» (`205-206`) | **Sí** | `cleanWallhavenQuery`/`cleanWallhavenRes` + `188-190`/`178-184`; el `gsub` del Luau no borra el `q=` (`wallhaven.luau:121`) |
+| 7 | «**La key nunca se imprime** … si un error trae el cuerpo, la key se tacha» (`208-210`) | **No** | WB1 (typo en el flag) y WB2 (`200` con `error`) |
+| 8 | «el flag manda sobre el entorno» (`209`) | **Parcial** | WI5: `--api-key=` vacío no pisa la variable |
+| 9 | «Status distinto de 200 → error con el status y el cuerpo a 160 caracteres en una línea» (`212-213`) | **Sí** | `295-298` + `370-380`; `TestSearchWallhavenStatusNo200RecortaElCuerpo` |
+| 10 | «`last_page` nunca baja de 1 y `items` es `[]`, no `null`» (`214`) | **Sí** | `324-327`, `331`; probado en la sonda de lista vacía |
+| 11 | «El timeout es de 10 s si el contexto no trae deadline propio» (`215`) | **Sí** | `269-273`; los dos tests de deadline |
+| 12 | «`--api-key K` … no se imprime» (`cli/wallhaven.go:35`) | **No** | WB1: un typo con `=` ecoa el valor entero |
+
+`tests.md:44` («`wallhaven_test.go` … 16 [tests]») y `cli/tests.md` (11) coinciden
+con lo que hay; `tests.md:25` («Ningún test sale a internet») se sostiene: los
+dos servidores son `httptest` y el `RoundTripper` reescribe el host. Lo que
+**no** cubren es ninguno de los caminos de arriba: no hay test de redirect, de
+`200` con `error`, de tipos raros en `data`, del tope de 1 MiB ni de un `--res`
+inválido.
+
+## No reproducidos (Ronda B)
+
+- **`page` del JSON vs `meta.current_page`.** El resultado devuelve la página
+  **pedida** (`wallhaven.go:352`) e ignora `meta.current_page`, que la API sí
+  manda (el fixture lo tiene: `wallhaven_test.go:39`). Si la API contestara una
+  página distinta de la pedida (clampeo silencioso en vez de error), el JSON
+  mentiría. No se verificó contra la API real (sale a internet y el encargo
+  pide no repetirla) ni hay evidencia de que Wallhaven lo haga.
+- **Listas con coma en `resolutions`/`ratios`.** La API documenta listas
+  separadas por coma para algunos filtros; si eso vale para `resolutions`, el
+  `resolutions=1920x10802560x1440` de WB5 no sería sólo basura sino la forma
+  equivocada de pedir dos resoluciones. No se pudo contrastar la doc de la API
+  sin red: queda como hipótesis, el hallazgo de WB5 se sostiene igual por el
+  `1920X1080`.
+- **`--ratios landscape,portrait`.** El CLI lo rechaza por whitelist
+  (`ValidWallhavenRatios`). Si la API acepta la lista, es una limitación de
+  funcionalidad, no un bug; no se verificó.
+
+## Verificación (Ronda B)
+
+```console
+$ cd /home/b3low-z3r0/Documents/Github/Cli/branches/we-processes
+$ go build ./...                       # una sola vez, como pedía el encargo
+exit 0
+```
+
+Las sondas fueron un `_test.go` **fuera del árbol** inyectado con
+`go test -overlay` (el archivo real vive en el scratch del agente; el repo
+nunca lo vio) más el binario real para los caminos que no tocan la red:
+
+| Sonda | Qué mostró |
+|---|---|
+| `TestProbeA`/`F` | 302 a otro host → el destino recibe `X-API-Key`; https→http también (WB3) |
+| `TestProbeB` | `200` + `{"error":"invalid api key …"}` → la key sale en el error (WB2) |
+| `TestProbeC` | `id` numérico, `file_size` string, `resolution` numérico, `last_page` string y `data: {}` → página entera perdida; `id: ""` → descartado (WB4, WI4) |
+| `TestProbeD` | cuerpo de 1,5 MiB → «JSON inválido: unexpected end of JSON input» (WB6) |
+| `TestProbeE`/`G` | `--res` con coma/X/px basura; NBSP y thin space → `+`; `a&b=c#d%20e` → `abcd20e` (WB5, WI1, WI2, WI3) |
+| binario | `--apikey=…` → la key en stderr (WB1); siete caminos de error con stdout vacío y exit 1; `help`/`-h`/`--help` exit 0 |
+
+Siempre con `FAKE-KEY-PROBE-…`: la key real del usuario no se usó en ninguna
+sonda. No se corrió la suite (la verifica el orquestador) ni se tocó código,
+tests o README.

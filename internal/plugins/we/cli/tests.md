@@ -272,13 +272,24 @@ la petición real. El cliente original se restaura en el `Cleanup`.
 | `TestWallhavenSearchNoNecesitaRedParaLaAyuda` | La ayuda sale con 0 aunque `clienteWallhaven` sea nil: no toca la red. |
 | `TestValidWallhavenFlagsExistenParaElCLI` | El comando valida con las funciones del paquete (si desaparecen, el default silencioso vuelve). |
 
+### Los fixes de la Ronda B en el comando
+
+| Test | Qué fija |
+|---|---|
+| `TestWallhavenSearchTypoNoEcoaElValor` | **WB1**: `--apikey=…` y `--api_key=…` salen 1 con `opción desconocida: --api` y **sin** el valor en stdout ni stderr. |
+| `TestWallhavenSearchValidaRes` | **WB5**: `19201080`, `a,b`, `1920x1080px`, `xx`, `12x` y `123456x1080` salen 1 con `--res inválido`. |
+| `TestWallhavenSearchNormalizaLaResMayuscula` | **WB5**: `--res 1920X1080` se acepta y viaja `atleast=1920x1080`. |
+| `TestWallhavenSearchResmodeSinRes` | **WI3**: `--resmode exact`/`atleast` sin `--res` sale 1 con `--resmode necesita --res`; con `--res` funciona. |
+| `TestWallhavenSearchKeyVaciaDesactivaLaDelEntorno` | **WI5**: `--api-key=` no manda `X-API-Key` aunque `WALLHAVEN_API_KEY` esté exportada; sin flag sí. |
+| `TestWallhavenSearchUsaElClienteConPoliticaDeRedirects` | **WB3**: el cliente del comando no es `http.DefaultClient` y tiene `CheckRedirect`. |
+
 ## Cobertura
 
 ```bash
 go test ./internal/plugins/we/cli/ -cover
 ```
 
-93,7 % de las sentencias del subpaquete (183 tests, 0 fallos). Lo que queda
+93,9 % de las sentencias del subpaquete (189 tests, 0 fallos). Lo que queda
 sin cubrir son ramas que sólo se alcanzan con el sistema real: el error de
 `filepath.Abs`, el error de serialización del JSON, el `png.Encode` que falla
 y el `walkErr` de un archivo suelto. La rama `return 2` de `poster.go` no se

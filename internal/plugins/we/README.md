@@ -186,7 +186,9 @@ El JSON es un documento único:
 (`sfw=100`, `sketchy=010`, `nsfw=001`, `all=111`; `general=100`, `anime=010`, `people=001`, y
 `000` se traduce a `111` como en el panel, donde "ninguna marcada" es "todas"). `--sorting`
 default `toplist`; `--res` con `--resmode atleast` (default) va como `atleast=`, con `exact` como
-`resolutions=`; `--ratios` sólo viaja si está en la lista de la API.
+`resolutions=`; `--ratios` sólo viaja si está en la lista de la API. `--res` se valida:
+`ANCHOxALTO` con 2 a 5 dígitos por lado (`1920x1080`; `1920X1080` se normaliza a minúsculas), y
+`--resmode` sin `--res` es error de uso — un modo de resolución sin resolución no filtra nada.
 
 **`toplist` sólo trae el ranking.** Con `--sorting toplist` (el default, heredado del Luau) la API
 devuelve sólo los wallpapers del top: una búsqueda con texto que no matchea ninguno sale con
@@ -195,24 +197,43 @@ devuelve 24; `--query gato` devuelve 0). Para texto conviene `--sorting relevanc
 `date_added`, que sí buscan en todo el catálogo.
 
 **Un flag inválido es error de uso, no un default.** `--sorting`, `--purity`, `--categories`,
-`--order`, `--resmode`, `--ratios` y `--page` se validan en el CLI y salen con 1 nombrando el
-flag. `BuildWallhavenURL` sí cae al default como el Luau, porque es la función de biblioteca; la
-diferencia es a propósito: el CLI no puede convertir `--sorting caro` en `toplist` sin avisar.
+`--order`, `--resmode`, `--ratios`, `--res` y `--page` se validan en el CLI y salen con 1
+nombrando el flag. `BuildWallhavenURL` sí cae al default como el Luau, porque es la función de
+biblioteca; la diferencia es a propósito: el CLI no puede convertir `--sorting caro` en `toplist`
+sin avisar.
 
-**Limpieza de entradas (paridad con el Luau).** En `--query` quedan sólo letras ASCII, dígitos,
-`-` y `_`, y las palabras se unen con `+` (`"gato, negro!"` → `gato+negro`). En `--res` quedan
-sólo dígitos y la `x` minúscula (`gsub("[^%dx]")`), así que hay que pasar `1920x1080` y **no**
-`1920x1080px`: esa `x` también sobrevive. Una query o una resolución que quedan vacías no se
-envían (el Luau manda `q=` vacío en ese caso; acá se omite).
+**Limpieza de entradas.** En `--query` quedan letras ASCII, dígitos, `-` y `_`; todo lo demás
+—puntuación y espacios Unicode incluidos— cuenta como separador, los espacios se colapsan y las
+palabras se unen con `+`: `"gato,negro"` → `gato+negro`, `"gato\u00a0negro"` → `gato+negro`,
+`"café"` → `caf`. Es una mejora deliberada sobre el Luau, que **borraba** la puntuación y pegaba
+dos palabras en una (`gatonegro`, 0 resultados con exit 0) y con un espacio duro se comía el
+separador. Una query que queda vacía no se envía (el Luau manda `q=` vacío). En `--res` el CLI
+valida la forma y `cleanWallhavenRes` queda como red de seguridad de la biblioteca.
 
-**La key nunca se imprime.** Va en la cabecera `X-API-Key` (no en la URL, que sí va a los logs)
-y sale de `--api-key` o de `WALLHAVEN_API_KEY`; el flag manda sobre el entorno. Sin key la API
-sólo devuelve SFW. Si un error trae el cuerpo de la respuesta, la key se tacha.
+**La key nunca se imprime.** Va en la cabecera `X-API-Key` (no en la URL, que sí va a los logs) y
+sale de `--api-key` o de `WALLHAVEN_API_KEY`: el flag manda, y `--api-key=` **vacío** desactiva la
+del entorno a propósito (probar sin key teniéndola exportada). Sin key la API sólo devuelve SFW. Se
+tacha del texto de cualquier error —status != 200 **y** un 200 con `{"error": …}`— y un typo en el
+flag (`--apikey=«key»`) reporta sólo el nombre del flag, nunca el valor: stderr va a
+systemd/CI, que es justo donde no puede quedar una credencial.
+
+**Redirects.** `NewWallhavenHTTPClient` acota la cadena a 5 saltos, rechaza bajar de https a otro
+esquema y borra `X-API-Key` cuando el salto cambia de host: `net/http` sólo protege
+`Authorization` y `Cookie`, así que una cabecera propia viajaría a donde diga el `Location`. Un
+`HTTPDoer` inyectado se respeta tal cual (es lo que usan los tests).
 
 **Errores, no JSON vacío.** Status distinto de 200 → error con el status y el cuerpo recortado a
 160 caracteres en una línea. Un JSON sin `data` → error con el `error` de la API si existe
 (`{"error":"Unauthorized"}`). `last_page` nunca baja de 1 y `items` es `[]`, no `null`. El
-timeout es de 10 s si el contexto no trae deadline propio.
+timeout es de 10 s si el contexto no trae deadline propio. Un cuerpo de más de 1 MiB se reporta
+como tamaño (`respuesta demasiado grande`), no como «JSON inválido»: el diagnóstico no puede
+mandar a mirar el parser.
+
+**Un item raro no hunde la página.** Un `id` que no es string (o vacío) saltea **ese** item y el
+resto se devuelve; `file_size` acepta número o string numérica (si no, 0); `resolution` numérica
+se usa como título; `last_page` acepta string numérica (si no, 1); un elemento de `data` que no es
+objeto se saltea. Sólo un `data` que no es lista es error. El Luau conserva el item con `id: ""`;
+acá se descarta a propósito, porque sin id no hay nada que aplicar.
 
 ## Escaneo de una biblioteca de imágenes (`we scan`)
 
@@ -322,8 +343,9 @@ manifest son **el contrato con el plugin de Noctalia**: no se tocan sin coordina
 7. **Sólo biblioteca estándar** — cero dependencias externas de Go.
 8. **La red de Wallhaven vive en Go, no en Luau** — el cliente HTTP estaba en el service del
    plugin; acá tiene timeout de 10 s, cliente inyectable y tests con `httptest`, y el panel deja
-   de hacer red dentro de un callback. La normalización es la del Luau, así el JSON que consume
-   el panel no cambia.
+   de hacer red dentro de un callback. La forma del JSON es la del Luau; la coerción de tipos y la
+   limpieza de `--query` son más tolerantes a propósito (un item raro no puede costar la página,
+   y la puntuación separa palabras en vez de pegarlas).
 
 ## Archivos del módulo
 
