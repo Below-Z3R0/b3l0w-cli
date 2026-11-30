@@ -230,25 +230,34 @@ func TestStatusYStopVaciosSerializanListas(t *testing.T) {
 	}
 }
 
-func TestStopStatusFlagsDesconocidos(t *testing.T) {
+func TestStopStatusFlagsFallanConExitUno(t *testing.T) {
 	estadoTemporal(t)
+	// Un `--output` sin valor no puede convertirse en "parar todo" (RM6): sale
+	// 1 y no imprime JSON.
 	for _, args := range [][]string{
 		{"stop", "--nada"},
 		{"status", "--nada"},
+		{"stop", "--output"},
+		{"status", "--output"},
 	} {
-		if code, _, _ := correr(t, args...); code != 1 {
-			t.Fatalf("%v: exit = %d, quería 1", args, code)
+		code, out, errOut := correr(t, args...)
+		if code != 1 {
+			t.Fatalf("%v: exit = %d, quería 1 (stderr %q)", args, code, errOut)
+		}
+		if strings.Contains(out, "\"stopped\"") || strings.Contains(out, "\"items\"") {
+			t.Fatalf("%v: un flag inválido no puede producir JSON: %q", args, out)
+		}
+		if !strings.Contains(errOut, "b3l0w we:") {
+			t.Fatalf("%v: stderr = %q, quería el error del comando", args, errOut)
 		}
 	}
 	for _, args := range [][]string{
 		{"stop", "--help"},
 		{"status", "--help"},
 		{"apply", "--help"},
-		{"stop", "--output"},
-		{"status", "--output"},
 	} {
-		if code, _, _ := correr(t, args...); code != 1 && code != 0 {
-			t.Fatalf("%v: exit inesperado %d", args, code)
+		if code, _, _ := correr(t, args...); code != 0 {
+			t.Fatalf("%v: exit = %d, quería 0", args, code)
 		}
 	}
 }
