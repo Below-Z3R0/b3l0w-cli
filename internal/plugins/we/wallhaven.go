@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 )
 
 // WallhavenAPIBase es la base de la API pública de Wallhaven. La búsqueda vive
@@ -223,15 +222,18 @@ func cleanWallhavenRes(res string) string {
 	return b.String()
 }
 
-// cleanWallhavenQuery limpia la búsqueda como el Luau (sólo letras, dígitos,
-// espacio, `-` y `_`) y une las palabras con `+`.
+// cleanWallhavenQuery arma la búsqueda: letras ASCII, dígitos, `-` y `_` se
+// conservan y todo lo demás cuenta como separador. Los espacios se colapsan y
+// se unen con `+`; así `"gato,negro"` busca dos palabras y no una
+// (`"gato,negro"` → `gato+negro`). El Luau borraba la puntuación y pegaba las
+// palabras, y con espacios Unicode se comía el separador.
 func cleanWallhavenQuery(q string) string {
 	var b strings.Builder
 	for _, r := range q {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
 			b.WriteRune(r)
-		case unicode.IsSpace(r):
+		default:
 			b.WriteRune(' ')
 		}
 	}

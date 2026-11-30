@@ -157,6 +157,25 @@ func TestBuildWallhavenURLConservaGuionYGuionBajo(t *testing.T) {
 	}
 }
 
+func TestBuildWallhavenURLPuntuacionSeparaPalabras(t *testing.T) {
+	// WI1/WI2: la puntuación y los espacios Unicode separan palabras; no se
+	// borran ni pegan dos términos en uno.
+	casos := map[string]string{
+		"gato,negro":      "gato+negro",
+		"a&b=c#d%20e":     "a+b+c+d+20e",
+		"gato\u00a0negro": "gato+negro", // NBSP
+		"gato\u2009negro": "gato+negro", // thin space
+		"café":            "caf",        // la é no es ASCII: separa y se descarta
+		"  gato  ":        "gato",
+	}
+	for entrada, query := range casos {
+		url := BuildWallhavenURL(WallhavenOptions{Query: entrada})
+		if !strings.HasSuffix(url, "&q="+query) {
+			t.Errorf("--query %q → %s, quería q=%s", entrada, url, query)
+		}
+	}
+}
+
 func TestValidWallhavenFlags(t *testing.T) {
 	if !ValidWallhavenPurity("sketchy") || !ValidWallhavenPurity("011") || ValidWallhavenPurity("000") {
 		t.Error("ValidWallhavenPurity no acepta los alias ni rechaza 000 (paridad con el Luau)")
