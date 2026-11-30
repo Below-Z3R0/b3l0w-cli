@@ -89,7 +89,8 @@ tiene id de workshop.
 
 **Estado en disco.** El directorio se resuelve en este orden: `$WE_STATE_DIR`,
 `$XDG_RUNTIME_DIR/b3l0w-we`, `~/.local/state/b3l0w-we` y `/tmp/b3l0w-we-<uid>`. Se crea con
-`0700` y se rechaza si no es un directorio del uid actual. Adentro:
+`0700` (si ya existía con permisos abiertos se ajusta) y se rechaza si no es un directorio del uid
+actual. Adentro:
 
 | Archivo | Qué es |
 |---|---|

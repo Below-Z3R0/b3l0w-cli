@@ -361,6 +361,13 @@ func mkdirState(dir string) (string, error) {
 	if sys, ok := st.Sys().(*syscall.Stat_t); ok && int(sys.Uid) != os.Getuid() {
 		return "", fmt.Errorf("el estado %s es de otro usuario (uid %d)", dir, sys.Uid)
 	}
+	// Si ya existía con permisos de grupo/mundo, se ajusta: el pidfile y el log
+	// no tienen por qué ser legibles por otros.
+	if st.Mode().Perm()&0o077 != 0 {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return "", fmt.Errorf("ajustar los permisos de %s: %w", dir, err)
+		}
+	}
 	return dir, nil
 }
 

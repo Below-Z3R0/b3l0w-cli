@@ -219,6 +219,19 @@ func TestStateDirCreaPrivadoYRechazaUnArchivo(t *testing.T) {
 		t.Fatalf("permisos = %o, quería 0700", fi.Mode().Perm())
 	}
 
+	// Un directorio que ya existía con permisos abiertos se ajusta.
+	abierto := filepath.Join(base, "abierto")
+	if err := os.MkdirAll(abierto, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WE_STATE_DIR", abierto)
+	if _, err := StateDir(); err != nil {
+		t.Fatalf("StateDir sobre uno existente: %v", err)
+	}
+	if fi, err := os.Stat(abierto); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("permisos del existente = %v, %v; quería 0700", fi.Mode().Perm(), err)
+	}
+
 	archivo := filepath.Join(base, "no-soy-dir")
 	if err := os.WriteFile(archivo, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
