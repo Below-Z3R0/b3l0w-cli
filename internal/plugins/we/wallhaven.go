@@ -22,7 +22,8 @@ const (
 	// wallhavenTimeout es el techo de una búsqueda cuando el contexto no trae
 	// deadline propio: una API colgada no puede colgar al panel.
 	wallhavenTimeout = 10 * time.Second
-	// wallhavenMaxBody acota lo que se lee del cuerpo; la API nunca manda más.
+	// wallhavenMaxBody acota lo que se lee del cuerpo; si el cuerpo lo pasa se
+	// avisa por tamaño en vez de parsear un JSON cortado (WB6).
 	wallhavenMaxBody = 1 << 20
 	// wallhavenSnippetLen es lo que se muestra del cuerpo cuando el status no
 	// es 200: suficiente para entender el error y corto para un mensaje.
@@ -289,9 +290,14 @@ func SearchWallhaven(ctx context.Context, client HTTPDoer, opts WallhavenOptions
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, wallhavenMaxBody))
+	// Se lee un byte de más para distinguir "llegó al tope" de "terminó justo".
+	body, err := io.ReadAll(io.LimitReader(resp.Body, wallhavenMaxBody+1))
 	if err != nil {
 		return WallhavenResult{}, fmt.Errorf("leer la respuesta de wallhaven: %w", err)
+	}
+	if len(body) > wallhavenMaxBody {
+		return WallhavenResult{}, fmt.Errorf("wallhaven: respuesta demasiado grande (>%d MiB)",
+			wallhavenMaxBody>>20)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return WallhavenResult{}, fmt.Errorf("wallhaven: status %d: %s",

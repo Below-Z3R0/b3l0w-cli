@@ -444,6 +444,25 @@ func TestSearchWallhavenNoFiltraLaKeyEnElError(t *testing.T) {
 	}
 }
 
+func TestSearchWallhavenCuerpoDemasiadoGrande(t *testing.T) {
+	// WB6: pasar el tope es un error de tamaño, no un "JSON inválido".
+	relleno := strings.Repeat("x", wallhavenMaxBody)
+	cuerpo := `{"data":[],"meta":{"last_page":1},"pad":"` + relleno + `"}`
+	cliente := servidorWallhaven(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(cuerpo))
+	})
+	_, err := SearchWallhaven(context.Background(), cliente, WallhavenOptions{})
+	if err == nil {
+		t.Fatal("un cuerpo de más de 1 MiB debería ser error")
+	}
+	if !strings.Contains(err.Error(), "demasiado grande") {
+		t.Errorf("error = %v, quería el diagnóstico del tope y no el del parser", err)
+	}
+	if strings.Contains(err.Error(), "JSON inválido") {
+		t.Errorf("error = %v, diagnosticó el parser en vez del tamaño", err)
+	}
+}
+
 func TestSearchWallhavenJSONInvalidoYVacio(t *testing.T) {
 	casos := []struct {
 		nombre, cuerpo, want string
