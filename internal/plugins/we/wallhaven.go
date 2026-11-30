@@ -158,6 +158,34 @@ type HTTPDoer interface {
 	Do(*http.Request) (*http.Response, error)
 }
 
+// wallhavenMaxRedirects es el tope de saltos que sigue una búsqueda.
+const wallhavenMaxRedirects = 5
+
+// NewWallhavenHTTPClient es el cliente de la API: máximo 5 saltos, sin bajar de
+// https a otro esquema y sin la key cuando el salto cambia de host. net/http
+// sólo borra Authorization y Cookie en un salto a otro dominio: una cabecera
+// propia como X-API-Key viajaría a donde diga el Location (WB3).
+func NewWallhavenHTTPClient() *http.Client {
+	return &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= wallhavenMaxRedirects {
+				return fmt.Errorf("wallhaven: demasiados redirects (>%d)", wallhavenMaxRedirects)
+			}
+			// En producción el origen es https, así que cualquier salto a otro
+			// esquema (http en claro) se rechaza. La regla se expresa respecto
+			// del origen para que un httptest sobre http pueda probar el resto.
+			if len(via) > 0 && via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
+				return fmt.Errorf("wallhaven: redirect a esquema %q rechazado (sólo https)", req.URL.Scheme)
+			}
+			if len(via) > 0 && req.URL.Host != via[0].URL.Host {
+				// La key es de wallhaven.cc: no viaja a otro host.
+				req.Header.Del("X-API-Key")
+			}
+			return nil
+		},
+	}
+}
+
 // BuildWallhavenURL arma la URL de búsqueda con el mismo orden de parámetros
 // que el Luau: page, purity, categories, sorting, order, res, ratios, q.
 func BuildWallhavenURL(opts WallhavenOptions) string {
@@ -268,7 +296,7 @@ type wallhavenEntry struct {
 // trae deadline se le pone uno de 10 s.
 func SearchWallhaven(ctx context.Context, client HTTPDoer, opts WallhavenOptions) (WallhavenResult, error) {
 	if client == nil {
-		client = http.DefaultClient
+		client = NewWallhavenHTTPClient()
 	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc

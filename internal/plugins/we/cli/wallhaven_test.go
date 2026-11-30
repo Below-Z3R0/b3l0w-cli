@@ -249,6 +249,20 @@ func TestWallhavenSearchFlagsSinValor(t *testing.T) {
 	}
 }
 
+func TestWallhavenSearchUsaElClienteConPoliticaDeRedirects(t *testing.T) {
+	// WB3: el cliente de producción no es http.DefaultClient.
+	c, ok := clienteWallhaven.(*http.Client)
+	if !ok {
+		t.Fatalf("clienteWallhaven = %T, quería un *http.Client", clienteWallhaven)
+	}
+	if c.CheckRedirect == nil {
+		t.Error("el cliente del comando no acota los redirects")
+	}
+	if c == http.DefaultClient {
+		t.Error("el comando no puede usar http.DefaultClient: no filtra la key ni el esquema")
+	}
+}
+
 func TestWallhavenSearchAyuda(t *testing.T) {
 	for _, args := range [][]string{
 		{"wallhaven", "--help"},

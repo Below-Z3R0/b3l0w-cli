@@ -62,6 +62,82 @@ func servidorWallhaven(t *testing.T, handler http.HandlerFunc) *http.Client {
 	return &http.Client{Transport: redirigir{base: base}}
 }
 
+func TestNewWallhavenHTTPClientCortaLaCadenaDeRedirects(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/otra", http.StatusFound)
+	}))
+	defer srv.Close()
+
+	resp, err := NewWallhavenHTTPClient().Get(srv.URL)
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("una cadena de redirects infinita debería cortar")
+	}
+	if !strings.Contains(err.Error(), "demasiados redirects") {
+		t.Errorf("error = %v, quería el tope de saltos", err)
+	}
+}
+
+func TestNewWallhavenHTTPClientRechazaBajarDeHTTPS(t *testing.T) {
+	// En producción el origen es https: un salto a http en claro se rechaza.
+	cliente := NewWallhavenHTTPClient()
+	if cliente.CheckRedirect == nil {
+		t.Fatal("el cliente de la API tiene que tener CheckRedirect")
+	}
+	via, _ := http.NewRequest(http.MethodGet, "https://wallhaven.cc/api/v1/search?page=1", nil)
+	req, _ := http.NewRequest(http.MethodGet, "http://wallhaven.cc/api/v1/search?page=1", nil)
+	err := cliente.CheckRedirect(req, []*http.Request{via})
+	if err == nil {
+		t.Fatal("https→http debería rechazarse")
+	}
+	if !strings.Contains(err.Error(), "sólo https") {
+		t.Errorf("error = %v, quería el rechazo del esquema", err)
+	}
+}
+
+func TestNewWallhavenHTTPClientNoMandaLaKeyAOtroHost(t *testing.T) {
+	// WB3: net/http no borra una cabecera propia en un salto de host.
+	var recibida []string
+	destino := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		recibida = append(recibida, r.Header.Get("X-API-Key"))
+		w.Write([]byte(`{"data":[],"meta":{"last_page":1}}`))
+	}))
+	defer destino.Close()
+	origen := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, destino.URL+"/robado", http.StatusFound)
+	}))
+	defer origen.Close()
+
+	req, err := http.NewRequest(http.MethodGet, origen.URL+"/api/v1/search", nil)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	req.Header.Set("X-API-Key", "FAKE-SECRETO-0003")
+	resp, err := NewWallhavenHTTPClient().Do(req)
+	if err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	resp.Body.Close()
+
+	if len(recibida) != 1 {
+		t.Fatalf("el destino recibió %d peticiones, quería 1", len(recibida))
+	}
+	if recibida[0] != "" {
+		t.Errorf("X-API-Key en el destino = %q, la key no puede viajar a otro host", recibida[0])
+	}
+}
+
+func TestSearchWallhavenRespetaElClienteInyectado(t *testing.T) {
+	// Con un HTTPDoer inyectado no se aplica la política del cliente propio:
+	// el llamador manda (es lo que usan los tests y el CLI con su httptest).
+	cliente := servidorWallhaven(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":[],"meta":{"last_page":1}}`))
+	})
+	if _, err := SearchWallhaven(context.Background(), cliente, WallhavenOptions{}); err != nil {
+		t.Fatalf("SearchWallhaven: %v", err)
+	}
+}
+
 func TestBuildWallhavenURLParidadLuau(t *testing.T) {
 	casos := []struct {
 		nombre string

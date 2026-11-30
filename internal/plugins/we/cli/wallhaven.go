@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -37,8 +36,9 @@ Opciones:
 `
 
 // clienteWallhaven es el cliente HTTP del comando. Es una variable para que los
-// tests lo apunten a un httptest: la suite nunca sale a la red.
-var clienteWallhaven we.HTTPDoer = http.DefaultClient
+// tests lo apunten a un httptest: la suite nunca sale a la red. El de
+// producción acota los redirects y no manda la key a otro host (WB3).
+var clienteWallhaven we.HTTPDoer = we.NewWallhavenHTTPClient()
 
 // cmdWallhaven atiende `we wallhaven <subcomando>`.
 func cmdWallhaven(args []string) int {
