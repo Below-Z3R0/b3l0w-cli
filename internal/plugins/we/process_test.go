@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -422,6 +423,33 @@ func TestSweepPreservaKeep(t *testing.T) {
 	}
 	if !pidAlive(keep.PID) {
 		t.Fatalf("el barrido mató la salida preservada")
+	}
+}
+
+func TestSweepNoTocaElWallpaperDeOtroEstado(t *testing.T) {
+	stubMotorVivo(t)
+	propio := estadoAislado(t)
+	ajeno := t.TempDir()
+	path, err := exec.LookPath(EngineBin)
+	if err != nil {
+		t.Fatalf("stub en PATH: %v", err)
+	}
+	// Un motor lanzado por otro estado (otra sesión): el barrido no es suyo.
+	cmd := exec.Command(path, "--screen-root", "DP-1", "--bg", "999")
+	cmd.Env = append(os.Environ(), stateEnv+"="+ajeno)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("lanzar el ajeno: %v", err)
+	}
+	pid := cmd.Process.Pid
+	t.Cleanup(func() { matarGrupo(t, pid) })
+	_ = cmd.Process.Release()
+
+	if _, err := Sweep(nil); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	if !pidAlive(pid) {
+		t.Fatalf("el barrido de %s mató el proceso de %s", propio, ajeno)
 	}
 }
 

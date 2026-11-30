@@ -111,6 +111,11 @@ binarios exactos (`linux-wallpaperengine`, `mpvpaper`) y bajan a todos menos los
 identificable se barre sólo cuando no hay `keep` (es un huérfano de una versión vieja). Nunca
 se mata el propio pid ni el 1.
 
+Cada hijo lleva `B3L0W_WE_STATE=<dir>` en el entorno: un proceso marcado con **otro** estado
+—otra sesión, otro `WE_STATE_DIR`— no se toca. Sin esa marca, dos sesiones se bajaban los
+wallpapers entre sí (y en los tests un paquete mataba los stubs del otro). Los procesos **sin**
+marca son huérfanos de una versión anterior y sí se barren: son justo el motivo del barrido.
+
 **Arranque fallido.** Después de `Start()` se espera 400 ms; si el proceso murió, el error trae
 las últimas 20 líneas de su log (un mpvpaper sin archivo o sin display muere ahí) y el pidfile
 se borra. `apply` no dice "aplicado" cuando el binario no arrancó: eso era lo que hacía el

@@ -631,6 +631,8 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 	cmd := exec.Command(path, argv...)
 	cmd.Stdout = lf
 	cmd.Stderr = lf
+	// El estado viaja en el entorno: el barrido de otra sesión no toca esto.
+	cmd.Env = append(os.Environ(), stateEnv+"="+dir)
 	// setsid: sin grupo propio el proceso muere con la terminal que lo lanzó
 	// y el wallpaper queda sin superficie.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -738,7 +740,7 @@ func stopInDir(dir string, outputs []string) ([]Stopped, error) {
 		}
 		kill = func(output string) bool { return want[output] }
 	}
-	sweepMatching(kill)
+	sweepMatching(dir, kill)
 	return stopped, nil
 }
 
@@ -759,7 +761,7 @@ func Sweep(keep []string) (int, error) {
 	for _, o := range keep {
 		preserve[o] = true
 	}
-	return sweepMatching(func(output string) bool { return !preserve[output] }), nil
+	return sweepMatching(dir, func(output string) bool { return !preserve[output] }), nil
 }
 
 // procOutput extrae la salida de un proceso del motor o de mpvpaper.
@@ -805,8 +807,29 @@ func procOutput(args []string) (binary, output string) {
 	return binary, ""
 }
 
-// sweepMatching recorre /proc y mata los procesos que shouldKill acepte.
-func sweepMatching(shouldKill func(output string) bool) int {
+// stateEnv marca en el entorno de cada hijo el estado que lo lanzó: el barrido
+// no puede matar el wallpaper de otro estado (otra sesión, otro usuario), que
+// es justo el caso de dos `we apply` con WE_STATE_DIR distintos.
+const stateEnv = "B3L0W_WE_STATE"
+
+// markedByOtherState dice si el proceso lo lanzó otro directorio de estado.
+// Un proceso sin marca es un huérfano viejo y sí se barre.
+func markedByOtherState(pid int, dir string) bool {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
+	if err != nil {
+		return false
+	}
+	for _, kv := range strings.Split(string(b), "\x00") {
+		if v, ok := strings.CutPrefix(kv, stateEnv+"="); ok {
+			return v != dir
+		}
+	}
+	return false
+}
+
+// sweepMatching recorre /proc y mata los procesos que shouldKill acepte, salvo
+// los de otro estado.
+func sweepMatching(dir string, shouldKill func(output string) bool) int {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return 0
@@ -816,6 +839,9 @@ func sweepMatching(shouldKill func(output string) bool) int {
 	for _, e := range entries {
 		pid, err := strconv.Atoi(e.Name())
 		if err != nil || pid <= 1 || pid == self {
+			continue
+		}
+		if markedByOtherState(pid, dir) {
 			continue
 		}
 		args := procCmdline(pid)

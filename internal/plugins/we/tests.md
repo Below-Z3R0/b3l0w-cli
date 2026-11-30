@@ -37,7 +37,7 @@ Ningún test toca la red, el home real ni binarios del sistema.
 | `ffmpeg_test.go` | `parseProbe`, `tailLines`, `Locate`, `Probe` real y `Run` con stderr. | 11 |
 | `manifest_test.go` | Round-trip, `Upsert`, escritura atómica, errores de carga y el `items: []`. | 5 |
 | `poster_test.go` | `Poster`/`Posters`: opciones, skip, overwrite, render con motor falso, timeouts, cancelación y lotes parciales. | 12 |
-| `process_test.go` | Opciones del motor, argv de engine y mpvpaper, estado en disco, `Apply`/`Stop`/`Sweep`/`Status` con binarios fake. | 19 |
+| `process_test.go` | Opciones del motor, argv de engine y mpvpaper, estado en disco, `Apply`/`Stop`/`Sweep`/`Status` con binarios fake. | 20 |
 
 ### Paquete `wecli` (comandos)
 
@@ -144,6 +144,7 @@ su grupo de procesos al terminar.
 | `TestStatusSinEstadoEsVacio` | Sin pidfiles, `Status` devuelve una lista vacía, no `nil`. |
 | `TestStopSinSalidasBajaTodo` | `Stop(nil)` baja todos los pidfiles del estado. |
 | `TestSweepPreservaKeep` | `Sweep(["eDP-1"])` mata el motor de la otra salida y deja vivo el de `keep`. |
+| `TestSweepNoTocaElWallpaperDeOtroEstado` | Un motor marcado con otro `WE_STATE_DIR` sobrevive al barrido: dos sesiones no se bajan los wallpapers entre sí. |
 | `TestStopNoMataUnPidAjeno` | Un pidfile que apunta al propio proceso (cmdline que no matchea) no se mata: sólo se borra el pidfile. |
 | `TestPidfileEsJSONConTags` | El pidfile sale con las claves `pid`, `id`, `output`, `kind`, `started`, `binary` y sin temporales sueltos. |
 
@@ -240,8 +241,8 @@ ok  github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we     X.XXXs
 ok  github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we/cli Y.YYYs
 ```
 
-**Totales:** 237 tests (72 en el paquete `we`, 165 en `wecli`), 0 fallos.
+**Totales:** 238 tests (73 en el paquete `we`, 165 en `wecli`), 0 fallos.
 
 Los conteos salen de contar las funciones `Test*` de cada archivo:
 `grep -rhoE '^func (Test[A-Za-z0-9_]+)' internal/plugins/we/*_test.go | wc -l`
-→ 72, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 165.
+→ 73, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 165.
