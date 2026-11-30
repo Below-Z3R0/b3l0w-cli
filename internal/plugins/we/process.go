@@ -567,27 +567,34 @@ func procPGID(pid int) int {
 }
 
 // killGroupStragglers baja los miembros vivos del grupo que sobrevivieron al
-// líder: un `sh` que muere por TERM deja su hijo en el mismo grupo, y esperar
-// al líder no lo alcanza.
-func killGroupStragglers(pgid int) {
+// líder, pero sólo los que SON el binario: un hermano inocente del mismo grupo
+// (un `sh -c`, un pipeline) no se toca (RA2).
+func killGroupStragglers(pgid int, binary string) {
+	if pgid <= 1 || binary == "" {
+		return
+	}
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return
 	}
-	self := os.Getpid()
+	saltea := ancestorsDe(os.Getpid())
 	for _, e := range entries {
 		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid <= 1 || pid == self {
+		if err != nil || pid <= 1 || pid == pgid || saltea[pid] {
 			continue
 		}
-		if procPGID(pid) == pgid && pidAlive(pid) {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
+		if procPGID(pid) != pgid || !pidAlive(pid) {
+			continue
 		}
+		if !cmdlineHasBinary(procCmdline(pid), binary) {
+			continue
+		}
+		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
 }
 
 // terminateGroup baja un proceso y su grupo: TERM, espera acotada, KILL.
-func terminateGroup(pid int) {
+func terminateGroup(pid int, binary string) {
 	if pid <= 1 || pid == os.Getpid() {
 		return
 	}
@@ -602,7 +609,7 @@ func terminateGroup(pid int) {
 	}
 	_ = syscall.Kill(-pid, syscall.SIGKILL)
 	_ = syscall.Kill(pid, syscall.SIGKILL)
-	killGroupStragglers(pid)
+	killGroupStragglers(pid, binary)
 }
 
 // tailFile devuelve las últimas n líneas de un archivo, para el error de un
@@ -811,7 +818,7 @@ func stopInDir(dir string, outputs []string) ([]Stopped, error) {
 	stopped := make([]Stopped, 0, len(targets))
 	for _, st := range targets {
 		if st.PID > 1 && st.PID != os.Getpid() && cmdlineMatches(st.PID, st.Binary, st.Output) {
-			terminateGroup(st.PID)
+			terminateGroup(st.PID, st.Binary)
 			stopped = append(stopped, Stopped{Output: st.Output, PID: st.PID, ID: st.ID})
 		}
 		_ = os.Remove(pidPath(dir, st.Output))
@@ -931,8 +938,8 @@ func sweepMatching(dir string, shouldKill func(output string) bool) int {
 		if len(args) == 0 {
 			continue
 		}
-		_, output := procOutput(args)
-		if !cmdlineHasBinary(args, EngineBin) && !cmdlineHasBinary(args, VideoBin) {
+		binary, output := procOutput(args)
+		if binary == "" {
 			continue
 		}
 		if output == "" {
@@ -955,7 +962,7 @@ func sweepMatching(dir string, shouldKill func(output string) bool) int {
 			_ = syscall.Kill(-pid, syscall.SIGKILL)
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}
-		killGroupStragglers(pid)
+		killGroupStragglers(pid, binary)
 		killed++
 	}
 	return killed
