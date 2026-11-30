@@ -32,8 +32,9 @@ Opciones:
   --resmode M        atleast (mínimo) | exact     (default atleast)
   --ratios R         landscape | portrait | 16x9 | 16x10 | 21x9 | 32x9 | 48x9 |
                      9x16 | 10x16 | 9x18 | 1x1 | 3x2 | 4x3 | 5x4
+  --seed S           6 alfanuméricos; fija la secuencia de --sorting random
   --api-key K        clave de la API (también WALLHAVEN_API_KEY); no se imprime
-  --json             un único documento {items, page, last_page}
+  --json             un único documento {items, page, last_page, seed?}
 `
 
 // clienteWallhaven es el cliente HTTP del comando. Es una variable para que los
@@ -180,6 +181,18 @@ func cmdWallhavenSearch(args []string) int {
 				return fail("--ratios inválido: %s (landscape|portrait|16x9|…)", v)
 			}
 			opts.Ratios = v
+		case a == "--seed" || strings.HasPrefix(a, "--seed="):
+			v, ok := value()
+			if !ok {
+				return fail("--seed necesita un valor")
+			}
+			// La API usa 6 alfanuméricos: sin esa forma la secuencia de
+			// `--sorting random` no es la misma entre páginas y el merge por
+			// id pierde resultados (D6). Un seed inválido no cae al default.
+			if !we.ValidWallhavenSeed(v) {
+				return fail("--seed inválido: %s (6 caracteres alfanuméricos)", v)
+			}
+			opts.Seed = v
 		case a == "--api-key" || strings.HasPrefix(a, "--api-key="):
 			v, ok := value()
 			if !ok {
