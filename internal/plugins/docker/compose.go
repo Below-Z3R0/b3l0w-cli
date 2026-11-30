@@ -20,6 +20,7 @@ type Project struct {
 	Unhealthy  int      `json:"unhealthy"`
 	State      string   `json:"state"` // running | partial | stopped
 	ConfigFile string   `json:"configFile,omitempty"`
+	Engine     string   `json:"engine"` // motor del que viene: docker | podman
 }
 
 // GroupProjects arma los stacks a partir de los contenedores ya listados.
@@ -88,7 +89,7 @@ func ComposeAction(ctx context.Context, run Runner, project, action string) (Act
 	if action == "up" {
 		args = append(args, "-d")
 	}
-	res := Action{Command: "docker " + strings.Join(args, " ")}
+	res := Action{Command: CommandPrefix + " " + strings.Join(args, " ")}
 	out, err := run(ctx, args...)
 	res.Output = strings.TrimSpace(out)
 	if err != nil {

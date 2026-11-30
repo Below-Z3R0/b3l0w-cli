@@ -23,6 +23,112 @@ import (
 // lo reemplazan por una func falsa para no tocar el daemon real.
 var runner docker.Runner = docker.Exec
 
+// runnerPodman es el ejecutor de podman: mismo contrato que `runner`, otro
+// binario. Los tests lo reemplazan por una func falsa para no tocar podman.
+var runnerPodman docker.Runner = docker.ExecBin("podman")
+
+// runnerPorMotor espera el binario del motor como primer argumento: es el
+// runner que usa Detect para sondear docker y podman sin duplicar código.
+var runnerPorMotor docker.Runner = docker.RunnerPorMotor()
+
+// motorActivo es el motor con el que se habla: lo fija --engine.
+var motorActivo = docker.Docker
+
+// motorTodos dice que el comando pidió --engine=all: sólo snapshot lo admite.
+var motorTodos bool
+
+// runnerDeMotor devuelve el runner de un motor concreto: docker usa el
+// global `runner` (los tests lo reemplazan por un fake) y podman el suyo.
+func runnerDeMotor(motor docker.Engine) docker.Runner {
+	if motor.Name == docker.Podman.Name {
+		return runnerPodman
+	}
+	return runner
+}
+
+// runnerActual devuelve el runner del motor con el que se está hablando.
+func runnerActual() docker.Runner {
+	return runnerDeMotor(motorActivo)
+}
+
+// motoresInstalados son los motores que el CLI puede usar, en orden de
+// preferencia (docker primero). Es una variable para que los tests puedan
+// simular qué hay instalado sin tocar binarios reales.
+var motoresInstalados = func() []docker.Engine {
+	disponibles := []docker.Engine{}
+	for _, motor := range docker.Known() {
+		if docker.Available(motor) {
+			disponibles = append(disponibles, motor)
+		}
+	}
+	return disponibles
+}
+
+// motoresValidos son los valores que acepta --engine.
+var motoresValidos = []string{"auto", "docker", "podman", "all"}
+
+// sacarMotor saca --engine de cualquier posición y devuelve su valor.
+//
+// Acepta las dos formas (--engine=podman y --engine podman). La forma con
+// espacio sólo consume el valor si el siguiente argumento no es otro flag:
+// sin valor, el error lo dice resolverMotor.
+func sacarMotor(args []string) ([]string, string, bool) {
+	resto := make([]string, 0, len(args))
+	valor := ""
+	encontrado := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if v, ok := strings.CutPrefix(arg, "--engine="); ok {
+			valor = v
+			encontrado = true
+			continue
+		}
+		if arg == "--engine" {
+			encontrado = true
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				valor = args[i+1]
+				i++
+			}
+			continue
+		}
+		resto = append(resto, arg)
+	}
+	return resto, valor, encontrado
+}
+
+// resolverMotor traduce el valor de --engine al motor con el que se habla.
+//
+// auto toma el primer motor disponible (docker primero). all deja el motor
+// para el comando: sólo snapshot sabe juntar varios.
+func resolverMotor(valor string, hay bool) (docker.Engine, bool, error) {
+	if !hay {
+		return motorAuto(), false, nil
+	}
+	switch valor {
+	case "auto":
+		return motorAuto(), false, nil
+	case "docker":
+		return docker.Docker, false, nil
+	case "podman":
+		return docker.Podman, false, nil
+	case "all":
+		return docker.Docker, true, nil
+	case "":
+		return docker.Engine{}, false, fmt.Errorf("falta el valor de --engine (auto, docker, podman o all)")
+	}
+	return docker.Engine{}, false, fmt.Errorf("motor inválido: %q (auto, docker, podman o all)", valor)
+}
+
+// motorAuto devuelve el primer motor disponible: docker primero.
+func motorAuto() docker.Engine {
+	for _, motor := range docker.Known() {
+		if docker.Available(motor) {
+			return motor
+		}
+	}
+	return docker.Docker
+}
+
 // usage documenta los subcomandos que expone `b3l0w docker`.
 const usage = `b3l0w docker — contenedores, imágenes, volúmenes y redes
 
@@ -57,6 +163,7 @@ uso: b3l0w docker <comando> [opciones]
 
   pull <imagen>                   descarga una imagen del registro
   push <imagen>                   sube una imagen al registro
+  --engine=auto|docker|podman|all  motor de contenedores (default auto)
   search <término> [--limit N]    busca imágenes en Docker Hub
   volume-create <nombre>          crea un volumen
   volume-inspect <nombre>         detalle de un volumen (json de docker)
@@ -95,98 +202,125 @@ func Run(args []string) int {
 		fmt.Print(usage)
 		return 2
 	}
-	if comandosMutantes[args[0]] && !docker.AllowedActions[args[0]] {
-		fmt.Fprintf(os.Stderr, "acción no permitida: %s\n", args[0])
+	// El motor se saca antes del despacho: el flag puede ir en cualquier
+	// posición y los subcomandos no lo vuelven a parsear.
+	resto, valor, hay := sacarMotor(args)
+	motor, todos, err := resolverMotor(valor, hay)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 2
 	}
-	switch args[0] {
+	if len(resto) == 0 {
+		fmt.Print(usage)
+		return 2
+	}
+	motorActivo = motor
+	motorTodos = todos
+	docker.CommandPrefix = motor.Bin
+	if todos {
+		// `--engine=all` es sólo para lectura y sólo el snapshot sabe
+		// juntar motores.
+		if comandosMutantes[resto[0]] {
+			fmt.Fprintf(os.Stderr, "uso: las acciones exigen un motor concreto (--engine=docker o --engine=podman)\n")
+			return 2
+		}
+		if resto[0] != "snapshot" {
+			fmt.Fprintf(os.Stderr, "uso: --engine=all sólo está disponible en snapshot\n")
+			return 2
+		}
+	}
+	if comandosMutantes[resto[0]] && !docker.AllowedActions[resto[0]] {
+		fmt.Fprintf(os.Stderr, "acción no permitida: %s\n", resto[0])
+		return 2
+	}
+	switch resto[0] {
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return 0
 	case "snapshot":
-		return snapshot(args[1:])
+		return snapshot(resto[1:])
 	case "start", "stop", "restart", "remove":
-		return control(args[0], args[1:])
+		return control(resto[0], resto[1:])
 	case "rmi", "volume-rm", "network-rm":
-		return removeResource(args[0], args[1:])
+		return removeResource(resto[0], resto[1:])
 	case "run":
-		return runImage(args[1:])
+		return runImage(resto[1:])
 	case "logs":
-		return logs(args[1:])
+		return logs(resto[1:])
 	case "stats":
-		return statsCmd(args[1:])
+		return statsCmd(resto[1:])
 	case "events":
-		return eventsCmd(args[1:])
+		return eventsCmd(resto[1:])
 	case "compose":
-		return composeCmd(args[1:])
+		return composeCmd(resto[1:])
 	case "info":
-		return infoCmd(args[1:])
+		return infoCmd(resto[1:])
 	case "inspect":
-		return inspectCmd(args[1:])
+		return inspectCmd(resto[1:])
 	case "df":
-		return dfCmd(args[1:])
+		return dfCmd(resto[1:])
 	case "exec":
-		return execCmd(args[1:])
+		return execCmd(resto[1:])
 	case "cp":
-		return copyCmd(args[1:])
+		return copyCmd(resto[1:])
 	case "commit":
-		return commitCmd(args[1:])
+		return commitCmd(resto[1:])
 	case "pause":
-		return pauseCmd(args, true)
+		return pauseCmd(resto[1:], true)
 	case "unpause":
-		return pauseCmd(args, false)
+		return pauseCmd(resto[1:], false)
 	case "rename":
-		return renameCmd(args[1:])
+		return renameCmd(resto[1:])
 	case "tag":
-		return tagCmd(args[1:])
+		return tagCmd(resto[1:])
 	case "top":
-		return topCmd(args[1:])
+		return topCmd(resto[1:])
 	case "history":
-		return historyCmd(args[1:])
+		return historyCmd(resto[1:])
 	case "prune":
-		return pruneCmd(args[1:])
+		return pruneCmd(resto[1:])
 	case "pull":
-		return pullCmd(args[1:])
+		return pullCmd(resto[1:])
 	case "push":
-		return pushCmd(args[1:])
+		return pushCmd(resto[1:])
 	case "volume-create":
-		return createCmd(args[1:], "volume")
+		return createCmd(resto[1:], "volume")
 	case "network-create":
-		return createCmd(args[1:], "network")
+		return createCmd(resto[1:], "network")
 	case "save":
-		return saveCmd(args[1:])
+		return saveCmd(resto[1:])
 	case "load":
-		return loadCmd(args[1:])
+		return loadCmd(resto[1:])
 	case "export":
-		return exportCmd(args[1:])
+		return exportCmd(resto[1:])
 	case "diff":
-		return diffCmd(args[1:])
+		return diffCmd(resto[1:])
 	case "build":
-		return buildCmd(args[1:])
+		return buildCmd(resto[1:])
 	case "port":
-		return portCmd(args[1:])
+		return portCmd(resto[1:])
 	case "search":
-		return searchCmd(args[1:])
+		return searchCmd(resto[1:])
 	case "update":
-		return updateCmd(args[1:])
+		return updateCmd(resto[1:])
 	case "volume-inspect":
-		return volumeInspectCmd(args[1:])
+		return volumeInspectCmd(resto[1:])
 	case "network-inspect":
-		return networkInspectCmd(args[1:])
+		return networkInspectCmd(resto[1:])
 	case "volume-export":
-		return volumeExportCmd(args[1:])
+		return volumeExportCmd(resto[1:])
 	case "volume-import":
-		return volumeImportCmd(args[1:])
+		return volumeImportCmd(resto[1:])
 	case "logs-follow":
-		return logsFollowCmd(args[1:])
+		return logsFollowCmd(resto[1:])
 	case "logs-stream":
-		return logsStreamCmd(args[1:])
+		return logsStreamCmd(resto[1:])
 	case "logs-stop":
-		return logsStopCmd(args[1:])
+		return logsStopCmd(resto[1:])
 	case "compose-file":
-		return composeFileCmd(args[1:])
+		return composeFileCmd(resto[1:])
 	default:
-		fmt.Fprintf(os.Stderr, "comando desconocido: %s\n\n", args[0])
+		fmt.Fprintf(os.Stderr, "comando desconocido: %s\n\n", resto[0])
 		fmt.Print(usage)
 		return 2
 	}
@@ -277,7 +411,7 @@ func logsStreamCmd(args []string) int {
 	// `setsid`: el proceso sobrevive a la salida del CLI. Sin el `sh -c` el
 	// pid guardado es el de docker, así que `logs-stop` corta el seguimiento
 	// y no un shell intermediario.
-	cmd := exec.Command("docker", "logs", "-f", "--tail", "200", id)
+	cmd := exec.Command(motorActivo.Bin, "logs", "-f", "--tail", "200", id)
 	cmd.Stdout = salida
 	cmd.Stderr = salida
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -373,9 +507,9 @@ func logsStopCmd(args []string) int {
 // borrarPidfile borra el pidfile. Sólo si es un archivo común: un directorio
 // no se toca (puede ser el marcador de un fallo del WriteFile).
 func borrarPidfile(archivo string) {
-    if info, err := os.Stat(archivo); err == nil && info.Mode().IsRegular() {
-        _ = os.Remove(archivo)
-    }
+	if info, err := os.Stat(archivo); err == nil && info.Mode().IsRegular() {
+		_ = os.Remove(archivo)
+	}
 }
 
 // leerSeguimiento lee el pidfile: el pid y, si está, el starttime del
@@ -491,7 +625,7 @@ func composeFileCmd(args []string) int {
 	nombre := args[0]
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	res, err := docker.RunCommand(ctx, runner, "compose", []string{"ls", "--all", "--format", "json"})
+	res, err := docker.RunCommand(ctx, runnerActual(), "compose", []string{"ls", "--all", "--format", "json"})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "docker compose ls: %v\n", err)
 		return 1
@@ -572,7 +706,7 @@ func eventsCmd(args []string) int {
 	fs.Parse(args)
 	ctx, cancel := ctxDe()
 	defer cancel()
-	eventos, err := docker.Events(ctx, runner, desde)
+	eventos, err := docker.Events(ctx, runnerActual(), desde)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "events:", err)
 		return 1
@@ -598,7 +732,7 @@ func composeCmd(args []string) int {
 	if len(args) >= 1 && args[0] == "ls" {
 		ctx, cancel := ctxDe()
 		defer cancel()
-		snap := docker.Collect(ctx, runner, true)
+		snap := docker.Collect(ctx, runnerActual(), true)
 		projects := docker.GroupProjects(snap.Containers)
 		data, _ := json.Marshal(map[string]any{"projects": projects})
 		fmt.Println(string(data))
@@ -615,7 +749,7 @@ func composeCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.ComposeAction(ctx, runner, args[0], accion)
+	res, err := docker.ComposeAction(ctx, runnerActual(), args[0], accion)
 	data, _ := json.Marshal(map[string]any{"ok": err == nil && res.OK, "command": res.Command, "output": res.Output})
 	fmt.Println(string(data))
 	if err != nil {
@@ -629,7 +763,7 @@ func infoCmd(args []string) int {
 	_ = jsonFlag
 	ctx, cancel := ctxDe()
 	defer cancel()
-	info, err := docker.GetInfo(ctx, runner)
+	info, err := docker.GetInfo(ctx, runnerActual())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "info:", err)
 		return 1
@@ -656,7 +790,19 @@ func snapshot(args []string) int {
 	fs.Parse(args)
 	ctx, cancel := ctxDe()
 	defer cancel()
-	snap := docker.Collect(ctx, runner, *all)
+	// La detección de motores corre en paralelo con el snapshot: son dos
+	// procesos extra y no tienen que sumar latencia al refresco.
+	detectados := make(chan []docker.EngineStatus, 1)
+	go func() { detectados <- docker.Detect(ctx, runnerPorMotor) }()
+	snap := docker.Snapshot{}
+	if motorTodos {
+		// Un snapshot por motor disponible, pegados en uno: cada recurso
+		// conserva el motor del que vino.
+		snap = snapshotDeTodos(ctx, *all)
+	} else {
+		snap = docker.CollectEngine(ctx, runnerActual(), *all, motorActivo)
+	}
+	snap.Engines = <-detectados
 	if *asJSON {
 		json.NewEncoder(os.Stdout).Encode(snap)
 		if snap.Error != "" {
@@ -680,6 +826,21 @@ func snapshot(args []string) int {
 	return 0
 }
 
+// snapshotDeTodos junta el snapshot de cada motor disponible.
+//
+// Cada motor aporta su propia lista de recursos: el que no está en el PATH
+// se salta (no es un error, simplemente no hay nada que preguntarle).
+func snapshotDeTodos(ctx context.Context, todos bool) docker.Snapshot {
+	var snaps []docker.Snapshot
+	for _, motor := range docker.Known() {
+		if !docker.Available(motor) {
+			continue
+		}
+		snaps = append(snaps, docker.CollectEngine(ctx, runnerDeMotor(motor), todos, motor))
+	}
+	return docker.MergeSnapshots(snaps)
+}
+
 func control(action string, args []string) int {
 	args, jsonFlag := sacarFlag(args, "--json")
 	if len(args) == 0 {
@@ -692,13 +853,13 @@ func control(action string, args []string) int {
 	var err error
 	switch action {
 	case "start":
-		res, err = docker.Start(ctx, runner, args[0])
+		res, err = docker.Start(ctx, runnerActual(), args[0])
 	case "stop":
-		res, err = docker.Stop(ctx, runner, args[0])
+		res, err = docker.Stop(ctx, runnerActual(), args[0])
 	case "restart":
-		res, err = docker.Restart(ctx, runner, args[0])
+		res, err = docker.Restart(ctx, runnerActual(), args[0])
 	default:
-		res, err = docker.Remove(ctx, runner, args[0])
+		res, err = docker.Remove(ctx, runnerActual(), args[0])
 	}
 	return salidaJSON(res, err, jsonFlag)
 }
@@ -715,11 +876,11 @@ func removeResource(what string, args []string) int {
 	var err error
 	switch what {
 	case "rmi":
-		res, err = docker.RemoveImage(ctx, runner, args[0])
+		res, err = docker.RemoveImage(ctx, runnerActual(), args[0])
 	case "volume-rm":
-		res, err = docker.RemoveVolume(ctx, runner, args[0])
+		res, err = docker.RemoveVolume(ctx, runnerActual(), args[0])
 	default:
-		res, err = docker.RemoveNetwork(ctx, runner, args[0])
+		res, err = docker.RemoveNetwork(ctx, runnerActual(), args[0])
 	}
 	return salidaJSON(res, err, jsonFlag)
 }
@@ -736,7 +897,7 @@ func runImage(args []string) int {
 	fs.Parse(args)
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.RunImage(ctx, runner, docker.RunOptions{
+	res, err := docker.RunImage(ctx, runnerActual(), docker.RunOptions{
 		Image: *image, Name: *name, Network: *network, Ports: ports, Env: env,
 		// El CLI corre el contenedor en segundo plano: `Detach` se respeta
 		// en el paquete (D8), así que el CLI lo pide explícitamente.
@@ -771,7 +932,7 @@ func logs(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	texto, err := docker.Logs(ctx, runner, args[0], tail)
+	texto, err := docker.Logs(ctx, runnerActual(), args[0], tail)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
@@ -786,7 +947,7 @@ func statsCmd(args []string) int {
 	fs.Parse(args)
 	ctx, cancel := ctxDe()
 	defer cancel()
-	lista, err := docker.Stats(ctx, runner)
+	lista, err := docker.Stats(ctx, runnerActual())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
@@ -813,7 +974,7 @@ func inspectCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	info, err := docker.InspectContainer(ctx, runner, fs.Arg(0))
+	info, err := docker.InspectContainer(ctx, runnerActual(), fs.Arg(0))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
@@ -837,7 +998,7 @@ func dfCmd(args []string) int {
 	fs.Parse(args)
 	ctx, cancel := ctxDe()
 	defer cancel()
-	filas, total, err := docker.DiskUsage(ctx, runner)
+	filas, total, err := docker.DiskUsage(ctx, runnerActual())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
@@ -876,7 +1037,7 @@ func pruneCmd(args []string) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	res, err := docker.Prune(ctx, runner, destino)
+	res, err := docker.Prune(ctx, runnerActual(), destino)
 	if *asJSON {
 		cuerpo := map[string]any{"ok": err == nil && res.OK, "command": res.Command, "output": res.Output}
 		if err != nil {
@@ -955,11 +1116,11 @@ func flagJSON(args []string) ([]string, bool) {
 func runSimple(args []string, comando string) (docker.Action, error) {
 	resto, _ := flagJSON(args)
 	if len(resto) == 0 {
-		return docker.Action{OK: false, Command: "docker " + comando}, fmt.Errorf("%s: falta el argumento", comando)
+		return docker.Action{OK: false, Command: docker.CommandPrefix + " " + comando}, fmt.Errorf("%s: falta el argumento", comando)
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	return docker.RunCommand(ctx, runner, comando, resto)
+	return docker.RunCommand(ctx, runnerActual(), comando, resto)
 }
 
 // execCmd corre un comando dentro de un contenedor en ejecución.
@@ -977,7 +1138,7 @@ func execCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.ExecInContainer(ctx, runner, id, argv)
+	res, err := docker.ExecInContainer(ctx, runnerActual(), id, argv)
 	if err != nil {
 		return imprimirExec(res, err, jsonFlag)
 	}
@@ -1082,10 +1243,10 @@ func copyCmd(args []string) int {
 		if destCont != "" {
 			return errorSimple("cp: no se puede copiar entre contenedores")
 		}
-		res, err = docker.CopyFrom(ctx, runner, origenCont, origenRuta, destRuta)
+		res, err = docker.CopyFrom(ctx, runnerActual(), origenCont, origenRuta, destRuta)
 	case destCont != "":
 		// Del host al contenedor.
-		res, err = docker.Copy(ctx, runner, destCont, origen, destRuta)
+		res, err = docker.Copy(ctx, runnerActual(), destCont, origen, destRuta)
 	default:
 		return errorSimple("cp: el origen o el destino debe ser una ruta dentro del contenedor (id:/ruta)")
 	}
@@ -1131,7 +1292,7 @@ func commitCmd(args []string) int {
 	_, mensaje, _ := extraerValor(resto, "--message")
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.Commit(ctx, runner, id, repo, tag, mensaje)
+	res, err := docker.Commit(ctx, runnerActual(), id, repo, tag, mensaje)
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1153,9 +1314,9 @@ func pauseCmd(args []string, pausar bool) int {
 	var res docker.Action
 	var err error
 	if pausar {
-		res, err = docker.Pause(ctx, runner, id)
+		res, err = docker.Pause(ctx, runnerActual(), id)
 	} else {
-		res, err = docker.Unpause(ctx, runner, id)
+		res, err = docker.Unpause(ctx, runnerActual(), id)
 	}
 	return salidaJSON(res, err, jsonFlag)
 }
@@ -1176,7 +1337,7 @@ func renameCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.Rename(ctx, runner, id, nombre)
+	res, err := docker.Rename(ctx, runnerActual(), id, nombre)
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1197,7 +1358,7 @@ func tagCmd(args []string) int {
 	_, tag, _ := extraerValor(resto, "--tag")
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.Tag(ctx, runner, id, repo, tag)
+	res, err := docker.Tag(ctx, runnerActual(), id, repo, tag)
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1255,7 +1416,7 @@ func pullCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.Pull(ctx, runner, resto[0])
+	res, err := docker.Pull(ctx, runnerActual(), resto[0])
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1270,7 +1431,7 @@ func pushCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.Push(ctx, runner, resto[0])
+	res, err := docker.Push(ctx, runnerActual(), resto[0])
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1285,9 +1446,9 @@ func createCmd(args []string, clase string) int {
 	var res docker.Action
 	var err error
 	if clase == "volume" {
-		res, err = docker.CreateVolume(ctx, runner, resto[0])
+		res, err = docker.CreateVolume(ctx, runnerActual(), resto[0])
 	} else {
-		res, err = docker.CreateNetwork(ctx, runner, resto[0])
+		res, err = docker.CreateNetwork(ctx, runnerActual(), resto[0])
 	}
 	return salidaJSON(res, err, jsonFlag)
 }
@@ -1305,7 +1466,7 @@ func saveCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.SaveImage(ctx, runner, imagen, destino)
+	res, err := docker.SaveImage(ctx, runnerActual(), imagen, destino)
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1321,7 +1482,7 @@ func loadCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.LoadImage(ctx, runner, origen)
+	res, err := docker.LoadImage(ctx, runnerActual(), origen)
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1338,7 +1499,7 @@ func exportCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.ExportContainer(ctx, runner, id, destino)
+	res, err := docker.ExportContainer(ctx, runnerActual(), id, destino)
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1354,7 +1515,7 @@ func diffCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.Diff(ctx, runner, id)
+	res, err := docker.Diff(ctx, runnerActual(), id)
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1378,7 +1539,7 @@ func buildCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.Build(ctx, runner, etiqueta, contexto, dockerfile)
+	res, err := docker.Build(ctx, runnerActual(), etiqueta, contexto, dockerfile)
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1397,7 +1558,7 @@ func portCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.RunCommand(ctx, runner, "port", resto)
+	res, err := docker.RunCommand(ctx, runnerActual(), "port", resto)
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1420,7 +1581,7 @@ func searchCmd(args []string) int {
 	// StarCount e IsOfficial. La tabla de texto obliga a parsear columnas
 	// alineadas y se rompe con las descripciones largas.
 	comando := append([]string{"--limit", limite, "--format", "{{json .}}"}, resto...)
-	res, err := docker.RunCommand(ctx, runner, "search", comando)
+	res, err := docker.RunCommand(ctx, runnerActual(), "search", comando)
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1448,7 +1609,7 @@ func updateCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.RunCommand(ctx, runner, "update", append(flags, id))
+	res, err := docker.RunCommand(ctx, runnerActual(), "update", append(flags, id))
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1464,7 +1625,7 @@ func volumeInspectCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.RunCommand(ctx, runner, "volume", append([]string{"inspect"}, resto...))
+	res, err := docker.RunCommand(ctx, runnerActual(), "volume", append([]string{"inspect"}, resto...))
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1478,7 +1639,7 @@ func networkInspectCmd(args []string) int {
 	}
 	ctx, cancel := ctxDe()
 	defer cancel()
-	res, err := docker.RunCommand(ctx, runner, "network", append([]string{"inspect"}, resto...))
+	res, err := docker.RunCommand(ctx, runnerActual(), "network", append([]string{"inspect"}, resto...))
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1513,7 +1674,7 @@ func volumeExportCmd(args []string) int {
 		"-v", carpeta + ":/respaldo",
 		"alpine", "tar", "czf", "/respaldo/" + archivo, "-C", "/origen", ".",
 	}
-	res, err := docker.RunCommand(ctx, runner, "run", comando)
+	res, err := docker.RunCommand(ctx, runnerActual(), "run", comando)
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1544,7 +1705,7 @@ func volumeImportCmd(args []string) int {
 		"-v", carpeta + ":/respaldo:ro",
 		"alpine", "tar", "xzf", "/respaldo/" + archivo, "-C", "/destino",
 	}
-	res, err := docker.RunCommand(ctx, runner, "run", comando)
+	res, err := docker.RunCommand(ctx, runnerActual(), "run", comando)
 	return salidaJSON(res, err, jsonFlag)
 }
 
@@ -1613,7 +1774,7 @@ func logsFollowCmd(args []string) int {
 // correrEnVivo corre docker con la salida conectada a la terminal: es para
 // los comandos que no terminan (--follow).
 func correrEnVivo(ctx context.Context, comando string, args []string) int {
-	cmd := exec.CommandContext(ctx, "docker", append([]string{comando}, args...)...)
+	cmd := exec.CommandContext(ctx, motorActivo.Bin, append([]string{comando}, args...)...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {

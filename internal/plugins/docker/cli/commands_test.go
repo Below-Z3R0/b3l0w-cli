@@ -18,10 +18,19 @@ import (
 func conRunnerFalso(t *testing.T, salida string) func() {
 	t.Helper()
 	anterior := runner
+	anteriorPorMotor := runnerPorMotor
 	runner = func(ctx context.Context, args ...string) (string, error) {
 		return salida, nil
 	}
-	return func() { runner = anterior }
+	// La detección de motores también es un proceso: con el fake no se toca
+	// el binario real ni se depende de qué haya instalado.
+	runnerPorMotor = func(ctx context.Context, args ...string) (string, error) {
+		return "", nil
+	}
+	return func() {
+		runner = anterior
+		runnerPorMotor = anteriorPorMotor
+	}
 }
 
 // capturaStdout corre fn con stdout redirigido a un pipe y devuelve lo que
