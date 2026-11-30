@@ -909,11 +909,18 @@ func stopInDir(dir string, outputs []string) (StopResult, error) {
 		}
 	} else {
 		for _, output := range outputs {
-			if strings.TrimSpace(output) == "" {
+			wanted := strings.TrimSpace(output)
+			if wanted == "" {
 				continue
 			}
-			st, err := decodeState(pidPath(dir, output))
+			st, err := decodeState(pidPath(dir, wanted))
 			if err != nil {
+				continue
+			}
+			// Un pidfile copiado o de una versión anterior puede declarar otra
+			// salida: pedir DP-1 no puede bajar el wallpaper de eDP-1 (BUG-2).
+			if strings.TrimSpace(st.Output) != wanted {
+				_ = os.Remove(pidPath(dir, wanted))
 				continue
 			}
 			targets = append(targets, st)
