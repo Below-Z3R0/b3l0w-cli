@@ -566,6 +566,32 @@ func procPGID(pid int) int {
 	return pgrp
 }
 
+// procScan son los pids que mira el barrido. Es una variable para que los
+// tests (de este paquete y de `cli`) nunca recorran el /proc real del usuario:
+// se reemplaza por los pids de sus propios fakes (RM5).
+var procScan = func() []int {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil
+	}
+	pids := make([]int, 0, len(entries))
+	for _, e := range entries {
+		if pid, err := strconv.Atoi(e.Name()); err == nil {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
+
+// SetProcScanForTests reemplaza la fuente de pids del barrido y devuelve la
+// función que la restaura. Es el único seam para que el paquete `cli` aísle
+// sus tests; en producción no se llama.
+func SetProcScanForTests(fn func() []int) (restore func()) {
+	prev := procScan
+	procScan = fn
+	return func() { procScan = prev }
+}
+
 // killGroupStragglers baja los miembros vivos del grupo que sobrevivieron al
 // líder, pero sólo los que SON el binario: un hermano inocente del mismo grupo
 // (un `sh -c`, un pipeline) no se toca (RA2).
@@ -573,14 +599,9 @@ func killGroupStragglers(pgid int, binary string) {
 	if pgid <= 1 || binary == "" {
 		return
 	}
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return
-	}
 	saltea := ancestorsDe(os.Getpid())
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid <= 1 || pid == pgid || saltea[pid] {
+	for _, pid := range procScan() {
+		if pid <= 1 || pid == pgid || saltea[pid] {
 			continue
 		}
 		if procPGID(pid) != pgid || !pidAlive(pid) {
@@ -915,20 +936,15 @@ func markedByOtherState(pid int, dir string) bool {
 	return false
 }
 
-// sweepMatching recorre /proc y mata los procesos que shouldKill acepte, salvo
-// los de otro estado.
+// sweepMatching recorre los pids de procScan y mata los procesos que
+// shouldKill acepte, salvo los de otro estado y los de la propia cadena.
 func sweepMatching(dir string, shouldKill func(output string) bool) int {
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return 0
-	}
 	// self y su cadena de PPID: `we stop` corre dentro de una shell que puede
 	// nombrar el motor en su argv, y esa shell no se toca.
 	saltea := ancestorsDe(os.Getpid())
 	killed := 0
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid <= 1 || saltea[pid] {
+	for _, pid := range procScan() {
+		if pid <= 1 || saltea[pid] {
 			continue
 		}
 		if markedByOtherState(pid, dir) {

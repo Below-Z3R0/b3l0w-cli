@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we"
 )
 
 // estadoTemporal apunta WE_STATE_DIR a un directorio del test y baja lo que
@@ -16,6 +18,9 @@ func estadoTemporal(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("WE_STATE_DIR", dir)
+	// El barrido no recorre el /proc del usuario: ve una lista vacía (RM5).
+	restore := we.SetProcScanForTests(func() []int { return nil })
+	t.Cleanup(restore)
 	t.Cleanup(func() {
 		entries, err := os.ReadDir(dir)
 		if err != nil {

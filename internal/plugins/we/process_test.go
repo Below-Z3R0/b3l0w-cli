@@ -38,11 +38,22 @@ func stubVideoVivo(t *testing.T) string {
 	return fakeScript(t, VideoBin, "#!/bin/sh\nsleep 30\n")
 }
 
-// estadoAislado apunta el estado a un directorio del test y devuelve la ruta.
+// aislarBarrido reemplaza la fuente de pids del barrido por la lista dada (por
+// defecto, vacía): ningún test recorre el /proc real del usuario (RM5).
+func aislarBarrido(t *testing.T, pids ...int) {
+	t.Helper()
+	lista := append([]int{}, pids...)
+	prev := procScan
+	procScan = func() []int { return lista }
+	t.Cleanup(func() { procScan = prev })
+}
+
+// estadoAislado apunta el estado a un directorio del test y aísla el barrido.
 func estadoAislado(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("WE_STATE_DIR", dir)
+	aislarBarrido(t)
 	return dir
 }
 
@@ -386,6 +397,8 @@ func TestStopSinSalidasBajaTodo(t *testing.T) {
 		matarGrupo(t, a.PID)
 		matarGrupo(t, b.PID)
 	})
+	// El barrido ve sólo estos dos: nada del /proc del usuario.
+	aislarBarrido(t, a.PID, b.PID)
 
 	stopped, err := Stop(nil)
 	if err != nil {
@@ -415,6 +428,7 @@ func TestSweepPreservaKeep(t *testing.T) {
 		matarGrupo(t, keep.PID)
 		matarGrupo(t, drop.PID)
 	})
+	aislarBarrido(t, keep.PID, drop.PID)
 
 	if _, err := Sweep([]string{"eDP-1"}); err != nil {
 		t.Fatalf("Sweep: %v", err)
@@ -445,6 +459,7 @@ func TestSweepNoTocaElWallpaperDeOtroEstado(t *testing.T) {
 	pid := cmd.Process.Pid
 	t.Cleanup(func() { matarGrupo(t, pid) })
 	_ = cmd.Process.Release()
+	aislarBarrido(t, pid)
 
 	if _, err := Sweep(nil); err != nil {
 		t.Fatalf("Sweep: %v", err)
@@ -455,45 +470,47 @@ func TestSweepNoTocaElWallpaperDeOtroEstado(t *testing.T) {
 }
 
 func TestStopBajaElHijoDelWrapper(t *testing.T) {
-	stubMotorVivo(t)
+	dir := t.TempDir()
+	hijoPid := filepath.Join(dir, "hijo.pid")
+	// El fake es `sh` + `sleep`: el líder muere por TERM y el hijo queda en el
+	// mismo grupo. El script anota el pid del hijo para no escanear /proc.
+	fakeScript(t, EngineBin, "#!/bin/sh\nsleep 30 &\necho $! > "+hijoPid+"\nwait\n")
 	estadoAislado(t)
 
-	// El fake es `sh` + `sleep`: el líder muere por TERM y el hijo queda en el
-	// mismo grupo. Esperar al líder no alcanza.
 	res, err := Apply(ApplyRequest{Kind: KindEngine, ID: "123", Output: "eDP-1"})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	t.Cleanup(func() { matarGrupo(t, res.PID) })
+	child := esperarPid(t, hijoPid)
+	t.Cleanup(func() { matarGrupo(t, child) })
+	aislarBarrido(t, res.PID, child)
+
 	if _, err := Stop([]string{"eDP-1"}); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	for i := 0; i < 50; i++ {
-		if len(pidsDelGrupo(res.PID)) == 0 {
+	for i := 0; i < 100; i++ {
+		if !pidAlive(res.PID) && !pidAlive(child) {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatalf("sobrevivieron al stop: %v", pidsDelGrupo(res.PID))
+	t.Fatalf("sobrevivieron al stop: líder vivo=%v, hijo vivo=%v", pidAlive(res.PID), pidAlive(child))
 }
 
-// pidsDelGrupo devuelve los pids vivos del grupo dado.
-func pidsDelGrupo(pgid int) []int {
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil
-	}
-	var pids []int
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid <= 1 || pid == os.Getpid() {
-			continue
+// esperarPid espera a que un archivo tenga un pid y lo devuelve.
+func esperarPid(t *testing.T, path string) int {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		if b, err := os.ReadFile(path); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 1 {
+				return pid
+			}
 		}
-		if procPGID(pid) == pgid && pidAlive(pid) {
-			pids = append(pids, pid)
-		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	return pids
+	t.Fatalf("no apareció el pid en %s", path)
+	return 0
 }
 
 func TestAncestrosIncluyenAlProcesoYSuPadre(t *testing.T) {
