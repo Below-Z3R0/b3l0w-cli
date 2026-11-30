@@ -275,12 +275,8 @@ func cleanWallhavenQuery(q string) string {
 // distinguir "sin data" (error de la API) de "data vacía" (búsqueda sin hits).
 type wallhavenEnvelope struct {
 	Data  json.RawMessage `json:"data"`
-	Meta  *wallhavenMeta  `json:"meta"`
+	Meta  json.RawMessage `json:"meta"`
 	Error json.RawMessage `json:"error"`
-}
-
-type wallhavenMeta struct {
-	LastPage any `json:"last_page"`
 }
 
 // wallhavenEntry decodifica cada campo como `any` y se coacciona después: un
@@ -399,13 +395,18 @@ func parseWallhaven(body []byte, page int, apiKey string) (WallhavenResult, erro
 	return WallhavenResult{Items: items, Page: page, LastPage: last}, nil
 }
 
-// wallhavenLastPage usa meta.last_page si es un número o un string numérico;
-// nunca baja de 1.
-func wallhavenLastPage(meta *wallhavenMeta) int {
-	if meta == nil {
+// wallhavenLastPage saca meta.last_page. Un `meta` que no es un objeto (string,
+// array, número, bool, null) o un last_page que no es numérico dan 1: un meta
+// raro no puede hundir la página (HW3).
+func wallhavenLastPage(raw json.RawMessage) int {
+	if len(raw) == 0 || string(bytes.TrimSpace(raw)) == "null" {
 		return 1
 	}
-	if n := asInt64(meta.LastPage); n > 1 {
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return 1
+	}
+	if n := asInt64(obj["last_page"]); n > 1 {
 		return int(n)
 	}
 	return 1
