@@ -136,10 +136,15 @@ huérfanos tiene `we stop` sin `--output`, que reporta cuántos barrió (`swept`
 `swept` son los procesos sin pidfile que bajó el barrido, para que "nada que detener" no tape
 que mató N. `status --json` responde `{"ok":true,"items":[…]}`.
 
-**Arranque fallido.** Después de `Start()` se espera 400 ms; si el proceso murió, el error trae
-las últimas 20 líneas de su log (un mpvpaper sin archivo o sin display muere ahí) y el pidfile
-se borra. `apply` no dice "aplicado" cuando el binario no arrancó: eso era lo que hacía el
-`runAsync` del plugin con un comando inexistente.
+**Arranque fallido.** Después de `Start()` se espera `ApplyWaitDefault` (**1500 ms**) y, si el
+proceso murió, el error trae la **última línea** de su log y el pidfile se borra. La espera es lo
+que distingue un wallpaper que carga de una escena que arranca, crea el contexto y muere a los
+segundos (con 400 ms pasaba por sana). `--wait-ms N` la configura por invocación (0–60000; 0 usa
+el default) y `ApplyRequest.Wait` hace lo mismo desde Go. `apply` no dice "aplicado" cuando el
+binario no arrancó: eso era lo que hacía el `runAsync` del plugin con un comando inexistente.
+
+Lo medido con el motor real y el argv del plugin está en
+[`docs/performance.md`](docs/performance.md).
 
 ## El wallpaper sólido (`we solid`)
 

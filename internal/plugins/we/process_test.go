@@ -412,10 +412,69 @@ func TestApplyFallaSiElProcesoMuere(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 	if !strings.Contains(err.Error(), "boom: no display") {
-		t.Fatalf("el error no trae la cola del log: %v", err)
+		t.Fatalf("el error no trae la última línea del log: %v", err)
 	}
 	if _, statErr := os.Stat(pidPath(dir, "eDP-1")); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("un apply fallido no puede dejar pidfile")
+	}
+}
+
+// TestMain baja la espera de apply: los tests no duermen el default de
+// producción (ApplyWaitDefault). Cada caso que necesita la ventana la pide
+// con ApplyRequest.Wait.
+func TestMain(m *testing.M) {
+	applyGrace = 20 * time.Millisecond
+	os.Exit(m.Run())
+}
+
+// TestApplyDetectaElProcesoQueMuereDentroDeLaEspera es el bug del wallpaper que
+// "aplica ok" y a los segundos ya no está: el motor arranca, crea el contexto
+// y muere. Con la ventana vieja (400 ms) pasaba por sano.
+func TestApplyDetectaElProcesoQueMuereDentroDeLaEspera(t *testing.T) {
+	fakeScript(t, EngineBin, "#!/bin/sh\n"+
+		"echo 'iniciando escena 3819628960'\n"+
+		"sleep 0.1\n"+
+		"echo 'fatal: Unknown object type, creating placeholder' >&2\n"+
+		"exit 1\n")
+	dir := estadoAislado(t)
+
+	_, err := Apply(ApplyRequest{Kind: KindEngine, ID: "3819628960", Output: "HEADLESS-1",
+		Wait: 800 * time.Millisecond})
+	if err == nil || !strings.Contains(err.Error(), "murió al arrancar") {
+		t.Fatalf("error = %v, quería el aviso de proceso muerto", err)
+	}
+	if !strings.Contains(err.Error(), "fatal: Unknown object type") {
+		t.Fatalf("el error no trae la última línea del log: %v", err)
+	}
+	if strings.Contains(err.Error(), "iniciando escena") {
+		t.Fatalf("el error trae una línea vieja del log: %v", err)
+	}
+	if _, statErr := os.Stat(pidPath(dir, "HEADLESS-1")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("un apply muerto no puede dejar pidfile")
+	}
+}
+
+// TestApplyRespetaLaEsperaDelPedido: la ventana del request manda sobre el
+// default de producción, y no se duerme de más.
+func TestApplyRespetaLaEsperaDelPedido(t *testing.T) {
+	if ApplyWaitDefault != 1500*time.Millisecond {
+		t.Fatalf("ApplyWaitDefault = %v, quería 1500 ms", ApplyWaitDefault)
+	}
+	stubMotorVivo(t)
+	estadoAislado(t)
+
+	inicio := time.Now()
+	res, err := Apply(ApplyRequest{Kind: KindEngine, ID: "1", Output: "eDP-1",
+		Wait: 50 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	t.Cleanup(func() { matarGrupo(t, res.PID) })
+	if espera := time.Since(inicio); espera > time.Second {
+		t.Fatalf("apply tardó %v: no respetó la espera de 50 ms", espera)
+	}
+	if !pidAlive(res.PID) {
+		t.Fatalf("el stub vivo quedó muerto")
 	}
 }
 

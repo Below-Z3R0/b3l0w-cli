@@ -279,3 +279,64 @@ func TestStatusSinJSONImprimeUnaLinea(t *testing.T) {
 		t.Fatalf("stop: exit = %d", code)
 	}
 }
+
+// TestMain baja la espera de apply del CLI: el default de producción es
+// ApplyWaitDefault (1500 ms) y los tests no lo duermen. Los casos que prueban
+// la ventana la piden con --wait-ms.
+func TestMain(m *testing.M) {
+	restore := we.SetApplyGraceForTests(20 * time.Millisecond)
+	code := m.Run()
+	restore()
+	os.Exit(code)
+}
+
+// TestApplyWaitMsDetectaElMotorQueMuere: el flag configura la ventana y el
+// comando sale con error + la última línea del log cuando el binario murió.
+func TestApplyWaitMsDetectaElMotorQueMuere(t *testing.T) {
+	stubEnPATH(t, "linux-wallpaperengine",
+		"#!/bin/sh\necho 'cargando escena'\nsleep 0.1\necho 'fatal: la escena no carga' >&2\nexit 1\n")
+	dir := estadoTemporal(t)
+
+	code, out, errOut := correr(t, "apply", "--id", "3819628960", "--output", "HEADLESS-1",
+		"--wait-ms", "600")
+	if code != 1 {
+		t.Fatalf("exit = %d, quería 1 (stdout %q stderr %q)", code, out, errOut)
+	}
+	if !strings.Contains(errOut, "murió al arrancar") || !strings.Contains(errOut, "fatal: la escena no carga") {
+		t.Fatalf("stderr = %q, quería el error con la última línea del log", errOut)
+	}
+	if strings.Contains(errOut, "cargando escena") {
+		t.Fatalf("stderr trae una línea vieja del log: %q", errOut)
+	}
+	if sobrantes, err := filepath.Glob(filepath.Join(dir, "HEADLESS-1-*.json")); err != nil || len(sobrantes) != 0 {
+		t.Fatalf("un apply muerto no puede dejar pidfile: %v, %v", sobrantes, err)
+	}
+	// Un wait corto con un stub que sigue vivo devuelve ok.
+	if code, _, errOut := correr(t, "apply", "--id", "1", "--output", "eDP-2", "--wait-ms", "5"); code != 0 {
+		t.Fatalf("apply vivo: exit = %d, stderr = %q", code, errOut)
+	}
+	if code, _, _ := correr(t, "stop"); code != 0 {
+		t.Fatalf("stop: exit = %d", code)
+	}
+}
+
+func TestApplyWaitMsValidaElRango(t *testing.T) {
+	estadoTemporal(t)
+	for _, args := range [][]string{
+		{"apply", "--id", "1", "--output", "eDP-1", "--wait-ms"},
+		{"apply", "--id", "1", "--output", "eDP-1", "--wait-ms", "-1"},
+		{"apply", "--id", "1", "--output", "eDP-1", "--wait-ms", "60001"},
+		{"apply", "--id", "1", "--output", "eDP-1", "--wait-ms", "dos-mil"},
+	} {
+		code, out, errOut := correr(t, args...)
+		if code != 1 {
+			t.Fatalf("%v: exit = %d, quería 1", args, code)
+		}
+		if strings.Contains(out, `"ok"`) {
+			t.Fatalf("%v: un --wait-ms inválido no puede producir JSON: %q", args, out)
+		}
+		if !strings.Contains(errOut, "--wait-ms") {
+			t.Fatalf("%v: stderr = %q", args, errOut)
+		}
+	}
+}
