@@ -159,20 +159,23 @@ func ValidOpt(key string, v any) bool {
 }
 
 // numberText formatea un número sin decimales cuando es entero: el motor
-// parsea `--fps` como entero y `30.0` no es lo mismo que `30`.
+// parsea `--fps` como entero y `30.0` no es lo mismo que `30`. Fuera del rango
+// de int64 se usa la forma exponencial: `int64(n)` desbordaba en silencio y
+// 1e21 viajaba como -9223372036854775808 (BUG-1).
 func numberText(n float64) string {
-	if n == math.Trunc(n) {
+	if n == math.Trunc(n) && math.Abs(n) < 9.22e18 {
 		return strconv.FormatInt(int64(n), 10)
 	}
-	return strconv.FormatFloat(n, 'f', -1, 64)
+	return strconv.FormatFloat(n, 'g', -1, 64)
 }
 
-// argvValue es el texto del argv de un valor ya validado.
+// argvValue es el texto del argv de un valor ya validado. Un int sale entero
+// por numberText: mismo texto para 30, sin el desborde de int64 (BUG-1).
 func argvValue(f Field, v any) string {
 	switch f.Kind {
 	case KindInt:
 		n, _ := optNumber(v)
-		return strconv.FormatInt(int64(n), 10)
+		return numberText(n)
 	case KindNumber:
 		n, _ := optNumber(v)
 		return numberText(n)
