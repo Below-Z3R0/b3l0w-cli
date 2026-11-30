@@ -349,6 +349,41 @@ func TestSearchWallhavenSinDataNiError(t *testing.T) {
 	}
 }
 
+func TestSearchWallhavenItemRaroNoHundeLaPagina(t *testing.T) {
+	// WB4: un campo con otro tipo se coacciona o se saltea el item, pero la
+	// página entera sobrevive.
+	cuerpo := `{
+	  "data": [
+	    {"id": 12345, "resolution": "3840x2160"},
+	    42,
+	    {"id": "ok1", "resolution": 1920, "file_size": "2417345", "thumbs": null},
+	    {"id": "", "resolution": "1920x1080"},
+	    {"id": "ok2", "file_size": 1e40, "thumbs": "no soy objeto", "purity": "sfw"}
+	  ],
+	  "meta": {"last_page": "7"}
+	}`
+	cliente := servidorWallhaven(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(cuerpo))
+	})
+	res, err := SearchWallhaven(context.Background(), cliente, WallhavenOptions{})
+	if err != nil {
+		t.Fatalf("SearchWallhaven: %v (un item raro no puede hundir la página)", err)
+	}
+	if len(res.Items) != 2 {
+		t.Fatalf("items = %+v, quería los 2 con id aplicable", res.Items)
+	}
+	if res.LastPage != 7 {
+		t.Errorf("last_page = %d, quería 7 (string numérica)", res.LastPage)
+	}
+	primero, segundo := res.Items[0], res.Items[1]
+	if primero.ID != "ok1" || primero.Title != "1920" || primero.Bytes != 2417345 || primero.ThumbURL != "" {
+		t.Errorf("item[0] = %+v, quería id ok1, título 1920, 2417345 bytes y sin miniatura", primero)
+	}
+	if segundo.ID != "ok2" || segundo.Bytes != 0 || segundo.Purity != "sfw" {
+		t.Errorf("item[1] = %+v, quería id ok2, 0 bytes y purity sfw", segundo)
+	}
+}
+
 func TestSearchWallhavenStatusNo200RecortaElCuerpo(t *testing.T) {
 	cuerpo := "límite de peticiones: " + strings.Repeat("x", 400)
 	cliente := servidorWallhaven(t, func(w http.ResponseWriter, r *http.Request) {
@@ -415,7 +450,7 @@ func TestSearchWallhavenJSONInvalidoYVacio(t *testing.T) {
 	}{
 		{"html", "<html>sin json</html>", "JSON inválido"},
 		{"vacío", "", "respuesta vacía"},
-		{"data con forma rara", `{"data":"no soy un array"}`, "forma inesperada"},
+		{"data con forma rara", `{"data":"no soy un array"}`, "data no es una lista"},
 	}
 	for _, caso := range casos {
 		t.Run(caso.nombre, func(t *testing.T) {

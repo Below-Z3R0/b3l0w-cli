@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -245,19 +246,19 @@ type wallhavenEnvelope struct {
 }
 
 type wallhavenMeta struct {
-	LastPage float64 `json:"last_page"`
+	LastPage any `json:"last_page"`
 }
 
+// wallhavenEntry decodifica cada campo como `any` y se coacciona después: un
+// campo con otro tipo no puede hundir la página entera (WB4).
 type wallhavenEntry struct {
-	ID         string `json:"id"`
-	Resolution string `json:"resolution"`
-	Path       string `json:"path"`
-	URL        string `json:"url"`
-	FileSize   int64  `json:"file_size"`
-	Purity     string `json:"purity"`
-	Thumbs     struct {
-		Large string `json:"large"`
-	} `json:"thumbs"`
+	ID         any `json:"id"`
+	Resolution any `json:"resolution"`
+	Path       any `json:"path"`
+	URL        any `json:"url"`
+	FileSize   any `json:"file_size"`
+	Purity     any `json:"purity"`
+	Thumbs     any `json:"thumbs"`
 }
 
 // SearchWallhaven pide una página a la API y la normaliza. Si el contexto no
@@ -318,40 +319,103 @@ func parseWallhaven(body []byte, page int, apiKey string) (WallhavenResult, erro
 		}
 		return WallhavenResult{}, fmt.Errorf("wallhaven: %s", msg)
 	}
-	var entries []wallhavenEntry
+	var entries []json.RawMessage
 	if err := json.Unmarshal(env.Data, &entries); err != nil {
-		return WallhavenResult{}, fmt.Errorf("wallhaven: data con forma inesperada: %w", err)
+		return WallhavenResult{}, fmt.Errorf("wallhaven: data no es una lista: %w", err)
 	}
 
-	last := 1
-	if env.Meta != nil && env.Meta.LastPage > 1 {
-		last = int(env.Meta.LastPage)
-	}
+	last := wallhavenLastPage(env.Meta)
 	if page < 1 {
 		page = 1
 	}
 	items := make([]WallhavenItem, 0, len(entries))
-	for _, e := range entries {
-		// Sin id no hay forma de aplicarlo: se descarta, como en el Luau.
-		if e.ID == "" {
+	for _, raw := range entries {
+		var e wallhavenEntry
+		// Un elemento que no es un objeto se saltea: la página sigue.
+		if err := json.Unmarshal(raw, &e); err != nil {
 			continue
 		}
-		title := e.Resolution
+		// Un id que no es string no se puede aplicar; se saltea el item y el
+		// resto de la página se devuelve igual. Con id vacío también se
+		// descarta, aunque el Luau lo conserve: sin id no hay nada que aplicar.
+		id, ok := e.ID.(string)
+		if !ok || id == "" {
+			continue
+		}
+		title := asString(e.Resolution)
 		if title == "" {
-			title = e.ID
+			title = id
 		}
 		items = append(items, WallhavenItem{
-			ID:       e.ID,
+			ID:       id,
 			Title:    title,
 			Type:     "wallhaven",
-			Full:     e.Path,
-			ThumbURL: e.Thumbs.Large,
-			PageURL:  e.URL,
-			Bytes:    e.FileSize,
-			Purity:   e.Purity,
+			Full:     asString(e.Path),
+			ThumbURL: thumbLarge(e.Thumbs),
+			PageURL:  asString(e.URL),
+			Bytes:    asInt64(e.FileSize),
+			Purity:   asString(e.Purity),
 		})
 	}
 	return WallhavenResult{Items: items, Page: page, LastPage: last}, nil
+}
+
+// wallhavenLastPage usa meta.last_page si es un número o un string numérico;
+// nunca baja de 1.
+func wallhavenLastPage(meta *wallhavenMeta) int {
+	if meta == nil {
+		return 1
+	}
+	if n := asInt64(meta.LastPage); n > 1 {
+		return int(n)
+	}
+	return 1
+}
+
+// asString coacciona un campo JSON a texto: los números salen como los escribió
+// la API y lo que no es escalar queda vacío.
+func asString(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case json.Number:
+		return t.String()
+	case float64:
+		return strconv.FormatFloat(t, 'f', -1, 64)
+	}
+	return ""
+}
+
+// asInt64 coacciona un número o un string numérico; cualquier otra cosa es 0.
+func asInt64(v any) int64 {
+	switch t := v.(type) {
+	case float64:
+		if t > math.MaxInt64 || t < math.MinInt64 {
+			return 0
+		}
+		return int64(t)
+	case json.Number:
+		if n, err := t.Int64(); err == nil {
+			return n
+		}
+	case string:
+		s := strings.TrimSpace(t)
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return n
+		}
+		if f, err := strconv.ParseFloat(s, 64); err == nil && f <= math.MaxInt64 && f >= math.MinInt64 {
+			return int64(f)
+		}
+	}
+	return 0
+}
+
+// thumbLarge saca thumbs.large si `thumbs` es un objeto; si no, no hay miniatura.
+func thumbLarge(v any) string {
+	if m, ok := v.(map[string]any); ok {
+		return asString(m["large"])
+	}
+	return ""
 }
 
 // wallhavenAPIMessage saca el texto del `error` de la API, que a veces es un
