@@ -31,6 +31,9 @@ const (
 	wallhavenPurityDefault     = "sfw"
 	wallhavenCategoriesDefault = "all"
 	wallhavenSortingDefault    = "toplist"
+	// wallhavenSeedLen es el largo de una semilla de la API: `meta.seed` trae
+	// 6 alfanuméricos y `seed=` acepta la misma forma.
+	wallhavenSeedLen = 6
 )
 
 // Wallhaven filtra por bits de tres dígitos (sfw, sketchy, nsfw): los nombres
@@ -116,8 +119,25 @@ func ValidWallhavenResmode(v string) bool { return v == "atleast" || v == "exact
 // ValidWallhavenRatios dice si la proporción está en la lista de la API.
 func ValidWallhavenRatios(v string) bool { return wallhavenRatios[v] }
 
+// ValidWallhavenSeed dice si el valor tiene la forma de una semilla de la API:
+// 6 caracteres alfanuméricos, la misma que devuelve `meta.seed` con
+// `sorting=random`. Sin esa forma la secuencia random no es reproducible.
+func ValidWallhavenSeed(v string) bool {
+	if len(v) != wallhavenSeedLen {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
+
 // WallhavenOptions son los filtros de una búsqueda. Los vacíos toman el default
-// del Luau: página 1, sfw, todas las categorías y toplist.
+// del Luau: página 1, sfw, todas las categorías y toplist. Seed sólo aplica a
+// `sorting=random`: es la semilla que fija la secuencia entre páginas.
 type WallhavenOptions struct {
 	Page       int
 	Query      string
@@ -128,6 +148,7 @@ type WallhavenOptions struct {
 	Res        string
 	Resmode    string
 	Ratios     string
+	Seed       string
 	APIKey     string
 }
 
@@ -145,11 +166,15 @@ type WallhavenItem struct {
 }
 
 // WallhavenResult es una página de resultados. Items nunca es nil: el plugin
-// recorre la lista sin distinguir null de [].
+// recorre la lista sin distinguir null de []. Seed es la semilla que la API usó
+// con `sorting=random`: repetirla pide la misma secuencia en la página
+// siguiente. Viaja sólo si el `meta` la trae, así que en el resto de los
+// órdenes el JSON no cambia.
 type WallhavenResult struct {
 	Items    []WallhavenItem `json:"items"`
 	Page     int             `json:"page"`
 	LastPage int             `json:"last_page"`
+	Seed     string          `json:"seed,omitempty"`
 }
 
 // HTTPDoer es lo mínimo de *http.Client que usa una búsqueda. Inyectarlo deja
@@ -190,7 +215,8 @@ func NewWallhavenHTTPClient() *http.Client {
 }
 
 // BuildWallhavenURL arma la URL de búsqueda con el mismo orden de parámetros
-// que el Luau: page, purity, categories, sorting, order, res, ratios, q.
+// que el Luau: page, purity, categories, sorting, order, res, ratios, seed, q.
+// `seed` se agrega al final, sólo cuando tiene la forma de la API.
 func BuildWallhavenURL(opts WallhavenOptions) string {
 	page := opts.Page
 	if page < 1 {
@@ -216,6 +242,11 @@ func BuildWallhavenURL(opts WallhavenOptions) string {
 	}
 	if opts.Ratios != "" && wallhavenRatios[opts.Ratios] {
 		parts = append(parts, "ratios="+opts.Ratios)
+	}
+	// La semilla sólo viaja con la forma de la API: sin seed la URL default no
+	// cambia y una basura no puede meterse en la query (el CLI ya la rechazó).
+	if ValidWallhavenSeed(opts.Seed) {
+		parts = append(parts, "seed="+opts.Seed)
 	}
 	if q := cleanWallhavenQuery(opts.Query); q != "" {
 		parts = append(parts, "q="+q)
@@ -360,6 +391,7 @@ func parseWallhaven(body []byte, page int, apiKey string) (WallhavenResult, erro
 	}
 
 	last := wallhavenLastPage(env.Meta)
+	seed := wallhavenSeed(env.Meta)
 	if page < 1 {
 		page = 1
 	}
@@ -392,7 +424,21 @@ func parseWallhaven(body []byte, page int, apiKey string) (WallhavenResult, erro
 			Purity:   asString(e.Purity),
 		})
 	}
-	return WallhavenResult{Items: items, Page: page, LastPage: last}, nil
+	return WallhavenResult{Items: items, Page: page, LastPage: last, Seed: seed}, nil
+}
+
+// wallhavenSeed saca meta.seed, la semilla de `sorting=random`. Un `meta` que no
+// es un objeto, un seed que no es escalar o la falta de seed dan vacío: el meta
+// raro no hunde la página (HW3), el resultado sólo no trae semilla.
+func wallhavenSeed(raw json.RawMessage) string {
+	if len(raw) == 0 || string(bytes.TrimSpace(raw)) == "null" {
+		return ""
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return ""
+	}
+	return asString(obj["seed"])
 }
 
 // wallhavenLastPage saca meta.last_page. Un `meta` que no es un objeto (string,
