@@ -41,8 +41,8 @@ Ningún test toca la red, el home real ni binarios del sistema.
 | `poster_test.go` | `Poster`/`Posters`: opciones, skip, overwrite, render con motor falso, timeouts, cancelación y lotes parciales. | 12 |
 | `process_test.go` | Opciones del motor, argv de engine y mpvpaper, estado en disco, `Apply`/`Stop`/`Sweep`/`Status` con binarios fake. | 31 |
 | `process_edge_test.go` | Los bordes: nombres de salida hostiles, `--opts`/`--props` con basura, pidfiles corruptos o reciclados, zombie, estado sin escritura, salidas con espacios y `Apply` concurrente. **los cuatro bugs que fijaba (BUG-1..BUG-4) están arreglados.** | 20 |
-| `wallhaven_test.go` | `BuildWallhavenURL` (paridad con el Luau: orden, defaults, limpieza), `SearchWallhaven` (parseo, normalización tolerante, errores, redacción de la key y timeouts), `NewWallhavenHTTPClient` (redirects) con `httptest`. | 24 |
-| `wallhaven_edge_test.go` | Los bordes del cliente: formas raras de `data`/`meta`, coerción numérica con rango, tope del cuerpo, redirects, timeouts y paridad con el Luau. **HW1–HW3 cerrados.** | 18 |
+| `wallhaven_test.go` | `BuildWallhavenURL` (paridad con el Luau: orden, defaults, limpieza, `seed` sólo si se pasa), `SearchWallhaven` (parseo, normalización tolerante, `meta.seed`, errores, redacción de la key y timeouts), `NewWallhavenHTTPClient` (redirects) con `httptest`. | 27 |
+| `wallhaven_edge_test.go` | Los bordes del cliente: formas raras de `data`/`meta` (también para el `seed`), coerción numérica con rango, tope del cuerpo, redirects, timeouts y paridad con el Luau. **HW1–HW3 cerrados.** | 19 |
 
 ### Paquete `wecli` (comandos)
 
@@ -245,6 +245,9 @@ La red es falsa: `httptest.NewServer` más un `RoundTripper` que reescribe el ho
 | `TestSearchWallhavenJSONInvalidoYVacio` | HTML en vez de JSON, cuerpo vacío y `data` con forma inesperada: cada uno con su error. |
 | `TestSearchWallhavenPoneDeadlineDeDiezSegundos` | Sin deadline en el contexto, la petición sale con uno de 10 s (se mira en la request con un `HTTPDoer` de mentira: el servidor HTTP no ve el deadline del cliente). |
 | `TestSearchWallhavenRespetaElDeadlineDelContexto` | Con deadline propio no se agregan 10 s: corta con `context deadline exceeded` a tiempo. |
+| `TestBuildWallhavenURLSeedSoloSiSePasa` | `seed=` viaja antes de `q` sólo con la forma de la API (6 alfanuméricos); sin seed la URL default no cambia y una semilla inválida no entra. |
+| `TestSearchWallhavenDevuelveSeedDelMeta` | El `seed` pedido va en la query y el `meta.seed` de la respuesta vuelve en `WallhavenResult.Seed`. |
+| `TestSearchWallhavenJSONSeedOmitidoSiVacio` | Sin seed el JSON es el de antes (`omitempty`); con seed aparece `"seed":"aB3d5f"`. |
 
 ### Los fixes de la Ronda B (WB1–WB6, WI1–WI5)
 
@@ -285,6 +288,7 @@ estaba bien o que es una decisión documentada.
 | `TestEdgeWallhavenRedirectAEsquemaDistinto` | Un salto a `http://` se rechaza; la regla mira el esquema del **origen** (https en producción). |
 | `TestEdgeWallhavenTimeoutDelServidorLento` | Un servidor que duerme corta por deadline y no cuelga la búsqueda. |
 | `TestEdgeWallhavenParidadDeItemsConElLuau` | Caso por caso, dónde la normalización coincide con `lib/wallhaven.luau` y dónde diverge a propósito. |
+| `TestEdgeWallhavenMetaBasuraSinSeed` | Leer `meta.seed` no cambia la tolerancia del `meta`: sin meta, `null`, string, array, número o bool, y un seed `null`/array/vacío dan `Seed` vacío; un seed escalar se coacciona a texto y `last_page` sigue saliendo bien. |
 
 ## `cli/` — la capa de comandos
 
@@ -310,7 +314,7 @@ archivos y qué cubre cada uno.
 | `cli/banderas_test.go` | Las banderas que cambian el resultado: los flags con `=` en `still`/`list`/`poster`, `--manifest` manda, y el render que no se repite salvo con `--overwrite`. | 6 |
 | `cli/limites_test.go` | Los bordes: `--all` procesa todo, `--overwrite` rehace, `--format webm`, `--method extract` se acepta, formato inexistente, `--dir=`, carpeta sin permisos, carpeta de miniaturas inválida, `--size 8xzz`, destino de `still` que no se puede crear, y `humanTitle` sin texto. | 12 |
 | `cli/helpers_test.go` | Sin tests: son los auxiliares compartidos (`captura`, `correr`, `escribirItem`, `raizWorkshop`, `homeConWorkshop`, los stubs de ffmpeg y del motor, `pathSinBinarios`, `escribirPNG`). Los usa el resto de la suite. | 0 |
-| `cli/wallhaven_test.go` | `we wallhaven search`: el JSON y la tabla, la URL que sale, la key del entorno y la del flag, los flags inválidos y sin valor, la ayuda y el error sin JSON. | 17 |
+| `cli/wallhaven_test.go` | `we wallhaven search`: el JSON y la tabla, la URL que sale, el `--seed` (viaja y se valida), la key del entorno y la del flag, los flags inválidos y sin valor, la ayuda y el error sin JSON. | 19 |
 | `cli/wallhaven_edge_test.go` | Los bordes del comando: flags repetidos, `--`, orden de la ayuda, formas de `--res`, stdout limpio en error y la key (falsa) fuera de la URL y de la salida. | 15 |
 
 ## Tests de los fixes (18)
@@ -383,12 +387,12 @@ ok  	github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we	18.223s
 ok  	github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we/cli	6.888s
 ```
 
-Los 350 tests pasan. Cada test nuevo corre solo con
+Los 356 tests pasan. Cada test nuevo corre solo con
 `go test <paquete> -run '^TestEdge…$' -count=1` (o `-run Wallhaven` para el cliente de la API).
 
-**Totales:** 350 tests (146 en el paquete `we`, 204 en `wecli`), 0 rojos. Los 33 bordes del tester
-son 18 en `wallhaven_edge_test.go` y 15 en `cli/wallhaven_edge_test.go`.
+**Totales:** 356 tests (150 en el paquete `we`, 206 en `wecli`), 0 rojos. Los 34 bordes del tester
+son 19 en `wallhaven_edge_test.go` y 15 en `cli/wallhaven_edge_test.go`.
 
 Los conteos salen de contar las funciones `Test*` de cada archivo:
 `grep -rhoE '^func (Test[A-Za-z0-9_]+)' internal/plugins/we/*_test.go | wc -l`
-→ 146, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 204.
+→ 150, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 206.

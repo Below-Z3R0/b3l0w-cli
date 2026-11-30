@@ -170,6 +170,7 @@ contrato): un resultado de acá se aplica sin tocar el panel.
 b3l0w we wallhaven search --page 1 --query gato --json
 b3l0w we wallhaven search --purity nsfw --sorting views --ratios 16x9 --res 3840x2160
 b3l0w we wallhaven search --res 1920x1080 --resmode exact --order asc
+b3l0w we wallhaven search --sorting random --seed aB3d5f --page 2 --json
 ```
 
 El JSON es un documento único:
@@ -181,6 +182,14 @@ El JSON es un documento único:
            "page_url":"https://wallhaven.cc/w/8x9k2","bytes":2417345,"purity":"sfw"}],
  "page":1,"last_page":5}
 ```
+
+**`sorting=random` y `--seed`.** Sin seed la API sortea de nuevo en cada página: dos páginas del
+mismo filtro no comparten items y el merge por id pierde resultados (D6). `--seed` toma
+exactamente 6 caracteres alfanuméricos (la forma de `meta.seed`) y fija la secuencia, así que la
+página 2 continúa la 1. Con `sorting=random` el documento suma la semilla que usó la API
+(`"seed":"aB3d5f"`) para reusarla en la página siguiente; es `omitempty`, así que en el resto de
+los órdenes el JSON es el de antes. Una semilla con otra forma es error de uso en el CLI, y
+`BuildWallhavenURL` sólo agrega `seed=` cuando tiene esa forma: la URL default no cambia.
 
 **Filtros.** `--purity` y `--categories` aceptan el nombre o el código crudo de tres bits
 (`sfw=100`, `sketchy=010`, `nsfw=001`, `all=111`; `general=100`, `anime=010`, `people=001`, y
@@ -197,8 +206,8 @@ devuelve 24; `--query gato` devuelve 0). Para texto conviene `--sorting relevanc
 `date_added`, que sí buscan en todo el catálogo.
 
 **Un flag inválido es error de uso, no un default.** `--sorting`, `--purity`, `--categories`,
-`--order`, `--resmode`, `--ratios`, `--res` y `--page` se validan en el CLI y salen con 1
-nombrando el flag. `BuildWallhavenURL` sí cae al default como el Luau, porque es la función de
+`--order`, `--resmode`, `--ratios`, `--res`, `--seed` y `--page` se validan en el CLI y salen con
+1 nombrando el flag. `BuildWallhavenURL` sí cae al default como el Luau, porque es la función de
 biblioteca; la diferencia es a propósito: el CLI no puede convertir `--sorting caro` en `toplist`
 sin avisar.
 
@@ -363,7 +372,7 @@ el plugin, en la raíz del repo).
 | `manifest.go` | `Manifest`, `Entry`, `LoadManifest`, `SaveManifest`, `Upsert` |
 | `poster.go` | `Poster`, `Posters`: PNG por wallpaper vía `--screenshot` del motor |
 | `process.go` | `EngineFields`, `OptionsArgv`, `PropertiesArgv`, `VideoArgv`, `StateDir`, `Apply`, `Stop`, `Sweep`, `Status`: procesos del motor y de mpvpaper |
-| `wallhaven.go` | `WallhavenOptions`, `WallhavenItem`, `WallhavenResult`, `HTTPDoer`, `BuildWallhavenURL`, `SearchWallhaven`: cliente de la API de Wallhaven |
+| `wallhaven.go` | `WallhavenOptions`, `WallhavenItem`, `WallhavenResult` (con `Seed`), `HTTPDoer`, `BuildWallhavenURL`, `SearchWallhaven`, `ValidWallhavenSeed`: cliente de la API de Wallhaven |
 | `cli/root.go` | dispatch, help y códigos de salida |
 | `cli/list.go` | `we list` y `we info` |
 | `cli/convert.go` | `we convert`: extrae y actualiza el manifest |
