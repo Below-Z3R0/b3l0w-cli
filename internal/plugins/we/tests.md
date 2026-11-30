@@ -39,6 +39,7 @@ Ningún test toca la red, el home real ni binarios del sistema.
 | `manifest_test.go` | Round-trip, `Upsert`, escritura atómica, errores de carga y el `items: []`. | 5 |
 | `poster_test.go` | `Poster`/`Posters`: opciones, skip, overwrite, render con motor falso, timeouts, cancelación y lotes parciales. | 12 |
 | `process_test.go` | Opciones del motor, argv de engine y mpvpaper, estado en disco, `Apply`/`Stop`/`Sweep`/`Status` con binarios fake. | 31 |
+| `process_edge_test.go` | Los bordes: nombres de salida hostiles, `--opts`/`--props` con basura, pidfiles corruptos o reciclados, zombie, estado sin escritura, salidas con espacios y `Apply` concurrente. **3 tests en rojo por bugs reales.** | 20 |
 
 ### Paquete `wecli` (comandos)
 
@@ -167,6 +168,54 @@ de barrido usan `procScan` inyectado: ninguno recorre el `/proc` del usuario.
 | RB2 | `TestSafeNameNoColisiona`, `TestApplyNoPisaOtraSalidaQueSeLlamaIgual` | `eDP/1` y `eDP_1` no comparten archivo y el segundo `apply` no mata al primero. |
 | RB3 | `TestStateDirCreaPrivadoYRechazaUnArchivo`, `TestElLogNoSigueSymlinks` | El estado se crea `0700` y rechaza un archivo; un symlink en el log no se sigue. |
 
+## `process_edge_test.go` — los bordes (Ronda A, tester)
+
+Asume que el código está mal y busca la evidencia en los bordes que la suite no cubría. Todo
+test corre con `WE_STATE_DIR` temporal, `procScan` aislado y binarios fake; ninguno toca un
+wallpaper real. **Los cuatro tests marcados ROJO fijan bugs reales**: no se arreglaron ni se
+skippearon.
+
+| Test | Qué fija |
+|---|---|
+| `TestEdgeSafeNameNoEscapaDelEstado` | 19 salidas hostiles (`..`, `../x`, `/etc/passwd`, `a/b`, `a\b`, espacios, `%2e%2e%2f`, unicode, vacío, `.`, `..`, NUL, salto de línea): `pidPath`/`logPath` quedan **dentro** del estado, el nombre base no trae separadores ni NUL, lleva el hash y dos salidas distintas no comparten archivo. |
+| `TestEdgeApplySalidaHostilNoEscribeFuera` | `apply` con `../canary`, `a/b` y `/etc/passwd` escribe el pidfile dentro del estado, **no crea nada fuera** (recorre el árbol) y `stop` con esa misma salida baja el proceso. |
+| `TestEdgeApplySalidaLargaFallaSinPanic` | Un `--output` de 4096 bytes falla con error (NAME_MAX) y no deja pidfile. |
+| `TestEdgeOptionsArgvNoCuelaBasura` | `fps: NaN`, `volume: -Inf`, `scaling: ""`, `clamp: 42`, `silent: "true"`, `disable_mouse: nil`: el argv queda sólo con lo válido y con el alias `below`→`bottom`; ningún token lleva `NaN`/`Inf`/`null`. Tabla de `ValidOpt`: `fps` 240 sí / 241, 0, -1, 30.5, +Inf no; `volume` 0 y 100 sí / 100.5 y -0.1 no. |
+| `TestEdgeOptionsArgvNumeroJSON` | `json.Number("30")` sale `--fps 30`; `30.5`, `nan`, `1e309` y `""` se descartan con warning. |
+| `TestEdgePropertiesArgvValoresHostiles` | El valor viaja como **un** argumento (`a b=--silent`), un texto vacío, `nil`, un array y un mapa no emiten flag, bool `1`, `int64` y decimal `30.5`. |
+| **`TestEdgePropertiesArgvNumeroFueraDeInt64`** | **ROJO (BUG-1)**: `numberText` hace `int64(n)` cuando el float es entero; con `1e21` la propiedad viaja como `-9223372036854775808`. `process.go:163-168`. |
+| `TestEdgePidfileCorruptoNoRompeElResto` | Un pidfile con JSON de basura se saltea en `status`/`stop` sin error y **no frena** la baja de las otras salidas. |
+| `TestEdgePidfilePidInexistente` | Un pid que no existe da una fila muerta con su pid, una baja vacía sin error y el pidfile se borra. |
+| `TestEdgeStatusPidfileSinStarttimeNoAdoptaUnAjeno` | Un pidfile sin `starttime` que apunta a un `sleep` vivo: `status` lo da muerto y `stop` no lo mata (la única defensa es el binario del cmdline). |
+| `TestEdgeStatusZombieNoEstaVivo` | Un hijo no recolectado: `status` da `alive=false` y `stop` no lo cuenta como baja; el pidfile se borra. |
+| `TestEdgeStopDosVecesEsIdempotente` | La segunda baja devuelve `stopped: []`/`swept: 0` sin error y `status` queda vacío. |
+| `TestEdgeStopSalidaDesconocidaNoTocaOtras` | `stop` de `DP-9`, `""`, `"  "` y `"eDP-1 "` no baja el wallpaper vivo de `eDP-1`. |
+| **`TestEdgeStopNoMataLaSalidaDelPidfileAjeno`** | **ROJO (BUG-2)**: un pidfile copiado bajo el nombre de `DP-1` que declara la salida `eDP-1` hace que `stop --output DP-1` mate el proceso de `eDP-1` y borre su pidfile. `process.go:907-926`. |
+| **`TestEdgeStopTrimmeaLaSalidaComoApply`** | **ROJO (BUG-3)**: `apply` guarda `" eDP-1 "` recortada, pero `stop` con la misma cadena no encuentra el pidfile, no baja nada y el wallpaper sobrevive. `process.go:752` vs `907-917`. |
+| `TestEdgeApplySalidaConEspacios` | `eDP 1` es **una** salida: pidfile plano, `status` vivo y `stop` la baja. |
+| `TestEdgeStateDirSinEscritura` | Estado `0500`: `stop` y `apply` fallan con error y no dejan archivos adentro (se skipea como root). |
+| `TestEdgeApplyLogNoEscribible` | Un directorio en el lugar del log: `apply` falla nombrando el log, sin pidfile y sin fila en `status`. |
+| `TestEdgeConcurrentApplyMismaSalida` | Dos `Apply` a `eDP-1` en paralelo: el lock serializa, **uno solo** queda vivo, el pidfile apunta a él, no quedan temporales y no se cuelga (deadline de 20 s). |
+| `TestEdgeConcurrentApplySalidasDistintas` | Dos `Apply` a salidas distintas: los dos quedan vivos, dos pidfiles, ningún temporal. |
+
+### Los bordes en rojo
+
+| ID | Test | Escenario | Fix sugerido |
+|---|---|---|---|
+| BUG-1 | `TestEdgePropertiesArgvNumeroFueraDeInt64` (`process.go:163-168`) | `--props '{"n":1e21}'` manda `n=-9223372036854775808`: el `int64(n)` desborda en silencio. | Formatear con `strconv.FormatFloat(n, 'f', -1, 64)` también para los enteros fuera del rango de `int64`, o acotar el rango de las props numéricas y descartarlas con warning. |
+| BUG-2 | `TestEdgeStopNoMataLaSalidaDelPidfileAjeno` (`process.go:907-926`) | `stop --output DP-1` mata el proceso de `eDP-1` porque la salvaguarda mira `st.Output` y nunca lo compara con la salida pedida. | En la rama con `outputs`, exigir `st.Output == output` (o resolver el target por la salida pedida) antes de `terminateGroup`. |
+| BUG-3 | `TestEdgeStopTrimmeaLaSalidaComoApply` (`process.go:752` vs `907-917`) | `apply` recorta la salida; `stop`/`status` no, así que `stop " eDP-1 "` no encuentra el pidfile, no barre nada y deja el wallpaper vivo diciendo "nada que detener". | `strings.TrimSpace(output)` en `stopInDir` y `Status` (o normalizar dentro de `safeName`/`pidPath`). |
+| BUG-4 | `TestEdgeStopNoTragaUnFlagComoValor` (`cli/stop.go:31-40`, `cli/status.go:27-37`) | `we stop --output --json` toma `--json` como salida: exit 0, sin JSON, sin bajar nada. | Rechazar como valor un argumento que empiece con `-` (`--output necesita un valor`), como ya hace el `value()` cuando falta. |
+
+### Bordes que quedaron afuera
+
+| Borde | Por qué |
+|---|---|
+| Reciclaje real de un PID por el kernel | No se puede forzar sin reescribir `/proc`: se cubre con `starttime` distinto (RM1) y con un pidfile sin `starttime` que apunta a un `sleep` (arriba). |
+| Barrido contando un proceso que no pudo matar (EPERM) | Haría falta un proceso de otro uid con el argv del motor; no es reproducible en un test sin privilegios. |
+| `stop --output=` (vacío explícito) | Hoy sale 0 y no hace nada; es contiguo a BUG-4 y no se fijó para no congelar una semántica discutible. |
+| Salida con `=` en la clave de una propiedad | El motor parte `k=v` por el primer `=`; no hay contrato documentado para claves con `=`, así que no se fijó. |
+
 ## `cli/` — la capa de comandos
 
 El detalle por test está en [`cli/tests.md`](cli/tests.md). Acá el índice de
@@ -185,6 +234,7 @@ archivos y qué cubre cada uno.
 | `cli/deps_test.go` | `we deps`: la tabla con sus marcas, el JSON completo, salida 0 con lo imprescindible, el conteo de items del workshop, salida 2 con workshop inválido, opción desconocida, `--root=`, el root por defecto y que no escriba nada en disco. | 9 |
 | `cli/process_test.go` | `we apply`/`stop`/`status`: el argv real del motor y de mpvpaper, las listas vacías `[]`, los flags faltantes, las opciones descartadas y el ciclo apply→status→stop→status. | 10 |
 | `cli/process_test.go` (RM6) | `TestStopStatusFlagsFallanConExitUno`: un flag inválido o un `--output` sin valor sale 1 sin JSON; `--help` sale 0. | 10 |
+| `cli/process_edge_test.go` | Los bordes de los comandos: `--opts`/`--props` con `null`, array, número, JSON roto y `1e309` (exit 1); lo descartado no llega al argv; `--output` vacío; `stop`/`status` con un pidfile corrupto; salida con espacios; y un flag tomado como valor (**ROJO, BUG-4**). | 7 |
 | `cli/flags_test.go` | El parseo en todos los comandos: los 32 flags con valor rechazan el flag sin valor nombrándolo; el manifiesto ilegible se rehace con aviso; `--manifest` manda; `~/` se expande; carpeta inexistente da lista vacía; `info` no tiene `--root`; el resumen "X de Y". | 7 |
 | `cli/errores_test.go` | Los caminos de error: catálogo inexistente, manifiesto que es un directorio, directorio de salida que no se puede crear (en `convert` y en `poster`), manifiesto ilegible que se rehace, item fallido marcado `failed` en el manifiesto, item roto en `info`, workshop ausente, ffmpeg ausente, destino de `solid` que no se puede escribir, directorios sin permisos, ocultos, y el `thumb` vacío cuando ffmpeg falla. | 16 |
 | `cli/banderas_test.go` | Las banderas que cambian el resultado: los flags con `=` en `still`/`list`/`poster`, `--manifest` manda, y el render que no se repite salvo con `--overwrite`. | 6 |
@@ -257,11 +307,20 @@ Además, sin test propio:
 ```console
 $ cd /home/b3low-z3r0/Documents/Github/Cli/branches/we-processes
 $ go test ./internal/plugins/we/... -count=1
-ok  github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we     X.XXXs
-ok  github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we/cli Y.YYYs
+--- FAIL: TestEdgePropertiesArgvNumeroFueraDeInt64 (0.00s)
+--- FAIL: TestEdgeStopNoMataLaSalidaDelPidfileAjeno (0.45s)
+--- FAIL: TestEdgeStopTrimmeaLaSalidaComoApply (0.42s)
+FAIL  github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we
+--- FAIL: TestEdgeStopNoTragaUnFlagComoValor (0.00s)
+FAIL  github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we/cli
 ```
 
-**Totales:** 249 tests (84 en el paquete `we`, 165 en `wecli`), 0 fallos.
+Los cuatro rojos son los bugs BUG-1..BUG-4 de arriba: se dejan en rojo a propósito. El resto
+de la suite (272 tests) pasa; cada test nuevo corre solo con
+`go test <paquete> -run '^TestEdge…$' -count=1`.
+
+**Totales:** 276 tests (104 en el paquete `we`, 172 en `wecli`): **272 verdes y 4 rojos** por
+bugs reales, sin arreglar.
 
 Los conteos salen de contar las funciones `Test*` de cada archivo:
 `grep -rhoE '^func (Test[A-Za-z0-9_]+)' internal/plugins/we/*_test.go | wc -l`
