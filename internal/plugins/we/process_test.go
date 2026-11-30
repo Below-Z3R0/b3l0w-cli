@@ -694,11 +694,27 @@ func TestCmdlineHasBinarySoloMiraElEjecutable(t *testing.T) {
 	}
 }
 
-func TestStopNoMataUnPidAjeno(t *testing.T) {
+func TestStopNoMataUnProcesoAjeno(t *testing.T) {
 	dir := estadoAislado(t)
-	// Un pidfile que apunta al propio test: el cmdline no matchea binario ni
-	// salida, así que no se toca.
-	st := ProcState{PID: os.Getpid(), ID: "123", Output: "eDP-1", Kind: KindEngine, Binary: EngineBin, Started: 1}
+	// Un proceso vivo que NO es el motor (el pidfile lo dice igual): el
+	// cmdline tiene que salvarlo. El test anterior usaba os.Getpid() y moría
+	// en el guard sin evaluar nunca la identidad (RM4).
+	sleepBin, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skipf("sin sleep: %v", err)
+	}
+	cmd := exec.Command(sleepBin, "300")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("lanzar el sleep: %v", err)
+	}
+	pid := cmd.Process.Pid
+	t.Cleanup(func() { matarGrupo(t, pid) })
+	_ = cmd.Process.Release()
+
+	// Starttime correcto: lo único que no matchea es el binario.
+	st := ProcState{PID: pid, ID: "123", Output: "eDP-1", Kind: KindEngine,
+		Binary: EngineBin, Started: time.Now().Unix(), StartTime: procStartTime(pid)}
 	if err := writeState(dir, st); err != nil {
 		t.Fatalf("writeState: %v", err)
 	}
@@ -707,7 +723,10 @@ func TestStopNoMataUnPidAjeno(t *testing.T) {
 		t.Fatalf("Stop: %v", err)
 	}
 	if len(baja.Stopped) != 0 {
-		t.Fatalf("stopped = %+v: no puede matar el propio proceso", baja.Stopped)
+		t.Fatalf("mató un proceso ajeno: %+v", baja.Stopped)
+	}
+	if !pidAlive(pid) {
+		t.Fatalf("el proceso ajeno (%d) murió", pid)
 	}
 	if _, err := os.Stat(pidPath(dir, "eDP-1")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("el pidfile tenía que borrarse")
