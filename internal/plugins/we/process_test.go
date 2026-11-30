@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -451,6 +452,48 @@ func TestSweepNoTocaElWallpaperDeOtroEstado(t *testing.T) {
 	if !pidAlive(pid) {
 		t.Fatalf("el barrido de %s mató el proceso de %s", propio, ajeno)
 	}
+}
+
+func TestStopBajaElHijoDelWrapper(t *testing.T) {
+	stubMotorVivo(t)
+	estadoAislado(t)
+
+	// El fake es `sh` + `sleep`: el líder muere por TERM y el hijo queda en el
+	// mismo grupo. Esperar al líder no alcanza.
+	res, err := Apply(ApplyRequest{Kind: KindEngine, ID: "123", Output: "eDP-1"})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	t.Cleanup(func() { matarGrupo(t, res.PID) })
+	if _, err := Stop([]string{"eDP-1"}); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	for i := 0; i < 50; i++ {
+		if len(pidsDelGrupo(res.PID)) == 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("sobrevivieron al stop: %v", pidsDelGrupo(res.PID))
+}
+
+// pidsDelGrupo devuelve los pids vivos del grupo dado.
+func pidsDelGrupo(pgid int) []int {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil
+	}
+	var pids []int
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid <= 1 || pid == os.Getpid() {
+			continue
+		}
+		if procPGID(pid) == pgid && pidAlive(pid) {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
 }
 
 func TestStopNoMataUnPidAjeno(t *testing.T) {

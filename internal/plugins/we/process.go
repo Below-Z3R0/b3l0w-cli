@@ -499,6 +499,47 @@ func cmdlineMatches(pid int, binary, output string) bool {
 	return false
 }
 
+// procPGID lee el grupo de procesos de /proc/<pid>/stat (campo 5).
+func procPGID(pid int) int {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return 0
+	}
+	i := strings.LastIndex(string(b), ")")
+	if i < 0 {
+		return 0
+	}
+	fields := strings.Fields(string(b[i+1:]))
+	if len(fields) < 3 {
+		return 0
+	}
+	pgrp, err := strconv.Atoi(fields[2])
+	if err != nil {
+		return 0
+	}
+	return pgrp
+}
+
+// killGroupStragglers baja los miembros vivos del grupo que sobrevivieron al
+// líder: un `sh` que muere por TERM deja su hijo en el mismo grupo, y esperar
+// al líder no lo alcanza.
+func killGroupStragglers(pgid int) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return
+	}
+	self := os.Getpid()
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid <= 1 || pid == self {
+			continue
+		}
+		if procPGID(pid) == pgid && pidAlive(pid) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+}
+
 // terminateGroup baja un proceso y su grupo: TERM, espera acotada, KILL.
 func terminateGroup(pid int) {
 	if pid <= 1 || pid == os.Getpid() {
@@ -509,12 +550,13 @@ func terminateGroup(pid int) {
 	deadline := time.Now().Add(stopGrace)
 	for time.Now().Before(deadline) {
 		if !pidAlive(pid) {
-			return
+			break
 		}
 		time.Sleep(stopPoll)
 	}
 	_ = syscall.Kill(-pid, syscall.SIGKILL)
 	_ = syscall.Kill(pid, syscall.SIGKILL)
+	killGroupStragglers(pid)
 }
 
 // tailFile devuelve las últimas n líneas de un archivo, para el error de un
@@ -872,6 +914,7 @@ func sweepMatching(dir string, shouldKill func(output string) bool) int {
 			_ = syscall.Kill(-pid, syscall.SIGKILL)
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}
+		killGroupStragglers(pid)
 		killed++
 	}
 	return killed

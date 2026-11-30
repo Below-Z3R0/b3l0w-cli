@@ -103,7 +103,9 @@ salida pueden dejar dos procesos o ninguno.
 nombre el binario **y** la salida del pidfile: si el pid se recicló, no lo toca (sólo borra el
 pidfile). `alive` de `status` es la misma comprobación: `/proc/<pid>` existe, no es zombie y el
 cmdline sigue matcheando. La baja es SIGTERM **al grupo** (`kill(-pid)`, el grupo que armó
-`setsid`), 2 s de espera y SIGKILL al grupo: el motor ignora SIGTERM.
+`setsid`), 2 s de espera y SIGKILL al grupo: el motor ignora SIGTERM. Después se matan los
+miembros vivos del grupo que sobrevivieron al líder: un wrapper (`sh` que lanza el binario)
+muere por TERM y deja su hijo vivo en el mismo grupo, y esperar al líder no lo alcanza.
 
 **Un solo wallpaper vivo.** `stop` sin `--output` y `Sweep(keep)` recorren `/proc` buscando los
 binarios exactos (`linux-wallpaperengine`, `mpvpaper`) y bajan a todos menos los que estén en
