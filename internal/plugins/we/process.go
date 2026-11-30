@@ -464,15 +464,26 @@ func pidAlive(pid int) bool {
 	return b[i+2] != 'Z' && b[i+2] != 'X'
 }
 
-// cmdlineHasBinary dice si el argv trae el binario pedido. Se compara el
-// basename para aceptar tanto el binario real como un script con su nombre.
+// shellNames son los intérpretes que aceptamos delante de un script. El
+// binario real es ELF y aparece en argv[0]; un fake o un wrapper sin exec
+// aparece como `sh <ruta>/linux-wallpaperengine`, y ahí el nombre del script
+// tiene que ser el del binario, no un argumento cualquiera.
+var shellNames = map[string]bool{"sh": true, "bash": true, "dash": true, "zsh": true}
+
+// cmdlineHasBinary dice si el proceso ES el binario pedido. Mira argv[0] (y
+// sólo en el caso de un script, argv[1]): antes miraba cualquier argumento y
+// mataba un `tail -f …/linux-wallpaperengine` o un `bash -c '…'` (RA1).
 func cmdlineHasBinary(args []string, binary string) bool {
-	for _, a := range args {
-		if filepath.Base(a) == binary {
-			return true
-		}
+	if len(args) == 0 || binary == "" {
+		return false
 	}
-	return false
+	if filepath.Base(args[0]) == binary {
+		return true
+	}
+	if !shellNames[filepath.Base(args[0])] || len(args) < 2 {
+		return false
+	}
+	return filepath.Base(args[1]) == binary
 }
 
 // cmdlineMatches es la verificación previa a matar: el pid vivo tiene que ser
@@ -806,23 +817,16 @@ func Sweep(keep []string) (int, error) {
 	return sweepMatching(dir, func(output string) bool { return !preserve[output] }), nil
 }
 
-// procOutput extrae la salida de un proceso del motor o de mpvpaper.
+// procOutput extrae la salida de un proceso del motor o de mpvpaper. El
+// binario sale de cmdlineHasBinary (argv[0]), no de buscar el nombre en
+// cualquier argumento.
 func procOutput(args []string) (binary, output string) {
-	for _, a := range args {
-		if filepath.Base(a) == EngineBin {
-			binary = EngineBin
-			break
-		}
-	}
-	if binary == "" {
-		for _, a := range args {
-			if filepath.Base(a) == VideoBin {
-				binary = VideoBin
-				break
-			}
-		}
-	}
-	if binary == "" {
+	switch {
+	case cmdlineHasBinary(args, EngineBin):
+		binary = EngineBin
+	case cmdlineHasBinary(args, VideoBin):
+		binary = VideoBin
+	default:
 		return "", ""
 	}
 	if binary == EngineBin {

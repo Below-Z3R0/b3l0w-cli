@@ -496,6 +496,34 @@ func pidsDelGrupo(pgid int) []int {
 	return pids
 }
 
+func TestCmdlineHasBinarySoloMiraElEjecutable(t *testing.T) {
+	casos := []struct {
+		nombre string
+		args   []string
+		quiero bool
+	}{
+		{"el binario", []string{"/usr/bin/linux-wallpaperengine", "--screen-root", "eDP-1"}, true},
+		{"script con su nombre", []string{"/bin/sh", "/tmp/x/linux-wallpaperengine", "--screen-root", "eDP-1"}, true},
+		{"tail sobre un archivo con ese nombre", []string{"tail", "-f", "/x/linux-wallpaperengine"}, false},
+		{"bash -c que lo menciona", []string{"bash", "-c", "sleep 300 # linux-wallpaperengine"}, false},
+		{"otro shell con -c", []string{"sh", "-c", "pkill linux-wallpaperengine"}, false},
+		{"nombre adentro de un argumento", []string{"/usr/bin/mpv", "file:///x/linux-wallpaperengine"}, false},
+		{"vacío", nil, false},
+	}
+	for _, c := range casos {
+		if got := cmdlineHasBinary(c.args, EngineBin); got != c.quiero {
+			t.Fatalf("%s: cmdlineHasBinary(%q) = %v, quería %v", c.nombre, c.args, got, c.quiero)
+		}
+	}
+	// Un proceso que no es el motor no expone salida, aunque su argv lo nombre.
+	if bin, out := procOutput([]string{"tail", "-f", "/x/linux-wallpaperengine"}); bin != "" || out != "" {
+		t.Fatalf("procOutput del tail = (%q, %q), quería vacío", bin, out)
+	}
+	if bin, out := procOutput([]string{"/usr/bin/linux-wallpaperengine", "--screen-root", "eDP-1", "--bg", "1"}); bin != EngineBin || out != "eDP-1" {
+		t.Fatalf("procOutput del motor = (%q, %q)", bin, out)
+	}
+}
+
 func TestStopNoMataUnPidAjeno(t *testing.T) {
 	dir := estadoAislado(t)
 	// Un pidfile que apunta al propio test: el cmdline no matchea binario ni
