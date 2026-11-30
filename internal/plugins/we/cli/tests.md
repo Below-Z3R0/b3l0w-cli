@@ -17,6 +17,7 @@ códigos de exit**, que es lo que la capa de arriba no toca.
 | `motorFalso` | Un `linux-wallpaperengine` de mentira que escribe el PNG que le piden. **El motor real nunca se ejecuta.** |
 | `pathSinBinarios` | Deja el `PATH` y `B3L0W_FFMPEG_DIR` sin ningún programa: el estado "no hay ffmpeg" es determinista. |
 | `escribirPNG` | Un PNG válido, para el stub del motor. |
+| `servidorCLI` / `reescribirHost` | Un `httptest` local al que se redirige la petición a `wallhaven.cc`, y el `clienteWallhaven` del comando apuntado ahí (se restaura solo). **El comando nunca sale a la red.** |
 
 Ningún test toca la red, el home del usuario ni binarios del sistema: todo va
 a `t.TempDir()` y a `$HOME`/`$PATH` temporales.
@@ -251,13 +252,33 @@ Los binarios son scripts con el nombre exacto (`linux-wallpaperengine`, `mpvpape
 | `TestStopStatusFlagsDesconocidos` | `--nada` falla en los dos comandos; `--help` y el `--output` sin valor no rompen. |
 | `TestStatusSinJSONImprimeUnaLinea` | Sin `--json`, una línea por proceso con la salida y `vivo`. |
 
+## `wallhaven_test.go` — `we wallhaven search`
+
+El servidor es un `httptest` local y `servidorCLI` cambia `clienteWallhaven` por un cliente
+cuyo `RoundTripper` reescribe el host: el comando cree que habla con `wallhaven.cc` y el test ve
+la petición real. El cliente original se restaura en el `Cleanup`.
+
+| Test | Qué fija |
+|---|---|
+| `TestWallhavenSearchJSON` | `--json` emite **un** documento con `items`/`page`/`last_page`; el item trae `id`, `title` (resolución), `type: "wallhaven"`, `full`, `thumb_url`, `page_url`, `bytes` y `purity`; la `page` es la pedida. |
+| `TestWallhavenSearchTabla` | Sin `--json`, la tabla (ID, RESOLUCIÓN, PUREZA, TAMAÑO) y el resumen `N resultados de la página 1 de 4` por stderr. |
+| `TestWallhavenSearchArmaLaURL` | Con todos los flags, la query que sale es `page=3&purity=001&categories=010&sorting=views&order=asc&resolutions=1920x1080&ratios=16x9&q=gato+negro`, en ese orden. |
+| `TestWallhavenSearchUsaLaKeyDelEntorno` | `WALLHAVEN_API_KEY` manda la key en `X-API-Key` y `--api-key` la pisa. |
+| `TestWallhavenSearchNoImprimeLaKey` | La key no aparece ni en stdout ni en stderr, aunque la petición falle. |
+| `TestWallhavenSearchFallaSinJSONVacio` | Un 500 sale con 1, stdout vacío y el status y el cuerpo en stderr: un error no emite un JSON vacío. |
+| `TestWallhavenSearchArgumentosInvalidos` | `--sorting`/`--purity`/`--categories`/`--order`/`--resmode`/`--ratios`/`--page` inválidos, subcomando desconocido y opción desconocida: exit 1 nombrando el flag, sin stdout. |
+| `TestWallhavenSearchFlagsSinValor` | Los 10 flags con valor piden el valor, y `--query --json` no toma el flag como query (BUG-4). |
+| `TestWallhavenSearchAyuda` | `wallhaven --help`, `-h`, `help` y `search --help` salen con 0 y muestran el uso del comando. |
+| `TestWallhavenSearchNoNecesitaRedParaLaAyuda` | La ayuda sale con 0 aunque `clienteWallhaven` sea nil: no toca la red. |
+| `TestValidWallhavenFlagsExistenParaElCLI` | El comando valida con las funciones del paquete (si desaparecen, el default silencioso vuelve). |
+
 ## Cobertura
 
 ```bash
 go test ./internal/plugins/we/cli/ -cover
 ```
 
-98,1 % de las sentencias del subpaquete (165 tests, 0 fallos). Lo que queda
+93,7 % de las sentencias del subpaquete (183 tests, 0 fallos). Lo que queda
 sin cubrir son ramas que sólo se alcanzan con el sistema real: el error de
 `filepath.Abs`, el error de serialización del JSON, el `png.Encode` que falla
 y el `walkErr` de un archivo suelto. La rama `return 2` de `poster.go` no se

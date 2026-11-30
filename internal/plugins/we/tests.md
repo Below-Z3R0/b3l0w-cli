@@ -22,6 +22,7 @@ una fila por archivo de test y una por test.
 | `t.Setenv("WE_STATE_DIR", …)` | Estado (pidfiles, logs, lock) en un directorio del test: ningún `apply` escribe en el estado real del usuario. |
 | `procScan` / `aislarBarrido` | El barrido itera `procScan()`, no `/proc`: los tests lo reemplazan por la lista de sus propios fakes. **Ningún test recorre el `/proc` del usuario.** |
 | stubs en el `PATH` | Un `ffmpeg` / `ffprobe` / `linux-wallpaperengine` de mentira que anota sus argumentos y escribe el archivo de salida. **Ni el ffmpeg real ni el motor real se ejecutan** salvo en los tests marcados como reales. |
+| `httptest` + `redirigir` / `servidorCLI` | Un servidor HTTP local y un `RoundTripper` que manda la petición a `wallhaven.cc` ahí. **Ningún test sale a internet.** |
 | `escribirPNG` | Un PNG válido por `image/png`, para el stub del motor. |
 
 Ningún test toca la red, el home real ni binarios del sistema.
@@ -40,6 +41,7 @@ Ningún test toca la red, el home real ni binarios del sistema.
 | `poster_test.go` | `Poster`/`Posters`: opciones, skip, overwrite, render con motor falso, timeouts, cancelación y lotes parciales. | 12 |
 | `process_test.go` | Opciones del motor, argv de engine y mpvpaper, estado en disco, `Apply`/`Stop`/`Sweep`/`Status` con binarios fake. | 31 |
 | `process_edge_test.go` | Los bordes: nombres de salida hostiles, `--opts`/`--props` con basura, pidfiles corruptos o reciclados, zombie, estado sin escritura, salidas con espacios y `Apply` concurrente. **los cuatro bugs que fijaba (BUG-1..BUG-4) están arreglados.** | 20 |
+| `wallhaven_test.go` | `BuildWallhavenURL` (paridad con el Luau: orden, defaults, limpieza), `SearchWallhaven` (parseo, normalización, errores y timeouts) con `httptest`. | 16 |
 
 ### Paquete `wecli` (comandos)
 
@@ -219,6 +221,30 @@ que los fijaban pasan sin tocarlos.
 | `stop --output=` (vacío explícito) | Hoy sale 0 y no hace nada; es contiguo a BUG-4 y no se fijó para no congelar una semántica discutible. |
 | Salida con `=` en la clave de una propiedad | El motor parte `k=v` por el primer `=`; no hay contrato documentado para claves con `=`, así que no se fijó. |
 
+## `wallhaven_test.go` — el cliente de la API de Wallhaven
+
+La red es falsa: `httptest.NewServer` más un `RoundTripper` que reescribe el host de
+`wallhaven.cc` al del servidor de prueba. Ningún test sale a internet.
+
+| Test | Qué fija |
+|---|---|
+| `TestBuildWallhavenURLParidadLuau` | 13 casos de URL: defaults, `page` clampeada a 1, el orden `page, purity, categories, sorting, order, res, ratios, q`, `atleast` vs `resolutions`, códigos crudos (`110`, `000`), default de pureza/sorting cuando el valor no existe, `order`/`ratios` inválidos que no viajan, limpieza de la query y que la key **no** va en la URL. |
+| `TestBuildWallhavenURLConservaGuionYGuionBajo` | `_` y `-` sobreviven al filtro de la query, como en el Luau. |
+| `TestValidWallhavenFlags` | Las funciones de validación que usa el CLI: alias y códigos crudos de pureza/categorías, los 7 `sorting`, `asc`/`desc`, `atleast`/`exact` y la lista de `ratios`. |
+| `TestSearchWallhavenParseaYNormaliza` | Camino feliz: path `/api/v1/search`, `Accept: application/json`, `last_page` de `meta`, el item normalizado campo por campo (`title` = resolución, `type` = `wallhaven`, `bytes` del `file_size`) y que el item sin id se descarta. |
+| `TestSearchWallhavenJSONDelResultado` | Las claves del JSON (`items`, `page`, `last_page`); `thumb_url` vacío **no** viaja y `bytes` sí, aunque sea 0. |
+| `TestSearchWallhavenPideLaPaginaYLaKey` | `page` y `q` en la query, `X-API-Key` en la cabecera y **nunca** en la URL. |
+| `TestSearchWallhavenSinKeyNoMandaElHeader` | Sin key no se manda `X-API-Key`. |
+| `TestSearchWallhavenListaVaciaEsArray` | `data: []` no es error: `Items` vuelve vacío (no `nil`) y el JSON dice `"items":[]`. |
+| `TestSearchWallhavenSinMetaUltimaPaginaUno` | Sin `meta`, `last_page` es 1. |
+| `TestSearchWallhavenErrorDeLaAPI` | Un JSON sin `data` con `{"error":"Unauthorized"}` es error con el mensaje de la API. |
+| `TestSearchWallhavenSinDataNiError` | Sin `data` ni `error`, el mensaje genérico (`no devolvió resultados`). |
+| `TestSearchWallhavenStatusNo200RecortaElCuerpo` | Un 429 trae el status y el cuerpo recortado a 160 caracteres. |
+| `TestSearchWallhavenNoFiltraLaKeyEnElError` | Si la API repite la key en el cuerpo del error, el mensaje la tacha. |
+| `TestSearchWallhavenJSONInvalidoYVacio` | HTML en vez de JSON, cuerpo vacío y `data` con forma inesperada: cada uno con su error. |
+| `TestSearchWallhavenPoneDeadlineDeDiezSegundos` | Sin deadline en el contexto, la petición sale con uno de 10 s (se mira en la request con un `HTTPDoer` de mentira: el servidor HTTP no ve el deadline del cliente). |
+| `TestSearchWallhavenRespetaElDeadlineDelContexto` | Con deadline propio no se agregan 10 s: corta con `context deadline exceeded` a tiempo. |
+
 ## `cli/` — la capa de comandos
 
 El detalle por test está en [`cli/tests.md`](cli/tests.md). Acá el índice de
@@ -243,6 +269,7 @@ archivos y qué cubre cada uno.
 | `cli/banderas_test.go` | Las banderas que cambian el resultado: los flags con `=` en `still`/`list`/`poster`, `--manifest` manda, y el render que no se repite salvo con `--overwrite`. | 6 |
 | `cli/limites_test.go` | Los bordes: `--all` procesa todo, `--overwrite` rehace, `--format webm`, `--method extract` se acepta, formato inexistente, `--dir=`, carpeta sin permisos, carpeta de miniaturas inválida, `--size 8xzz`, destino de `still` que no se puede crear, y `humanTitle` sin texto. | 12 |
 | `cli/helpers_test.go` | Sin tests: son los auxiliares compartidos (`captura`, `correr`, `escribirItem`, `raizWorkshop`, `homeConWorkshop`, los stubs de ffmpeg y del motor, `pathSinBinarios`, `escribirPNG`). Los usa el resto de la suite. | 0 |
+| `cli/wallhaven_test.go` | `we wallhaven search`: el JSON y la tabla, la URL que sale, la key del entorno y la del flag, los flags inválidos y sin valor, la ayuda y el error sin JSON. | 11 |
 
 ## Tests de los fixes (18)
 
@@ -314,11 +341,11 @@ ok  	github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we	18.223s
 ok  	github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we/cli	6.888s
 ```
 
-Los 276 tests pasan. Cada test nuevo corre solo con
-`go test <paquete> -run '^TestEdge…$' -count=1`.
+Los 303 tests pasan. Cada test nuevo corre solo con
+`go test <paquete> -run '^TestEdge…$' -count=1` (o `-run Wallhaven` para el cliente de la API).
 
-**Totales:** 276 tests (104 en el paquete `we`, 172 en `wecli`), 0 rojos.
+**Totales:** 303 tests (120 en el paquete `we`, 183 en `wecli`), 0 rojos.
 
 Los conteos salen de contar las funciones `Test*` de cada archivo:
 `grep -rhoE '^func (Test[A-Za-z0-9_]+)' internal/plugins/we/*_test.go | wc -l`
-→ 104, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 172.
+→ 120, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 183.

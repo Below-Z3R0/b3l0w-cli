@@ -41,6 +41,7 @@ Todos aceptan `--help`. Los que emiten JSON lo hacen **una sola vez** y completo
 | `we apply --output O --id ID` | aplica un wallpaper o un video en una salida | `process.go` + `cli/apply.go` | pidfile y log en el estado |
 | `we stop [--output O]` | baja los procesos aplicados | `process.go` + `cli/stop.go` | borra pidfiles |
 | `we status [--output O]` | qué hay aplicado y si sigue vivo | `process.go` + `cli/status.go` | nada |
+| `we wallhaven search` | búsqueda en la API pública de Wallhaven (tabla o JSON) | `wallhaven.go` + `cli/wallhaven.go` | nada |
 
 ## Topes de seguridad
 
@@ -158,6 +159,61 @@ el color entra ya resuelto como un hex por `--color` y sale como un PNG de ese c
 paletas viven en el plugin de Noctalia (verificar: el plugin está en otro repo, `b3l0w-plugins`,
 así que no se puede verificar desde acá qué paleta le pasa).
 
+## Búsqueda en Wallhaven (`we wallhaven search`)
+
+Es el cliente HTTP de la API pública (`https://wallhaven.cc/api/v1/search`) que antes corría en
+Luau dentro del plugin, en `lib/wallhaven.luau` más el `wallhaven_fetch` del service. La
+normalización y el orden de los parámetros son **los mismos** (`lib/wallhaven.luau` es el
+contrato): un resultado de acá se aplica sin tocar el panel.
+
+```bash
+b3l0w we wallhaven search --page 1 --query gato --json
+b3l0w we wallhaven search --purity nsfw --sorting views --ratios 16x9 --res 3840x2160
+b3l0w we wallhaven search --res 1920x1080 --resmode exact --order asc
+```
+
+El JSON es un documento único:
+
+```json
+{"items":[{"id":"8x9k2","title":"3840x2160","type":"wallhaven",
+           "full":"https://w.wallhaven.cc/full/8x/wallhaven-8x9k2.jpg",
+           "thumb_url":"https://th.wallhaven.cc/lg/8x/8x9k2.jpg",
+           "page_url":"https://wallhaven.cc/w/8x9k2","bytes":2417345,"purity":"sfw"}],
+ "page":1,"last_page":5}
+```
+
+**Filtros.** `--purity` y `--categories` aceptan el nombre o el código crudo de tres bits
+(`sfw=100`, `sketchy=010`, `nsfw=001`, `all=111`; `general=100`, `anime=010`, `people=001`, y
+`000` se traduce a `111` como en el panel, donde "ninguna marcada" es "todas"). `--sorting`
+default `toplist`; `--res` con `--resmode atleast` (default) va como `atleast=`, con `exact` como
+`resolutions=`; `--ratios` sólo viaja si está en la lista de la API.
+
+**`toplist` sólo trae el ranking.** Con `--sorting toplist` (el default, heredado del Luau) la API
+devuelve sólo los wallpapers del top: una búsqueda con texto que no matchea ninguno sale con
+`items: []` y `last_page: 1`, que es un resultado válido y no un error (`--query landscape`
+devuelve 24; `--query gato` devuelve 0). Para texto conviene `--sorting relevance` o
+`date_added`, que sí buscan en todo el catálogo.
+
+**Un flag inválido es error de uso, no un default.** `--sorting`, `--purity`, `--categories`,
+`--order`, `--resmode`, `--ratios` y `--page` se validan en el CLI y salen con 1 nombrando el
+flag. `BuildWallhavenURL` sí cae al default como el Luau, porque es la función de biblioteca; la
+diferencia es a propósito: el CLI no puede convertir `--sorting caro` en `toplist` sin avisar.
+
+**Limpieza de entradas (paridad con el Luau).** En `--query` quedan sólo letras ASCII, dígitos,
+`-` y `_`, y las palabras se unen con `+` (`"gato, negro!"` → `gato+negro`). En `--res` quedan
+sólo dígitos y la `x` minúscula (`gsub("[^%dx]")`), así que hay que pasar `1920x1080` y **no**
+`1920x1080px`: esa `x` también sobrevive. Una query o una resolución que quedan vacías no se
+envían (el Luau manda `q=` vacío en ese caso; acá se omite).
+
+**La key nunca se imprime.** Va en la cabecera `X-API-Key` (no en la URL, que sí va a los logs)
+y sale de `--api-key` o de `WALLHAVEN_API_KEY`; el flag manda sobre el entorno. Sin key la API
+sólo devuelve SFW. Si un error trae el cuerpo de la respuesta, la key se tacha.
+
+**Errores, no JSON vacío.** Status distinto de 200 → error con el status y el cuerpo recortado a
+160 caracteres en una línea. Un JSON sin `data` → error con el `error` de la API si existe
+(`{"error":"Unauthorized"}`). `last_page` nunca baja de 1 y `items` es `[]`, no `null`. El
+timeout es de 10 s si el contexto no trae deadline propio.
+
 ## Escaneo de una biblioteca de imágenes (`we scan`)
 
 El criterio es recursivo con `--depth` (default 2), salteando directorios ocultos (`.algo`) y
@@ -264,12 +320,16 @@ manifest son **el contrato con el plugin de Noctalia**: no se tocan sin coordina
 5. **ffmpeg nunca se asume en el PATH** — `Locate`/`LocateProbe` miran las copias portables.
 6. **Todo comando externo tiene timeout** — 2 min por render, 3 s por sondeo de versión.
 7. **Sólo biblioteca estándar** — cero dependencias externas de Go.
+8. **La red de Wallhaven vive en Go, no en Luau** — el cliente HTTP estaba en el service del
+   plugin; acá tiene timeout de 10 s, cliente inyectable y tests con `httptest`, y el panel deja
+   de hacer red dentro de un callback. La normalización es la del Luau, así el JSON que consume
+   el panel no cambia.
 
 ## Archivos del módulo
 
-Las primeras ocho filas son el paquete `we` (lógica); las de `cli/` son el subpaquete `wecli`
-(comandos). Fuera del módulo: `cmd/b3l0w-we/main.go` (wiring) y `SPEC-we.md` (contrato con el
-plugin, en la raíz del repo).
+Las filas anteriores a `cli/` son el paquete `we` (lógica); las de `cli/` son el subpaquete
+`wecli` (comandos). Fuera del módulo: `cmd/b3l0w-we/main.go` (wiring) y `SPEC-we.md` (contrato con
+el plugin, en la raíz del repo).
 
 | Archivo | Qué hace |
 |---|---|
@@ -281,6 +341,7 @@ plugin, en la raíz del repo).
 | `manifest.go` | `Manifest`, `Entry`, `LoadManifest`, `SaveManifest`, `Upsert` |
 | `poster.go` | `Poster`, `Posters`: PNG por wallpaper vía `--screenshot` del motor |
 | `process.go` | `EngineFields`, `OptionsArgv`, `PropertiesArgv`, `VideoArgv`, `StateDir`, `Apply`, `Stop`, `Sweep`, `Status`: procesos del motor y de mpvpaper |
+| `wallhaven.go` | `WallhavenOptions`, `WallhavenItem`, `WallhavenResult`, `HTTPDoer`, `BuildWallhavenURL`, `SearchWallhaven`: cliente de la API de Wallhaven |
 | `cli/root.go` | dispatch, help y códigos de salida |
 | `cli/list.go` | `we list` y `we info` |
 | `cli/convert.go` | `we convert`: extrae y actualiza el manifest |
@@ -293,6 +354,7 @@ plugin, en la raíz del repo).
 | `cli/apply.go` | `we apply`: valida flags, arma el request y lanza el proceso |
 | `cli/stop.go` | `we stop`: baja por salida o todo, con `stopped: []` |
 | `cli/status.go` | `we status`: fila por proceso con `alive` y ruta del log |
+| `cli/wallhaven.go` | `we wallhaven search`: flags, validación y tabla/JSON |
 | `cli/*_test.go` | suite del subpaquete de comandos: parseo de flags, salida y códigos de exit |
 | `cli/tests.md` | qué prueba cada test del subpaquete `wecli` |
 | `cli/bugs.md` | bugs del subpaquete `wecli` y sus arreglos |
