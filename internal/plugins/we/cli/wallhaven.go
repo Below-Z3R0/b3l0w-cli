@@ -74,6 +74,7 @@ func cmdWallhavenSearch(args []string) int {
 	opts := we.WallhavenOptions{Page: 1}
 	asJSON := false
 	resmodeDado := false
+	apiKeyDado := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		// value lee el valor del flag actual; un token que empieza con "-" no es
@@ -185,6 +186,7 @@ func cmdWallhavenSearch(args []string) int {
 				return fail("--api-key necesita un valor")
 			}
 			opts.APIKey = v
+			apiKeyDado = true
 		default:
 			// Un typo con `=valor` no ecoa el valor: `--apikey=«key»` no puede
 			// mandar la credencial a stderr, que es lo que se guarda (WB1).
@@ -195,8 +197,9 @@ func cmdWallhavenSearch(args []string) int {
 	if resmodeDado && opts.Res == "" {
 		return fail("--resmode necesita --res (p.ej. --res 1920x1080)")
 	}
-	// La key también puede venir del entorno; el flag manda.
-	if opts.APIKey == "" {
+	// La key del entorno entra sólo si el flag no vino: `--api-key=` vacío
+	// desactiva la del entorno a propósito (WI5).
+	if !apiKeyDado {
 		opts.APIKey = os.Getenv("WALLHAVEN_API_KEY")
 	}
 

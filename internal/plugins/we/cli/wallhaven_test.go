@@ -164,6 +164,32 @@ func TestWallhavenSearchUsaLaKeyDelEntorno(t *testing.T) {
 	}
 }
 
+func TestWallhavenSearchKeyVaciaDesactivaLaDelEntorno(t *testing.T) {
+	// WI5: el flag manda también cuando viene vacío.
+	var cabeceras []string
+	servidorCLI(t, func(w http.ResponseWriter, r *http.Request) {
+		cabeceras = append(cabeceras, r.Header.Get("X-API-Key"))
+		w.Write([]byte(fixtureCLI))
+	})
+	t.Setenv("WALLHAVEN_API_KEY", "del-entorno")
+
+	if codigo, _, errSalida := correr(t, "wallhaven", "search", "--api-key=", "--json"); codigo != 0 {
+		t.Fatalf("código = %d, quería 0 (stderr: %s)", codigo, errSalida)
+	}
+	if codigo, _, errSalida := correr(t, "wallhaven", "search", "--json"); codigo != 0 {
+		t.Fatalf("código = %d, quería 0 (stderr: %s)", codigo, errSalida)
+	}
+	if len(cabeceras) != 2 {
+		t.Fatalf("peticiones = %d, quería 2", len(cabeceras))
+	}
+	if cabeceras[0] != "" {
+		t.Errorf("X-API-Key = %q, `--api-key=` vacío tenía que desactivar la del entorno", cabeceras[0])
+	}
+	if cabeceras[1] != "del-entorno" {
+		t.Errorf("X-API-Key = %q, sin flag tiene que venir la del entorno", cabeceras[1])
+	}
+}
+
 func TestWallhavenSearchNoImprimeLaKey(t *testing.T) {
 	servidorCLI(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
