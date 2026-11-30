@@ -42,6 +42,7 @@ Ningún test toca la red, el home real ni binarios del sistema.
 | `process_test.go` | Opciones del motor, argv de engine y mpvpaper, estado en disco, `Apply`/`Stop`/`Sweep`/`Status` con binarios fake. | 31 |
 | `process_edge_test.go` | Los bordes: nombres de salida hostiles, `--opts`/`--props` con basura, pidfiles corruptos o reciclados, zombie, estado sin escritura, salidas con espacios y `Apply` concurrente. **los cuatro bugs que fijaba (BUG-1..BUG-4) están arreglados.** | 20 |
 | `wallhaven_test.go` | `BuildWallhavenURL` (paridad con el Luau: orden, defaults, limpieza), `SearchWallhaven` (parseo, normalización tolerante, errores, redacción de la key y timeouts), `NewWallhavenHTTPClient` (redirects) con `httptest`. | 24 |
+| `wallhaven_edge_test.go` | Los bordes del cliente: formas raras de `data`/`meta`, coerción numérica con rango, tope del cuerpo, redirects, timeouts y paridad con el Luau. **HW1–HW3 cerrados.** | 18 |
 
 ### Paquete `wecli` (comandos)
 
@@ -258,6 +259,33 @@ La red es falsa: `httptest.NewServer` más un `RoundTripper` que reescribe el ho
 | `TestNewWallhavenHTTPClientNoMandaLaKeyAOtroHost` | **WB3**: dos `httptest`, el destino del redirect recibe la petición **sin** `X-API-Key`. |
 | `TestSearchWallhavenRespetaElClienteInyectado` | Un `HTTPDoer` inyectado se usa tal cual: la política del cliente propio no pisa al llamador. |
 
+## `wallhaven_edge_test.go` — los bordes del cliente
+
+Escritos por el tester en contexto cero. Los tres que estaban rojos eran bugs reales de
+producción y se arreglaron en `wallhaven.go` (HW1–HW3); los otros fijan comportamiento que ya
+estaba bien o que es una decisión documentada.
+
+| Test | Qué fija |
+|---|---|
+| `TestEdgeWallhavenRespuestasConFormaRara` | Cuerpos que la API no manda pero que un proxy, un captive portal o un `200` de error sí: ninguno entra en pánico y cada forma se diagnostica. |
+| `TestEdgeWallhavenMetaRara` | Coacción de `meta.last_page`: string numérica, decimal, basura, `0`, negativo, float, bool, array, `1e300` y un string fuera de `int64` → 1; un entero grande válido pasa. |
+| `TestEdgeWallhavenCamposDeItemRaros` | Cada campo del item con el tipo equivocado: se coacciona o se saltea **ese** item, la página sigue. |
+| `TestEdgeWallhavenFileSizeFueraDeInt64` | **HW1**: `2^63` como número, como string y en notación científica da `Bytes = 0`; antes salía `-9223372036854775808`. |
+| `TestEdgeWallhavenTopeDelCuerpoExacto` | Un cuerpo de exactamente 1 MiB parsea; uno byte más da `demasiado grande`. |
+| `TestEdgeWallhavenCierraElBody` | El cuerpo se cierra en los dos caminos: `200` parseado y `status != 200`. |
+| `TestEdgeWallhavenErrorDeLectura` | Un cuerpo que falla a mitad se diagnostica como lectura con la causa, no como JSON inválido. |
+| `TestEdgeWallhavenSinContentTypeParseaIgual` | El parser no exige `Content-Type`: un proxy que lo omite no rompe la búsqueda. |
+| `TestEdgeWallhavenStatusRaros` | `429`, `500`, `302` sin `Location`, `404` y `204`: todos error con el status en el mensaje. |
+| `TestEdgeWallhavenTopeDeRedirects` | **HW2**: 4 y 5 saltos entran; el 6.º corta con `demasiados redirects`. |
+| `TestEdgeWallhavenBOMYBasuraAlFinal` | BOM, basura al final, dos documentos y coma final son `JSON inválido`; whitespace al final no. |
+| `TestEdgeWallhavenURLResCoaccionadaComoElLuau` | La limpieza de `--res` en la biblioteca es paridad con el `gsub` del Luau (`1920X1080` → `19201080`); el CLI no deja llegar esa forma. |
+| `TestEdgeWallhavenURLQueryHostil` | Nada de la query del usuario llega cruda a la URL (ni `&`, ni `=`, ni `#`, ni `%`). |
+| `TestEdgeWallhavenMetaConTipoDistinto` | **HW3**: `meta` string, array, número o bool → `last_page = 1` y la página entera se devuelve. |
+| `TestEdgeWallhavenRedirectAOtroHostNoMandaLaKey` | De punta a punta, TLS a TLS: el host del `Location` recibe la petición sin `X-API-Key`. |
+| `TestEdgeWallhavenRedirectAEsquemaDistinto` | Un salto a `http://` se rechaza; la regla mira el esquema del **origen** (https en producción). |
+| `TestEdgeWallhavenTimeoutDelServidorLento` | Un servidor que duerme corta por deadline y no cuelga la búsqueda. |
+| `TestEdgeWallhavenParidadDeItemsConElLuau` | Caso por caso, dónde la normalización coincide con `lib/wallhaven.luau` y dónde diverge a propósito. |
+
 ## `cli/` — la capa de comandos
 
 El detalle por test está en [`cli/tests.md`](cli/tests.md). Acá el índice de
@@ -283,6 +311,7 @@ archivos y qué cubre cada uno.
 | `cli/limites_test.go` | Los bordes: `--all` procesa todo, `--overwrite` rehace, `--format webm`, `--method extract` se acepta, formato inexistente, `--dir=`, carpeta sin permisos, carpeta de miniaturas inválida, `--size 8xzz`, destino de `still` que no se puede crear, y `humanTitle` sin texto. | 12 |
 | `cli/helpers_test.go` | Sin tests: son los auxiliares compartidos (`captura`, `correr`, `escribirItem`, `raizWorkshop`, `homeConWorkshop`, los stubs de ffmpeg y del motor, `pathSinBinarios`, `escribirPNG`). Los usa el resto de la suite. | 0 |
 | `cli/wallhaven_test.go` | `we wallhaven search`: el JSON y la tabla, la URL que sale, la key del entorno y la del flag, los flags inválidos y sin valor, la ayuda y el error sin JSON. | 17 |
+| `cli/wallhaven_edge_test.go` | Los bordes del comando: flags repetidos, `--`, orden de la ayuda, formas de `--res`, stdout limpio en error y la key (falsa) fuera de la URL y de la salida. | 15 |
 
 ## Tests de los fixes (18)
 
@@ -354,11 +383,12 @@ ok  	github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we	18.223s
 ok  	github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we/cli	6.888s
 ```
 
-Los 317 tests pasan. Cada test nuevo corre solo con
+Los 350 tests pasan. Cada test nuevo corre solo con
 `go test <paquete> -run '^TestEdge…$' -count=1` (o `-run Wallhaven` para el cliente de la API).
 
-**Totales:** 317 tests (128 en el paquete `we`, 189 en `wecli`), 0 rojos.
+**Totales:** 350 tests (146 en el paquete `we`, 204 en `wecli`), 0 rojos. Los 33 bordes del tester
+son 18 en `wallhaven_edge_test.go` y 15 en `cli/wallhaven_edge_test.go`.
 
 Los conteos salen de contar las funciones `Test*` de cada archivo:
 `grep -rhoE '^func (Test[A-Za-z0-9_]+)' internal/plugins/we/*_test.go | wc -l`
-→ 128, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 189.
+→ 146, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 204.
