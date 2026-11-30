@@ -30,6 +30,8 @@
 //	manifest.go  manifest.json: id → archivo generado, con estado por item.
 //	deps.go      qué falta en el sistema, con la ruta y la versión de cada
 //	             binario.
+//	wallhaven.go cliente de la API pública de Wallhaven: arma la URL, pide la
+//	             página y normaliza los items como el Luau del plugin.
 //
 // # Invariantes
 //
