@@ -345,9 +345,21 @@ func StateDir() (string, error) {
 	return mkdirState(filepath.Join(os.TempDir(), fmt.Sprintf("b3l0w-we-%d", os.Getuid())))
 }
 
+// mkdirState crea el directorio de estado privado y verifica que sea del
+// usuario: el pidfile y el log no pueden vivir en una carpeta de otro (RB3).
 func mkdirState(dir string) (string, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("crear el directorio de estado %s: %w", dir, err)
+	}
+	st, err := os.Stat(dir)
+	if err != nil {
+		return "", fmt.Errorf("mirar el directorio de estado %s: %w", dir, err)
+	}
+	if !st.IsDir() {
+		return "", fmt.Errorf("el estado %s no es un directorio", dir)
+	}
+	if sys, ok := st.Sys().(*syscall.Stat_t); ok && int(sys.Uid) != os.Getuid() {
+		return "", fmt.Errorf("el estado %s es de otro usuario (uid %d)", dir, sys.Uid)
 	}
 	return dir, nil
 }
@@ -777,7 +789,9 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 	}
 
 	log := logPath(dir, output)
-	lf, err := os.OpenFile(log, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	// O_NOFOLLOW: un symlink en el lugar del log no puede hacer que el motor
+	// escriba (y trunque) un archivo ajeno (RB3).
+	lf, err := os.OpenFile(log, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|syscall.O_NOFOLLOW, 0o644)
 	if err != nil {
 		return res, fmt.Errorf("abrir el log %s: %w", log, err)
 	}

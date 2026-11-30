@@ -203,6 +203,52 @@ func TestStateDirPrecedencia(t *testing.T) {
 	}
 }
 
+func TestStateDirCreaPrivadoYRechazaUnArchivo(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "estado")
+	t.Setenv("WE_STATE_DIR", dir)
+	got, err := StateDir()
+	if err != nil {
+		t.Fatalf("StateDir: %v", err)
+	}
+	fi, err := os.Stat(got)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if fi.Mode().Perm() != 0o700 {
+		t.Fatalf("permisos = %o, quería 0700", fi.Mode().Perm())
+	}
+
+	archivo := filepath.Join(base, "no-soy-dir")
+	if err := os.WriteFile(archivo, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WE_STATE_DIR", archivo)
+	if _, err := StateDir(); err == nil {
+		t.Fatalf("StateDir aceptó un archivo como estado")
+	}
+}
+
+func TestElLogNoSigueSymlinks(t *testing.T) {
+	stubMotorVivo(t)
+	dir := estadoAislado(t)
+	// La víctima: un archivo que no se puede tocar.
+	victima := filepath.Join(t.TempDir(), "victima")
+	if err := os.WriteFile(victima, []byte("importante"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victima, logPath(dir, "eDP-1")); err != nil {
+		t.Skipf("sin symlinks: %v", err)
+	}
+	if _, err := Apply(ApplyRequest{Kind: KindEngine, ID: "1", Output: "eDP-1"}); err == nil {
+		t.Fatalf("apply escribió el log a través de un symlink")
+	}
+	b, err := os.ReadFile(victima)
+	if err != nil || string(b) != "importante" {
+		t.Fatalf("la víctima quedó como %q, %v", b, err)
+	}
+}
+
 func TestElLockTieneDeadline(t *testing.T) {
 	dir := estadoAislado(t)
 	// Otra "operación" se queda con el lock: `stop` no puede esperar para
