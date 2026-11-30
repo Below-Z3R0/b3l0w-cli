@@ -538,6 +538,20 @@ func TestStopSinSalidasBajaTodo(t *testing.T) {
 	}
 }
 
+// esperarIdentificable espera a que /proc/<pid>/cmdline muestre el binario:
+// entre fork y exec el cmdline está vacío y un barrido en ese instante saltea
+// al proceso, que es lo correcto (no se puede identificar).
+func esperarIdentificable(t *testing.T, pid int) {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		if cmdlineHasBinary(procCmdline(pid), EngineBin) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("el fake %d nunca se hizo identificable", pid)
+}
+
 func TestStopCuentaLosBarridos(t *testing.T) {
 	stubMotorVivo(t)
 	estadoAislado(t)
@@ -554,6 +568,7 @@ func TestStopCuentaLosBarridos(t *testing.T) {
 	pid := cmd.Process.Pid
 	t.Cleanup(func() { matarGrupo(t, pid) })
 	_ = cmd.Process.Release()
+	esperarIdentificable(t, pid)
 	aislarBarrido(t, pid)
 
 	baja, err := Stop(nil)
@@ -615,6 +630,7 @@ func TestSweepNoTocaElWallpaperDeOtroEstado(t *testing.T) {
 	pid := cmd.Process.Pid
 	t.Cleanup(func() { matarGrupo(t, pid) })
 	_ = cmd.Process.Release()
+	esperarIdentificable(t, pid)
 	aislarBarrido(t, pid)
 
 	if _, err := Sweep(nil); err != nil {
