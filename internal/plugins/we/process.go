@@ -299,14 +299,17 @@ func VideoArgv(output, file string, v VideoOptions) []string {
 	return []string{"-l", "background", "-o", strings.Join(opts, " "), output, file}
 }
 
-// ProcState es el pidfile de una salida.
+// ProcState es el pidfile de una salida. StartTime (campo 22 de
+// /proc/<pid>/stat) ata el pidfile al proceso concreto: un pid reciclado no se
+// adopta como el wallpaper anterior.
 type ProcState struct {
-	PID     int    `json:"pid"`
-	ID      string `json:"id"`
-	Output  string `json:"output"`
-	Kind    string `json:"kind"`
-	Started int64  `json:"started"`
-	Binary  string `json:"binary"`
+	PID       int    `json:"pid"`
+	ID        string `json:"id"`
+	Output    string `json:"output"`
+	Kind      string `json:"kind"`
+	Started   int64  `json:"started"`
+	Binary    string `json:"binary"`
+	StartTime uint64 `json:"starttime"`
 }
 
 // Stopped es una baja efectiva, la forma que espera el JSON de `we stop`.
@@ -487,23 +490,27 @@ func cmdlineHasBinary(args []string, binary string) bool {
 }
 
 // cmdlineMatches es la verificación previa a matar: el pid vivo tiene que ser
-// el proceso del pidfile y no otro que heredó el número.
-func cmdlineMatches(pid int, binary, output string) bool {
-	if output == "" {
+// el proceso del pidfile y no otro que heredó el número. Con starttime
+// anotado, además tiene que ser la misma instancia (RM1).
+func cmdlineMatches(st ProcState) bool {
+	if st.PID <= 0 || st.Output == "" || st.Binary == "" {
 		return false
 	}
-	args := procCmdline(pid)
-	if len(args) == 0 || !cmdlineHasBinary(args, binary) {
+	if st.StartTime != 0 && procStartTime(st.PID) != st.StartTime {
+		return false
+	}
+	args := procCmdline(st.PID)
+	if len(args) == 0 || !cmdlineHasBinary(args, st.Binary) {
 		return false
 	}
 	for i, a := range args {
-		if a == output {
+		if a == st.Output {
 			return true
 		}
-		if a == "--screen-root" && i+1 < len(args) && args[i+1] == output {
+		if a == "--screen-root" && i+1 < len(args) && args[i+1] == st.Output {
 			return true
 		}
-		if strings.HasPrefix(a, "--screen-root=") && strings.TrimPrefix(a, "--screen-root=") == output {
+		if strings.HasPrefix(a, "--screen-root=") && strings.TrimPrefix(a, "--screen-root=") == st.Output {
 			return true
 		}
 	}
@@ -522,6 +529,21 @@ func procStatRest(pid int) []string {
 		return nil
 	}
 	return strings.Fields(string(b[i+1:]))
+}
+
+// procStartTime lee el campo 22 de /proc/<pid>/stat: el arranque del proceso
+// en ticks desde el boot. Con el pid identifica al proceso sin ambigüedad.
+func procStartTime(pid int) uint64 {
+	fields := procStatRest(pid)
+	const idx = 19 // campo 22 de proc(5); el 3 (estado) es fields[0]
+	if len(fields) <= idx {
+		return 0
+	}
+	n, err := strconv.ParseUint(fields[idx], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // procPPID lee el padre de /proc/<pid>/stat (campo 4).
@@ -760,12 +782,13 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 	pid := cmd.Process.Pid
 
 	st := ProcState{
-		PID:     pid,
-		ID:      id,
-		Output:  output,
-		Kind:    kind,
-		Started: time.Now().Unix(),
-		Binary:  binary,
+		PID:       pid,
+		ID:        id,
+		Output:    output,
+		Kind:      kind,
+		Started:   time.Now().Unix(),
+		Binary:    binary,
+		StartTime: procStartTime(pid),
 	}
 	if err := writeState(dir, st); err != nil {
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
@@ -838,7 +861,7 @@ func stopInDir(dir string, outputs []string) ([]Stopped, error) {
 
 	stopped := make([]Stopped, 0, len(targets))
 	for _, st := range targets {
-		if st.PID > 1 && st.PID != os.Getpid() && cmdlineMatches(st.PID, st.Binary, st.Output) {
+		if st.PID > 1 && st.PID != os.Getpid() && cmdlineMatches(st) {
 			terminateGroup(st.PID, st.Binary)
 			stopped = append(stopped, Stopped{Output: st.Output, PID: st.PID, ID: st.ID})
 		}
@@ -1024,7 +1047,7 @@ func Status(outputs []string) ([]ProcStatus, error) {
 			PID:     st.PID,
 			ID:      st.ID,
 			Kind:    st.Kind,
-			Alive:   pidAlive(st.PID) && cmdlineMatches(st.PID, st.Binary, st.Output),
+			Alive:   pidAlive(st.PID) && cmdlineMatches(st),
 			Started: st.Started,
 			Log:     logPath(dir, st.Output),
 		})

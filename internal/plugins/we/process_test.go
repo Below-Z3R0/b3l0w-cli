@@ -243,6 +243,45 @@ func TestApplyLanzaYDejaPidfile(t *testing.T) {
 	}
 }
 
+func TestPidfileViejoNoAdoptaUnPidReciclado(t *testing.T) {
+	stubMotorVivo(t)
+	dir := estadoAislado(t)
+
+	res, err := Apply(ApplyRequest{Kind: KindEngine, ID: "123", Output: "eDP-1"})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	t.Cleanup(func() { matarGrupo(t, res.PID) })
+
+	st := leerPidfile(t, dir, "eDP-1")
+	if st.StartTime == 0 {
+		t.Fatalf("el pidfile nuevo no anotó starttime: %+v", st)
+	}
+	// Un pidfile de la sesión anterior con el mismo pid: otro arranque.
+	st.StartTime = 1
+	if err := writeState(dir, st); err != nil {
+		t.Fatalf("writeState: %v", err)
+	}
+
+	items, err := Status([]string{"eDP-1"})
+	if err != nil || len(items) != 1 || items[0].Alive {
+		t.Fatalf("status = %+v, %v: un starttime distinto no es el proceso anterior", items, err)
+	}
+	stopped, err := Stop([]string{"eDP-1"})
+	if err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if len(stopped) != 0 {
+		t.Fatalf("stop adoptó el pidfile viejo: %+v", stopped)
+	}
+	if !pidAlive(res.PID) {
+		t.Fatalf("mató un proceso que no era el del pidfile")
+	}
+	if _, err := os.Stat(pidPath(dir, "eDP-1")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("el pidfile viejo quedó en disco")
+	}
+}
+
 func TestApplyVideoUsaMpvpaper(t *testing.T) {
 	stubVideoVivo(t)
 	dir := estadoAislado(t)
