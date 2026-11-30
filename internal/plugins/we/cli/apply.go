@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we"
 )
@@ -42,7 +44,7 @@ func cmdApply(args []string) int {
 		}
 		switch {
 		case a == "-h" || a == "--help":
-			fmt.Println("uso: b3l0w we apply --output SALIDA [--kind engine|video] [--id ID] [--file RUTA] [--opts JSON] [--props JSON] [--json]")
+			fmt.Println("uso: b3l0w we apply --output SALIDA [--kind engine|video] [--id ID] [--file RUTA] [--opts JSON] [--props JSON] [--wait-ms N] [--json]")
 			return 0
 		case a == "--json":
 			asJSON = true
@@ -94,6 +96,16 @@ func cmdApply(args []string) int {
 				return fail("--props: %v", err)
 			}
 			req.Props = props
+		case a == "--wait-ms" || strings.HasPrefix(a, "--wait-ms="):
+			v, ok := value(false)
+			if !ok {
+				return fail("--wait-ms necesita un valor")
+			}
+			ms, err := strconv.Atoi(strings.TrimSpace(v))
+			if err != nil || ms < 0 || ms > 60000 {
+				return fail("--wait-ms fuera de rango: %s (0-60000; 0 = default)", v)
+			}
+			req.Wait = time.Duration(ms) * time.Millisecond
 		case a == "--video-loop":
 			req.Video.Loop = true
 		case a == "--no-video-loop":

@@ -39,7 +39,7 @@ Ningún test toca la red, el home real ni binarios del sistema.
 | `ffmpeg_test.go` | `parseProbe`, `tailLines`, `Locate`, `Probe` real y `Run` con stderr. | 11 |
 | `manifest_test.go` | Round-trip, `Upsert`, escritura atómica, errores de carga y el `items: []`. | 5 |
 | `poster_test.go` | `Poster`/`Posters`: opciones, skip, overwrite, render con motor falso, timeouts, cancelación y lotes parciales. | 12 |
-| `process_test.go` | Opciones del motor, argv de engine y mpvpaper, estado en disco, `Apply`/`Stop`/`Sweep`/`Status` con binarios fake. | 31 |
+| `process_test.go` | Opciones del motor, argv de engine y mpvpaper, estado en disco, `Apply`/`Stop`/`Sweep`/`Status` con binarios fake. | 34 |
 | `process_edge_test.go` | Los bordes: nombres de salida hostiles, `--opts`/`--props` con basura, pidfiles corruptos o reciclados, zombie, estado sin escritura, salidas con espacios y `Apply` concurrente. **los cuatro bugs que fijaba (BUG-1..BUG-4) están arreglados.** | 20 |
 | `wallhaven_test.go` | `BuildWallhavenURL` (paridad con el Luau: orden, defaults, limpieza, `seed` sólo si se pasa), `SearchWallhaven` (parseo, normalización tolerante, `meta.seed`, errores, redacción de la key y timeouts), `NewWallhavenHTTPClient` (redirects) con `httptest`. | 27 |
 | `wallhaven_edge_test.go` | Los bordes del cliente: formas raras de `data`/`meta` (también para el `seed`), coerción numérica con rango, tope del cuerpo, redirects, timeouts y paridad con el Luau. **HW1–HW3 cerrados.** | 19 |
@@ -142,7 +142,9 @@ su grupo de procesos al terminar.
 | `TestApplyLanzaYDejaPidfile` | `apply` deja el proceso vivo, el pidfile con `pid`/`id`/`kind`/`binary`/`started`, el log creado; `stop` devuelve la baja, mata el pid y borra el pidfile. |
 | `TestApplyVideoUsaMpvpaper` | `--kind video` usa `mpvpaper`, el pidfile queda con `kind=video` y el id es la ruta del archivo. |
 | `TestApplySinBinarioNombraElFaltante` | Sin el binario en el `PATH` el error **nombra** `linux-wallpaperengine`. |
-| `TestApplyFallaSiElProcesoMuere` | Un binario que sale con 3 da error con la cola del log (`boom: no display`) y **no** deja pidfile. |
+| `TestApplyFallaSiElProcesoMuere` | Un binario que sale con 3 da error con la última línea del log (`boom: no display`) y **no** deja pidfile. |
+| `TestApplyDetectaElProcesoQueMuereDentroDeLaEspera` | Un binario que vive 100 ms y muere deja de pasar por sano: `Apply` con `Wait` de 800 ms devuelve el error con la última línea del log (`fatal: Unknown object type…`), no con una anterior, y borra el pidfile. |
+| `TestApplyRespetaLaEsperaDelPedido` | `ApplyWaitDefault` es 1500 ms; `ApplyRequest.Wait` manda sobre el default (50 ms) y no se duerme de más. |
 | `TestApplyValidaElRequest` | Faltantes de `--output`, `--id` (engine), `--file` (video) y `--kind` inválido, cada uno con su mensaje. |
 | `TestApplyReemplazaSoloSuSalida` | Reaplicar en una salida baja el proceso viejo de esa salida y **no** toca la otra; `status` ve las dos. |
 | `TestStatusDetectaMuerto` | `alive=true` con el proceso vivo (y sus datos) y `alive=false` después de matarlo. |

@@ -251,6 +251,8 @@ Los binarios son scripts con el nombre exacto (`linux-wallpaperengine`, `mpvpape
 | `TestStatusYStopVaciosSerializanListas` | Sin procesos, `status` da `{"items":[]}` y `stop` da `{"ok":true,"stopped":[]}` (nunca `null`). |
 | `TestStopStatusFlagsDesconocidos` | `--nada` falla en los dos comandos; `--help` y el `--output` sin valor no rompen. |
 | `TestStatusSinJSONImprimeUnaLinea` | Sin `--json`, una línea por proceso con la salida y `vivo`. |
+| `TestApplyWaitMsDetectaElMotorQueMuere` | `--wait-ms 600` con un motor que muere a los 100 ms sale 1, stderr trae `murió al arrancar` + la última línea del log (no la anterior) y no deja pidfile; un stub vivo con `--wait-ms 5` sale 0. |
+| `TestApplyWaitMsValidaElRango` | `--wait-ms` sin valor, `-1`, `60001` y no numérico salen 1 nombrando el flag y sin JSON. |
 
 ## `wallhaven_test.go` — `we wallhaven search`
 

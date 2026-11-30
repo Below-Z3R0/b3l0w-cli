@@ -136,10 +136,15 @@ huérfanos tiene `we stop` sin `--output`, que reporta cuántos barrió (`swept`
 `swept` son los procesos sin pidfile que bajó el barrido, para que "nada que detener" no tape
 que mató N. `status --json` responde `{"ok":true,"items":[…]}`.
 
-**Arranque fallido.** Después de `Start()` se espera 400 ms; si el proceso murió, el error trae
-las últimas 20 líneas de su log (un mpvpaper sin archivo o sin display muere ahí) y el pidfile
-se borra. `apply` no dice "aplicado" cuando el binario no arrancó: eso era lo que hacía el
-`runAsync` del plugin con un comando inexistente.
+**Arranque fallido.** Después de `Start()` se espera `ApplyWaitDefault` (**1500 ms**) y, si el
+proceso murió, el error trae la **última línea** de su log y el pidfile se borra. La espera es lo
+que distingue un wallpaper que carga de una escena que arranca, crea el contexto y muere a los
+segundos (con 400 ms pasaba por sana). `--wait-ms N` la configura por invocación (0–60000; 0 usa
+el default) y `ApplyRequest.Wait` hace lo mismo desde Go. `apply` no dice "aplicado" cuando el
+binario no arrancó: eso era lo que hacía el `runAsync` del plugin con un comando inexistente.
+
+Lo medido con el motor real y el argv del plugin está en
+[`docs/performance.md`](docs/performance.md).
 
 ## El wallpaper sólido (`we solid`)
 
@@ -371,7 +376,7 @@ el plugin, en la raíz del repo).
 | `ffmpeg.go` | `Locate`, `LocateProbe`, `Run`, `Probe`: localización y ejecución de ffmpeg |
 | `manifest.go` | `Manifest`, `Entry`, `LoadManifest`, `SaveManifest`, `Upsert` |
 | `poster.go` | `Poster`, `Posters`: PNG por wallpaper vía `--screenshot` del motor |
-| `process.go` | `EngineFields`, `OptionsArgv`, `PropertiesArgv`, `VideoArgv`, `StateDir`, `Apply`, `Stop`, `Sweep`, `Status`: procesos del motor y de mpvpaper |
+| `process.go` | `EngineFields`, `OptionsArgv`, `PropertiesArgv`, `VideoArgv`, `StateDir`, `ApplyWaitDefault`, `Apply`, `Stop`, `Sweep`, `Status`: procesos del motor y de mpvpaper |
 | `wallhaven.go` | `WallhavenOptions`, `WallhavenItem`, `WallhavenResult` (con `Seed`), `HTTPDoer`, `BuildWallhavenURL`, `SearchWallhaven`, `ValidWallhavenSeed`: cliente de la API de Wallhaven |
 | `cli/root.go` | dispatch, help y códigos de salida |
 | `cli/list.go` | `we list` y `we info` |
@@ -389,3 +394,4 @@ el plugin, en la raíz del repo).
 | `cli/*_test.go` | suite del subpaquete de comandos: parseo de flags, salida y códigos de exit |
 | `cli/tests.md` | qué prueba cada test del subpaquete `wecli` |
 | `cli/bugs.md` | bugs del subpaquete `wecli` y sus arreglos |
+| `docs/performance.md` | medición del motor (CPU, RSS, frecuencia GT, vivo a 20 s) con el argv del plugin y su conclusión |

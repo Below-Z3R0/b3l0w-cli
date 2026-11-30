@@ -28,17 +28,30 @@ const (
 	KindVideo  = "video"
 )
 
+// ApplyWaitDefault es la espera por defecto de `we apply` después de lanzar
+// el binario. El motor tarda en revelar que la escena no carga (arranca, crea
+// el contexto y muere segundos después), así que 400 ms reportaban `ok` para
+// wallpapers que ya no estaban.
+const ApplyWaitDefault = 1500 * time.Millisecond
+
+// applyGrace es la espera efectiva; los tests la bajan con
+// SetApplyGraceForTests para no dormir el default en cada caso.
+var applyGrace = ApplyWaitDefault
+
+// SetApplyGraceForTests reemplaza la espera de apply y devuelve la función que
+// la restaura. En producción no se llama.
+func SetApplyGraceForTests(d time.Duration) (restore func()) {
+	prev := applyGrace
+	applyGrace = d
+	return func() { applyGrace = prev }
+}
+
 // Tiempos del ciclo de vida de un proceso.
 const (
-	// startGrace es la ventana para detectar un binario que arranca y muere
-	// (mpvpaper sin archivo, motor sin display).
-	startGrace = 400 * time.Millisecond
 	// stopGrace y stopPoll: TERM, espera, KILL. El motor ignora SIGTERM, así
 	// que el escalate no es opcional.
 	stopGrace = 2 * time.Second
 	stopPoll  = 50 * time.Millisecond
-	// logTail es cuántas líneas del log viajan en el error de arranque.
-	logTail = 20
 )
 
 // FieldKind es el tipo de un campo de opciones del motor.
@@ -705,18 +718,20 @@ func terminateGroup(pid int, binary string) {
 	killGroupStragglers(pid, binary)
 }
 
-// tailFile devuelve las últimas n líneas de un archivo, para el error de un
-// arranque que murió.
-func tailFile(path string, n int) string {
+// lastLogLine devuelve la última línea no vacía del log: es el motivo que dio
+// el binario antes de morir (el error de una escena que no carga está ahí).
+func lastLogLine(path string) string {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}
-	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
+	lines := strings.Split(string(b), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if s := strings.TrimSpace(lines[i]); s != "" {
+			return s
+		}
 	}
-	return strings.Join(lines, " | ")
+	return ""
 }
 
 // ApplyRequest es el pedido de `we apply`.
@@ -728,6 +743,9 @@ type ApplyRequest struct {
 	Opts   map[string]any
 	Props  map[string]any
 	Video  VideoOptions
+	// Wait es la espera para detectar que el binario murió. Cero usa
+	// ApplyWaitDefault: el motor puede arrancar y morir a los segundos.
+	Wait time.Duration
 }
 
 // ApplyResult es la respuesta de `we apply`.
@@ -850,14 +868,25 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 	// El proceso queda desprendido: el CLI no lo espera.
 	_ = cmd.Process.Release()
 
-	time.Sleep(startGrace)
+	wait := req.Wait
+	if wait < 0 {
+		wait = 0
+	}
+	if wait == 0 {
+		wait = applyGrace
+	}
+	// La espera es la ventana en la que una escena que no carga se delata:
+	// arranca, crea el contexto y muere. Con 400 ms pasaba por sana.
+	if wait > 0 {
+		time.Sleep(wait)
+	}
 	if !pidAlive(pid) {
 		_ = os.Remove(pidPath(dir, output))
-		tail := tailFile(log, logTail)
-		if tail == "" {
-			tail = "sin salida"
+		last := lastLogLine(log)
+		if last == "" {
+			last = "sin salida"
 		}
-		return res, fmt.Errorf("%s murió al arrancar en %s: %s", binary, output, tail)
+		return res, fmt.Errorf("%s murió al arrancar en %s: %s", binary, output, last)
 	}
 
 	res.PID = pid
