@@ -20,6 +20,7 @@ una fila por archivo de test y una por test.
 | `t.Setenv("PATH", …)` | Para probar "no hay ffmpeg" o "ffmpeg está en el PATH" sin tocar el sistema. |
 | `t.Setenv("B3L0W_FFMPEG_DIR", …)` | Apaga o apunta el override de ffmpeg. |
 | `t.Setenv("WE_STATE_DIR", …)` | Estado (pidfiles, logs, lock) en un directorio del test: ningún `apply` escribe en el estado real del usuario. |
+| `procScan` / `aislarBarrido` | El barrido itera `procScan()`, no `/proc`: los tests lo reemplazan por la lista de sus propios fakes. **Ningún test recorre el `/proc` del usuario.** |
 | stubs en el `PATH` | Un `ffmpeg` / `ffprobe` / `linux-wallpaperengine` de mentira que anota sus argumentos y escribe el archivo de salida. **Ni el ffmpeg real ni el motor real se ejecutan** salvo en los tests marcados como reales. |
 | `escribirPNG` | Un PNG válido por `image/png`, para el stub del motor. |
 
@@ -37,7 +38,7 @@ Ningún test toca la red, el home real ni binarios del sistema.
 | `ffmpeg_test.go` | `parseProbe`, `tailLines`, `Locate`, `Probe` real y `Run` con stderr. | 11 |
 | `manifest_test.go` | Round-trip, `Upsert`, escritura atómica, errores de carga y el `items: []`. | 5 |
 | `poster_test.go` | `Poster`/`Posters`: opciones, skip, overwrite, render con motor falso, timeouts, cancelación y lotes parciales. | 12 |
-| `process_test.go` | Opciones del motor, argv de engine y mpvpaper, estado en disco, `Apply`/`Stop`/`Sweep`/`Status` con binarios fake. | 21 |
+| `process_test.go` | Opciones del motor, argv de engine y mpvpaper, estado en disco, `Apply`/`Stop`/`Sweep`/`Status` con binarios fake. | 31 |
 
 ### Paquete `wecli` (comandos)
 
@@ -146,8 +147,25 @@ su grupo de procesos al terminar.
 | `TestSweepPreservaKeep` | `Sweep(["eDP-1"])` mata el motor de la otra salida y deja vivo el de `keep`. |
 | `TestSweepNoTocaElWallpaperDeOtroEstado` | Un motor marcado con otro `WE_STATE_DIR` sobrevive al barrido: dos sesiones no se bajan los wallpapers entre sí. |
 | `TestStopBajaElHijoDelWrapper` | Tras `stop` no queda ningún proceso vivo del grupo: el `sleep` del wrapper no sobrevive al líder. |
-| `TestStopNoMataUnPidAjeno` | Un pidfile que apunta al propio proceso (cmdline que no matchea) no se mata: sólo se borra el pidfile. |
-| `TestPidfileEsJSONConTags` | El pidfile sale con las claves `pid`, `id`, `output`, `kind`, `started`, `binary` y sin temporales sueltos. |
+| `TestStopNoMataUnProcesoAjeno` | Un proceso vivo que no es el motor (starttime correcto, binario distinto) no se mata: sólo se borra el pidfile. |
+| `TestPidfileEsJSONConTags` | El pidfile sale con las claves `pid`, `id`, `output`, `kind`, `started`, `binary`, `starttime` y sin temporales sueltos. |
+
+## Los fixes de la revisión (Ronda A)
+
+Un test por hallazgo de [`bugs.md`](bugs.md#ronda-a--apply-stop-y-status-rama-featwe-processes). Los
+de barrido usan `procScan` inyectado: ninguno recorre el `/proc` del usuario.
+
+| ID | Test | Qué fija |
+|---|---|---|
+| RA1 | `TestCmdlineHasBinarySoloMiraElEjecutable` | Un `tail -f …/linux-wallpaperengine` y un `bash -c '… linux-wallpaperengine …'` **no** son el motor; el binario (o un `sh` con un script con su nombre) sí. |
+| RA2 | `TestLosStragglersSoloBajanAlBinario` | En un grupo con el binario y un hermano que no lo es, el pase de stragglers baja al primero y deja vivo al segundo. |
+| RA3 | `TestAncestrosIncluyenAlProcesoYSuPadre` | La cadena de PPID incluye al proceso y a su padre, y `Sweep` con esos pids en la lista no barre nada. |
+| RM1 | `TestPidfileViejoNoAdoptaUnPidReciclado` | Un pidfile con otro `starttime` no se adopta: `status` lo da muerto, `stop` no mata y borra el pidfile. |
+| RM3 | `TestElLockTieneDeadline` | Con el lock tomado, `Stop` falla en ~2 s con `otra operación en curso`, ni antes ni mucho después. |
+| RM4 | `TestStopNoMataUnProcesoAjeno` | Un `sleep` vivo con un pidfile que lo declara motor (starttime correcto) sobrevive: lo salva el binario del cmdline. |
+| RB1 | `TestStopCuentaLosBarridos` | Un huérfano sin pidfile se barre y `StopResult.Swept` lo cuenta. |
+| RB2 | `TestSafeNameNoColisiona`, `TestApplyNoPisaOtraSalidaQueSeLlamaIgual` | `eDP/1` y `eDP_1` no comparten archivo y el segundo `apply` no mata al primero. |
+| RB3 | `TestStateDirCreaPrivadoYRechazaUnArchivo`, `TestElLogNoSigueSymlinks` | El estado se crea `0700` y rechaza un archivo; un symlink en el log no se sigue. |
 
 ## `cli/` — la capa de comandos
 
@@ -166,6 +184,7 @@ archivos y qué cubre cada uno.
 | `cli/thumbs_test.go` | El nombre `v-<djb2(ruta)>.jpg` con los valores exactos (contrato con el plugin), que dos rutas no compartan miniatura, la regla de frescura, la generación de miniaturas, que los videos no pasen por ffmpeg, y el reuso de la miniatura existente. | 6 |
 | `cli/deps_test.go` | `we deps`: la tabla con sus marcas, el JSON completo, salida 0 con lo imprescindible, el conteo de items del workshop, salida 2 con workshop inválido, opción desconocida, `--root=`, el root por defecto y que no escriba nada en disco. | 9 |
 | `cli/process_test.go` | `we apply`/`stop`/`status`: el argv real del motor y de mpvpaper, las listas vacías `[]`, los flags faltantes, las opciones descartadas y el ciclo apply→status→stop→status. | 10 |
+| `cli/process_test.go` (RM6) | `TestStopStatusFlagsFallanConExitUno`: un flag inválido o un `--output` sin valor sale 1 sin JSON; `--help` sale 0. | 10 |
 | `cli/flags_test.go` | El parseo en todos los comandos: los 32 flags con valor rechazan el flag sin valor nombrándolo; el manifiesto ilegible se rehace con aviso; `--manifest` manda; `~/` se expande; carpeta inexistente da lista vacía; `info` no tiene `--root`; el resumen "X de Y". | 7 |
 | `cli/errores_test.go` | Los caminos de error: catálogo inexistente, manifiesto que es un directorio, directorio de salida que no se puede crear (en `convert` y en `poster`), manifiesto ilegible que se rehace, item fallido marcado `failed` en el manifiesto, item roto en `info`, workshop ausente, ffmpeg ausente, destino de `solid` que no se puede escribir, directorios sin permisos, ocultos, y el `thumb` vacío cuando ffmpeg falla. | 16 |
 | `cli/banderas_test.go` | Las banderas que cambian el resultado: los flags con `=` en `still`/`list`/`poster`, `--manifest` manda, y el render que no se repite salvo con `--overwrite`. | 6 |
@@ -242,8 +261,8 @@ ok  github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we     X.XXXs
 ok  github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we/cli Y.YYYs
 ```
 
-**Totales:** 239 tests (74 en el paquete `we`, 165 en `wecli`), 0 fallos.
+**Totales:** 249 tests (84 en el paquete `we`, 165 en `wecli`), 0 fallos.
 
 Los conteos salen de contar las funciones `Test*` de cada archivo:
 `grep -rhoE '^func (Test[A-Za-z0-9_]+)' internal/plugins/we/*_test.go | wc -l`
-→ 74, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 165.
+→ 84, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 165.

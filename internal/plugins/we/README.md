@@ -88,35 +88,51 @@ wallpaper. Un `--kind video` sin `--id` usa la ruta del archivo como id: un vide
 tiene id de workshop.
 
 **Estado en disco.** El directorio se resuelve en este orden: `$WE_STATE_DIR`,
-`$XDG_RUNTIME_DIR/b3l0w-we`, `~/.local/state/b3l0w-we` y `/tmp/b3l0w-we-<uid>`. Adentro:
+`$XDG_RUNTIME_DIR/b3l0w-we`, `~/.local/state/b3l0w-we` y `/tmp/b3l0w-we-<uid>`. Se crea con
+`0700` y se rechaza si no es un directorio del uid actual. Adentro:
 
 | Archivo | Qué es |
 |---|---|
-| `<output>.json` | pidfile: `pid`, `id`, `output`, `kind`, `started`, `binary`. Se escribe a un temporal y se renombra, así un corte no deja un JSON a medias |
-| `<output>.log` | stdout+stderr del proceso; se trunca en cada `apply` |
-| `lock` | `flock` exclusivo alrededor de `apply`/`stop`/`sweep`: dos invocaciones simultáneas no pueden intercalar "bajar el viejo" y "lanzar el nuevo" |
+| `<output>-<hash>.json` | pidfile: `pid`, `id`, `output`, `kind`, `started`, `binary`, `starttime`. Se escribe a un temporal y se renombra, así un corte no deja un JSON a medias. El `hash` (djb2 de la salida, 8 hex) evita que `eDP/1` y `eDP_1` compartan archivo; el `output` real va en el JSON |
+| `<output>-<hash>.log` | stdout+stderr del proceso; se trunca en cada `apply` y se abre con `O_NOFOLLOW` (un symlink en su lugar no hace que el motor escriba un archivo ajeno) |
+| `lock` | `flock` exclusivo alrededor de `apply`/`stop`/`sweep`, **con deadline de 2 s**: dos invocaciones simultáneas no pueden intercalar "bajar el viejo" y "lanzar el nuevo", y una que se cuelga no cuelga a la otra (`otra operación en curso en <dir>`, exit 1) |
 
 **Por qué un lock**: `apply` hace stop + spawn. Sin lock, dos `apply` en paralelo sobre la misma
 salida pueden dejar dos procesos o ninguno.
 
-**Nunca mata lo que no es suyo.** Antes de matar, `stop` lee `/proc/<pid>/cmdline` y exige que
-nombre el binario **y** la salida del pidfile: si el pid se recicló, no lo toca (sólo borra el
-pidfile). `alive` de `status` es la misma comprobación: `/proc/<pid>` existe, no es zombie y el
-cmdline sigue matcheando. La baja es SIGTERM **al grupo** (`kill(-pid)`, el grupo que armó
-`setsid`), 2 s de espera y SIGKILL al grupo: el motor ignora SIGTERM. Después se matan los
-miembros vivos del grupo que sobrevivieron al líder: un wrapper (`sh` que lanza el binario)
-muere por TERM y deja su hijo vivo en el mismo grupo, y esperar al líder no lo alcanza.
+**Identidad, no nombres.** Un proceso es "el motor" sólo si su `argv[0]` es el binario (o, sin
+`exec`, un `sh` cuyo script se llama así). Que el nombre aparezca en cualquier argumento no
+cuenta: antes un `tail -f …/linux-wallpaperengine` o un `bash -c '… linux-wallpaperengine …'`
+entraban como motores y el barrido los mataba. El pidfile además guarda `starttime` (campo 22 de
+`/proc/<pid>/stat`): un pidfile viejo no adopta un pid reciclado, y `status` lo da por muerto.
 
-**Un solo wallpaper vivo.** `stop` sin `--output` y `Sweep(keep)` recorren `/proc` buscando los
-binarios exactos (`linux-wallpaperengine`, `mpvpaper`) y bajan a todos menos los que estén en
-`keep`. El `keep` no puede matar la salida que se acaba de aplicar; un proceso sin salida
-identificable se barre sólo cuando no hay `keep` (es un huérfano de una versión vieja). Nunca
-se mata el propio pid ni el 1.
+**Nunca mata lo que no es suyo.** Antes de matar, `stop` lee `/proc/<pid>/cmdline` y exige que
+nombre el binario **y** la salida del pidfile, y que el `starttime` coincida. La baja es SIGTERM
+**al grupo** (`kill(-pid)`, el grupo que armó `setsid`), 2 s de espera y SIGKILL al grupo: el
+motor ignora SIGTERM. Después se matan los miembros vivos del grupo que sobrevivieron al líder,
+pero **sólo los que son el binario**: un hermano inocente del mismo grupo (un `sh -c`, un
+pipeline) no se toca.
+
+**Un solo wallpaper vivo.** `stop` sin `--output` y `Sweep(keep)` recorren los pids del sistema
+buscando los binarios exactos (`linux-wallpaperengine`, `mpvpaper`) y bajan a todos menos los que
+estén en `keep`. El `keep` no puede matar la salida que se acaba de aplicar; un proceso sin
+salida identificable se barre sólo cuando no hay `keep` (es un huérfano de una versión vieja).
+Nunca se mata el propio proceso, ni el 1, ni **ningún ancestro**: `we stop` corre dentro de una
+shell cuyo argv puede nombrar el motor, y esa shell sobrevive al barrido.
 
 Cada hijo lleva `B3L0W_WE_STATE=<dir>` en el entorno: un proceso marcado con **otro** estado
 —otra sesión, otro `WE_STATE_DIR`— no se toca. Sin esa marca, dos sesiones se bajaban los
 wallpapers entre sí (y en los tests un paquete mataba los stubs del otro). Los procesos **sin**
 marca son huérfanos de una versión anterior y sí se barren: son justo el motivo del barrido.
+
+**`apply` no barre otras salidas, a propósito.** El barrido de huérfanos de todos los monitores
+lo hace `stop`; si lo hiciera cada `apply`, aplicar en el segundo monitor mataría el del primero
+(es el bug de `output = "*"` que se arregló al mudar el proceso a Go). Quien quiera limpiar
+huérfanos tiene `we stop` sin `--output`, que reporta cuántos barrió (`swept`).
+
+**Qué devuelven.** `stop --json` responde `{"ok":true,"stopped":[{"output","pid","id"}],"swept":N}`:
+`swept` son los procesos sin pidfile que bajó el barrido, para que "nada que detener" no tape
+que mató N. `status --json` responde `{"ok":true,"items":[…]}`.
 
 **Arranque fallido.** Después de `Start()` se espera 400 ms; si el proceso murió, el error trae
 las últimas 20 líneas de su log (un mpvpaper sin archivo o sin display muere ahí) y el pidfile

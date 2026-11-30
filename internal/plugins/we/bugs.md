@@ -17,8 +17,8 @@ arreglos: **no** es el inventario de este módulo y no se tocó.
 
 ## Resumen
 
-| ID | Sev | Archivo:línea | Síntoma |
-|---|---|---|---|
+| ID | Sev | Archivo:línea | Síntoma | Estado |
+|---|---|---|---|---|
 | C1 | CRÍTICO | `catalog.go:136-141` | `project.json` controla la ruta: un `file` con `../` saca el video de la carpeta del item y `we convert` lo copia a la salida |
 | A1 | ALTO | `cli/still.go:125` | `we still` borra la miniatura previa **antes** de extraer: si ffmpeg falla, no queda miniatura |
 | A2 | ALTO | `cli/solid.go:100` + `103` | El tope de `--size` se puede saltar con overflow de `int64`: `4611686018427387904x4611686018427387904` revienta con un panic |
@@ -872,3 +872,589 @@ $ git status --short
 
 Los dos verdes. El árbol tiene sólo los dos archivos nuevos: los
 `zz_probe*_test.go` temporales se borraron todos.
+
+---
+
+# Ronda A — `apply`, `stop` y `status` (rama `feat/we-processes`)
+
+Revisión de integridad en contexto cero del cambio de la Ronda A: `process.go`
+(969 líneas), `cli/apply.go`, `cli/stop.go`, `cli/status.go`, `cli/root.go`,
+`process_test.go`, `cli/process_test.go`, `README.md` y `tests.md`, sobre
+`main @ 060d028`. Lo de arriba es la ronda anterior (`mod/rev-we`). Los
+hallazgos de esta sección se corrigieron después en la misma rama: la columna
+**Estado** dice cuál tiene arreglo y el commit citado en el mensaje de cada fix
+lleva el ID (`RA1`, `RA2`, …). RM2 y RB5 no se tocaron (ver la nota al pie de
+la tabla).
+
+Método: lectura del código y de la paridad contra
+`Plugins/branches/wallpaper/wallpaper/lib/engine.luau` y
+`wallpaper/service.luau:745-1130`; un `go build ./...` (exit 0) y cinco sondas
+con el binario real (`go build ./cmd/b3l0w-we`) ejecutadas desde un directorio
+de scratch fuera del repo, con `WE_STATE_DIR` temporal y procesos falsos. **No
+se tocó código, tests ni README**; este `bugs.md` es el único archivo escrito.
+
+## Resumen (Ronda A)
+
+| ID | Sev | Archivo:línea | Síntoma | Estado |
+|---|---|---|---|---|
+| RA1 | ALTO | `process.go:469-476` + `894-896` | `stop` sin `--output` mata cualquier proceso con el nombre del binario en **cualquier** argumento (un `tail -f …/linux-wallpaperengine`, un `bash -c "…"`) | ✅ arreglado |
+| RA2 | ALTO | `process.go:906-917` + `526-541` | La baja va al **grupo** (`kill(-pid)`) y a los «stragglers» sin verificar identidad: mata hermanos inocentes del mismo grupo | ✅ arreglado |
+| RA3 | ALTO | `process.go:883` + `906` | El barrido puede matar **su propio grupo**: `we stop` lanzado desde un shell cuyo argv nombra el motor muere con SIGTERM a mitad del barrido | ✅ arreglado |
+| RM1 | MEDIO | `process.go:480-500` + `308/693` | No hay verificación de `starttime`: un pidfile viejo «adopta» otro motor de la misma salida, `status` lo da por vivo y `stop` lo mata | ✅ arreglado |
+| RM2 | MEDIO | `process.go:766-772` | `stop` borra el pidfile y sale 0 aunque no haya podido identificar/matar el proceso: el proceso queda vivo y sin rastro | — abierto (fuera del encargo) |
+| RM3 | MEDIO | `process.go:417` + `655-659` | `flock` bloqueante sin timeout, tomado durante `stop` + `spawn` + 400 ms: un `stop` se cuelga indefinidamente | ✅ arreglado |
+| RM4 | MEDIO | `process_test.go:499-517` | `TestStopNoMataUnPidAjeno` es vacuo: usa `os.Getpid()` y corta en el guard, nunca evalúa `cmdlineMatches` | ✅ arreglado |
+| RM5 | MEDIO | `process_test.go:390` + `419/449`, `cli/process_test.go:222/264` | La suite barre `/proc` entero: correr los tests baja el wallpaper real del usuario | ✅ arreglado |
+| RM6 | MEDIO | `cli/process_test.go:238-248` | `TestStopStatusFlagsDesconocidos` acepta `0` **o** `1`: un `stop --output` sin valor que se convirtiera en «parar todo» pasaría el test | ✅ arreglado |
+| RB1 | BAJO | `process.go:785` + `cli/stop.go:70-76` | El barrido no reporta: `stop` dice «nada que detener» mientras mató N procesos | ✅ arreglado |
+| RB2 | BAJO | `process.go:354-361` + `668` | `safeName` colisiona: `eDP/1` y `eDP_1` comparten pidfile y log; el segundo `apply` mata el primero y trunca su log | ✅ arreglado |
+| RB3 | BAJO | `process.go:342` + `345-350` + `668` | El fallback `/tmp/b3low-we-<uid>` no valida dueño ni symlinks; `<output>.log` se abre con `O_TRUNC` siguiendo el enlace | ✅ arreglado |
+| RB4 | BAJO | `cli/status.go:13-15` | `status` no trae `ok` y una salida inexistente devuelve `items: []` con exit 0, igual que «no hay nada» | ✅ arreglado |
+| RB5 | BAJO | `process.go:663` vs `service.luau:865` | `apply` no barre huérfanos de otras salidas (el plugin sí mataba todos los motores): un huérfano queda compitiendo por la GPU | ✅ aceptado por diseño |
+
+**Totales:** 3 ALTO · 6 MEDIO · 5 BAJO — 14 hallazgos. Los de proceso se
+reprodujeron con el binario real (sondas abajo); RM4 y RM6 salen de leer el test
+y el camino que realmente ejecuta.
+
+Doce cerrados, uno aceptado por diseño y uno abierto:
+
+- **RM2** (pidfile borrado aunque no se haya podido matar) quedó **abierto**: el
+  encargo de la revisión no le asignó fix. La identidad estricta (RA1 + RM1) hace
+  que el caso "vivo pero no es el nuestro" no sea un proceso perdido, pero un
+  proceso que sobreviva al SIGKILL igual reporta `stopped` y pierde su pidfile.
+- **RB5** (aplicar no barre otras salidas) se **acepta por diseño**: el barrido
+  global lo hace `stop`; leerlo en `apply` mataría el wallpaper del otro monitor.
+
+---
+
+## RA1 — ALTO · El barrido mata cualquier proceso que **nombre** al binario, no al binario
+
+**Dónde.** `internal/plugins/we/process.go:469-476` (`cmdlineHasBinary`), usado
+por `sweepMatching` en `process.go:894-896`.
+
+```go
+func cmdlineHasBinary(args []string, binary string) bool {
+	for _, a := range args {
+		if filepath.Base(a) == binary {
+			return true
+		}
+	}
+	return false
+}
+...
+if !cmdlineHasBinary(args, EngineBin) && !cmdlineHasBinary(args, VideoBin) {
+	continue
+}
+```
+
+**Síntoma.** El barrido (`stop` sin `--output`, y `Stop(nil)`/`Sweep` en
+general) recorre `/proc` y considera «motor» a cualquier proceso en cuyo argv
+aparezca **un argumento cuyo basename** sea `linux-wallpaperengine` o
+`mpvpaper`. No exige que sea el binario ejecutado ni que haya `--screen-root`.
+Un editor, un pager o un `sh -c "…linux-wallpaperengine…"` entran como
+candidatos y se les manda SIGTERM.
+
+**Reproducción (binario real).** Un archivo de texto llamado como el motor y un
+`tail -f` sobre él, en su propia sesión; después `we stop`:
+
+```console
+$ tail -f /…/we-rev/docs/linux-wallpaperengine   # argv: tail -f …/linux-wallpaperengine
+$ WE_STATE_DIR=/…/state1 b3l0w-we stop
+exit 0 | stdout: nada que detener | stderr:
+despues  tail: Z   (muerto)
+```
+
+Lo mismo con un proceso cuyo `argv[0]` se llama como el motor pero que no es
+un wallpaper (`exec -a linux-wallpaperengine sleep 300`): muerto.
+
+**Causa.** El plugin en Luau usaba `pgrep -f '[l]inux-wallpaperengine'`
+(`service.luau:753-756`), que ya tenía este problema pero con el `kill -9` al
+pid; el port a Go amplió el alcance porque además manda la señal al grupo
+(RA2) y porque `filepath.Base` matchea cualquier argumento, incluso el string
+de un `bash -c`.
+
+**Impacto.** `we stop` (el comando que el panel llama para «bajar el
+wallpaper») puede cerrar el editor del usuario, un `less` sobre un archivo con
+ese nombre o cualquier wrapper de shell que mencione el motor. El README
+(`README.md:110-114`) dice que el barrido busca «los binarios exactos»: no los
+busca, busca el nombre.
+
+**Fix sugerido.** Exigir que el ejecutable sea el binario (comparar
+`/proc/<pid>/exe` con `exec.LookPath`, o el primer argv no-flag) **y** que
+aparezca `--screen-root <out>` (motor) o `-o … <out>` (mpvpaper); descartar el
+match por cualquier argumento.
+
+---
+
+## RA2 — ALTO · `kill(-pid)` y los «stragglers» no verifican identidad: mueren los hermanos
+
+**Dónde.** `internal/plugins/we/process.go:906-917` (`sweepMatching`) y
+`process.go:526-541` (`killGroupStragglers`), llamados también desde
+`terminateGroup` (`process.go:526-559`).
+
+```go
+if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.EPERM) {
+	_ = syscall.Kill(pid, syscall.SIGTERM)
+}
+...
+if pidAlive(pid) { _ = syscall.Kill(-pid, syscall.SIGKILL); _ = syscall.Kill(pid, syscall.SIGKILL) }
+killGroupStragglers(pid)
+```
+
+`killGroupStragglers` recorre `/proc` y hace `SIGKILL` a **todo** proceso con
+`pgid == pgid`, sin mirar binario, argv ni la marca `B3L0W_WE_STATE`.
+
+**Reproducción (binario real).** Grupo propio con un wrapper `sh` cuyo argv
+tiene `--screen-root eDP-1` (casa por RA1) y un hijo que no es ningún
+wallpaper (`sleep 300`, el mismo grupo):
+
+```console
+lider 951876 | /bin/sh /…/stub/linux-wallpaperengine --screen-root eDP-1 --bg 999
+  hijo 951877 | sleep 300
+we stop -> 0 | nada que detener |
+tras stop  lider: Z   hijos: [('951877', 'AUSENTE')]
+```
+
+**Impacto.** Un proceso que casa por RA1 arrastra todo su grupo. En el caso
+realista de un servicio de usuario o de un proceso lanzado con `setsid`
+(terminal, unidad de systemd `--user`, wrapper de un script), el TERM/KILL
+alcanza procesos que no tienen nada que ver con wallpapers. Tampoco hay
+comprobación de que `pid` sea líder de grupo: `kill(-pid)` con un pid que no es
+`pgid` apunta a **otro** grupo (normalmente falla con ESRCH y sigue de largo,
+pero no está garantizado).
+
+**Fix sugerido.** Guardar `pgid`/`sid` en el pidfile al lanzar y bajar el grupo
+sólo si `procPGID(pid) == pid` y coincide con el guardado; filtrar los
+stragglers por `pgid` **y** marca de estado.
+
+---
+
+## RA3 — ALTO · `we stop` puede matarse a sí mismo y abortar el barrido
+
+**Dónde.** `internal/plugins/we/process.go:883` (sólo excluye `pid == os.Getpid()`)
+junto con `process.go:906`.
+
+```go
+if err != nil || pid <= 1 || pid == self {
+	continue
+}
+```
+
+**Síntoma.** El barrido mira la línea de comandos de **todos** los procesos,
+incluidos el shell padre y el propio CLI. Si esa línea menciona el nombre del
+motor (cosa que pasa cuando el invocador arma un comando como
+`bash -c "b3l0w we stop; …linux-wallpaperengine…"`), el shell casa, y
+`kill(-pid)` manda SIGTERM al grupo **que contiene al CLI**.
+
+**Reproducción (binario real).**
+
+```console
+$ bash -c 'b3l0w-we stop; echo SOBREVIVI-/…/docs/linux-wallpaperengine'
+exit del shell: -15 | stdout: (vacío) | stderr: (vacío)
+```
+
+El shell (y con él el CLI, que es su hijo y comparte el grupo) murió por
+SIGTERM antes de imprimir. `we stop` no terminó el barrido.
+
+**Impacto.** El host de Noctalia despacha comandos por `runAsync` y sus líneas
+mencionan el motor; un `b3l0w we stop` lanzado así muere a mitad de camino:
+parte de los pidfiles ya se borraron (`process.go:771`), los procesos
+restantes quedan huérfanos y el comando sale 143 sin JSON ni mensaje. El README
+promete «Nunca se mata el propio pid ni el 1»
+(`README.md:113-114`): protege el pid, no el grupo.
+
+**Fix sugerido.** Excluir el propio `pgid`/`sid` y los procesos del árbol de
+ancestros, y no usar `kill(-pid)` cuando el objetivo comparte grupo con el CLI.
+
+---
+
+## RM1 — MEDIO · El pidfile no se valida por `starttime`: adopta y mata un motor ajeno
+
+**Dónde.** `internal/plugins/we/process.go:480-500` (`cmdlineMatches`) y
+`ProcState.Started` (`process.go:308`), escrito en `process.go:693` y **nunca
+leído** (sólo se copia a `ProcStatus` en `process.go:964`).
+
+**Síntoma.** La única prueba de propiedad es «el argv del pid nombra el binario
+y la salida». Un pidfile que quedó apuntando a un pid reciclado por **otro**
+motor de la misma salida se considera propio: `status` lo reporta `alive:true`
+y `stop` lo mata y lo anuncia como suyo.
+
+**Reproducción (binario real).** Motor falso lanzado por «otro» (sin marca de
+estado, sin pidfile), y un pidfile escrito a mano con `started: 1700000000`:
+
+```console
+ajeno 952147 S | /bin/sh /…/linux-wallpaperengine --screen-root DP-1 --bg 777
+status -> {"items":[{"output":"DP-1","pid":952147,…,"alive":true,"started":1700000000,…}]}
+stop --output DP-1 -> 0 {"ok":true,"stopped":[{"output":"DP-1","pid":952147,"id":"111"}]}
+estado del motor ajeno: Z
+```
+
+**Impacto.** Contradice `README.md:102-104` («si el pid se recicló, no lo
+toca»). Con el plugin y el CLI conviviendo —el caso que motiva el cambio— el
+pidfile del CLI puede apuntar al motor que el plugin acaba de relanzar en la
+misma salida y bajárselo. Además `status` afirma que «lo aplicado» es el
+wallpaper viejo del pidfile.
+
+**Fix sugerido.** Leer el campo 22 de `/proc/<pid>/stat` (starttime) al lanzar,
+guardarlo en el pidfile y exigir igualdad antes de matar y para `alive`.
+
+---
+
+## RM2 — MEDIO · `stop` borra el pidfile y sale 0 aunque no haya podido matar nada
+
+**Dónde.** `internal/plugins/we/process.go:766-772`.
+
+```go
+for _, st := range targets {
+	if st.PID > 1 && st.PID != os.Getpid() && cmdlineMatches(st.PID, st.Binary, st.Output) {
+		terminateGroup(st.PID)
+		stopped = append(stopped, …)
+	}
+	_ = os.Remove(pidPath(dir, st.Output))   // se borra igual
+}
+```
+
+**Síntoma.** Si `cmdlineMatches` es falso (pid reciclado, binario distinto,
+`hidepid` que impide leer `/proc/<pid>/cmdline`, o argv que no trae la salida),
+el pidfile se borra sin avisar y el comando se comporta como «no había nada».
+Tampoco se reporta un `kill` que devolvió EPERM/ESRCH.
+
+**Reproducción (binario real).** pidfile con el pid de un `sleep 300` (vivo, no
+es un motor):
+
+```console
+$ b3l0w-we stop --output eDP-1 --json
+exit 0 {"ok":true,"stopped":[]}
+pidfile sigue? False | proceso: S (vivo)
+$ b3l0w-we status --json
+{"items":[]}
+```
+
+**Impacto.** Se pierde el rastro de un proceso vivo: ya no hay pidfile, `status`
+no lo lista y el barrido sólo lo encuentra si su argv permite identificar la
+salida. El llamador no puede distinguir «no había nada» de «había algo y no
+pude». En el README, `stop` «los verifican y los bajan sin dejar huérfanos»
+(`README.md:62-64`).
+
+**Fix sugerido.** Devolver por salida el resultado (`stopped` / `not ours` /
+`failed`) y no borrar el pidfile si el proceso sigue vivo y la salida coincide.
+
+---
+
+## RM3 — MEDIO · `flock` bloqueante sin deadline, tomado durante todo el ciclo
+
+**Dónde.** `internal/plugins/we/process.go:417` (`LOCK_EX`, sin `LOCK_NB`),
+tomado en `Apply` (`655-659`, el lock se mantiene durante `stopInDir` —hasta 2 s
+por proceso—, `Start()` y el `time.Sleep(startGrace)` de 400 ms), en `Stop`
+(`725-729`) y en `Sweep` (`797-801`).
+
+**Reproducción (binario real).** Con el lock tomado por otro proceso:
+
+```console
+=== flock: sin LOCK_NB, sin deadline ===
+stop BLOQUEADO >4s con el lock tomado por otro proceso
+```
+
+**Impacto.** Un `apply` colgado (motor que tarda, FS lento, `/proc` enorme)
+bloquea **todos** los `apply`/`stop`/`sweep` siguientes sin límite ni mensaje.
+El README documenta el lock como protección (`README.md:97-100`) pero no que
+sea bloqueante. `we apply` tarda como mínimo 400 ms por diseño: cualquier
+llamador con presupuesto (el host de Noctalia da 25 ms por callback) tiene que
+lanzarlo asíncrono con timeout, y el CLI no ayuda con un deadline propio.
+`status` no toma el lock, así que durante un `apply` puede leer el estado a
+medio escribir (pidfile del viejo borrado, el nuevo todavía no).
+
+**Fix sugerido.** `LOCK_EX|LOCK_NB` con reintentos acotados y error claro al
+agotar el plazo (o un `ctx` con deadline); soltar el lock antes del `sleep` de
+arranque, y que `status` tome el lock compartido.
+
+---
+
+## RM4 — MEDIO · `TestStopNoMataUnPidAjeno` no prueba lo que dice
+
+**Dónde.** `internal/plugins/we/process_test.go:499-517` contra el guard de
+`internal/plugins/we/process.go:767`.
+
+```go
+st := ProcState{PID: os.Getpid(), ID: "123", Output: "eDP-1", …}
+```
+
+**Síntoma.** El pid del pidfile es el del propio test, así que la condición
+`st.PID != os.Getpid()` (`process.go:767`) lo descarta **antes** de llamar a
+`cmdlineMatches`. El test pasa aunque `cmdlineMatches` devuelva `true` siempre:
+el invariante «no mata un pid ajeno» no está cubierto. El comentario del test
+(«el cmdline no matchea binario ni salida») describe un camino que no se
+ejecuta.
+
+**Impacto.** El único test del invariante más delicado del módulo es vacuo; y
+RM1 muestra que el invariante real es más débil de lo que el README afirma. Sin
+test, cualquier refactor de `cmdlineMatches` rompe la propiedad sin que la
+suite chille.
+
+**Fix sugerido.** Un pidfile con el pid de un proceso vivo ajeno (un `sleep`) y
+la afirmación de que sigue vivo; y otro con un pid reciclado cuyo argv casa
+pero cuyo `starttime` no, afirmando que no se mata.
+
+---
+
+## RM5 — MEDIO · La suite mata el wallpaper real del usuario
+
+**Dónde.** `internal/plugins/we/process_test.go:390` (`Stop(nil)`),
+`:419` (`Sweep(["eDP-1"])`) y `:449` (`Sweep(nil)`), más
+`internal/plugins/we/cli/process_test.go:222` y `:264` (`stop` sin `--output`
+en los tests de la capa de comandos, que corren en el mismo proceso), sobre
+`process.go:874-921`.
+
+**Síntoma.** Esos tests barren `/proc` de verdad y matan todo proceso que
+nombre el binario y no tenga marca de estado. Un motor lanzado por el plugin de
+Noctalia no tiene marca (la marca la pone sólo este CLI), así que cae en el
+barrido.
+
+**Reproducción (binario real, test puntual).** Un motor sin marca en
+`HDMI-A-1` y sólo el test de `Stop(nil)`:
+
+```console
+decoy 953536 S
+$ go test ./internal/plugins/we/ -run 'TestStopSinSalidasBajaTodo$' -count=1
+ok  github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we  1.017s
+decoy despues: Z
+```
+
+**Impacto.** Correr la suite en un escritorio con el plugin activo deja sin
+wallpaper al usuario y, peor, el test «pasa» porque mató procesos ajenos.
+`tests.md:26` afirma «Ningún test toca la red, el home real ni binarios del
+sistema»: sí toca los procesos del sistema.
+
+**Fix sugerido.** Inyectar el directorio de `/proc` (o un filtro de pids por
+variable de entorno) en `sweepMatching`/`killGroupStragglers` y no barrer
+`/proc` real en los tests.
+
+---
+
+## RM6 — MEDIO · `TestStopStatusFlagsDesconocidos` acepta los dos resultados
+
+**Dónde.** `internal/plugins/we/cli/process_test.go:238-248`.
+
+```go
+for _, args := range [][]string{
+	{"stop", "--help"}, {"status", "--help"}, {"apply", "--help"},
+	{"stop", "--output"}, {"status", "--output"},
+} {
+	if code, _, _ := correr(t, args...); code != 1 && code != 0 {
+		t.Fatalf("%v: exit inesperado %d", args, code)
+	}
+}
+```
+
+**Síntoma.** La condición sólo falla si el exit no es 0 **ni** 1, que son los
+dos únicos valores que el CLI puede devolver. El aserto acepta cualquier
+resultado, así que el test no fija nada —ni para `--help` (0) ni para
+`--output` sin valor (1)—. La rama `{"stop", "--output"}` es la que importa:
+`cmdStop` devuelve 1 por `fail("--output necesita un valor")`
+(`cli/stop.go:44-47`); si una regresión hacía que ese flag sin valor se
+ignorara, `we stop --output` (un typo) **pararía todos los wallpapers** y el
+test seguiría verde, porque 0 también está permitido.
+
+**Impacto.** El hueco protege justo el caso más destructivo del parseo:
+convertir un `stop` acotado a una salida en un `stop` global sin que la suite lo
+note.
+
+**Fix sugerido.** Separar en dos asertos: `--help` ⇒ 0 y stderr vacío; flag sin
+valor ⇒ 1 y stderr con el nombre del flag.
+
+---
+
+## RB1 — BAJO · Los kills del barrido no se reportan
+
+**Dónde.** `internal/plugins/we/process.go:785` (el `int` que devuelve
+`sweepMatching` se descarta) y `cli/stop.go:70-76`.
+
+```go
+sweepMatching(dir, kill)
+return stopped, nil
+```
+
+**Reproducción.** En RA1 y RA2 el barrido mató dos procesos cada vez y la
+salida fue la misma: `we stop -> 0 | nada que detener`. Igual con `Stop(nil)`
+en `TestStopSinSalidasBajaTodo`.
+
+**Impacto.** El contrato JSON de `stop` sólo lista lo que salió de un pidfile;
+el plugin no puede auditar qué bajó el barrido ni cuántos huérfanos había, y un
+humano lee «nada que detener» con el MOTOR muerto.
+
+**Fix sugerido.** Sumar los del barrido a `stopped` (o un campo `swept: N`).
+
+---
+
+## RB2 — BAJO · `safeName` colisiona dos salidas distintas en el mismo pidfile
+
+**Dónde.** `internal/plugins/we/process.go:354-361` (y el `O_TRUNC` del log en
+`process.go:668`).
+
+**Reproducción (binario real).**
+
+```console
+apply eDP/1 -> 0 {"ok":true,…,"output":"eDP/1","pid":945415,"warnings":[]}
+apply eDP_1 -> 0 {"ok":true,…,"output":"eDP_1","pid":945509,"warnings":[]}
+archivos en el estado: ['eDP_1.json', 'eDP_1.log', 'lock']
+status: {"items":[{"output":"eDP_1","pid":945509,…}]}
+```
+
+**Impacto.** Dos salidas que difieren en un separador comparten pidfile y log:
+el segundo `apply` baja al primero (su proceso tenía `eDP/1` en argv, así que
+`cmdlineMatches` lo acepta como el suyo) y trunca su log mientras el viejo
+seguía escribiendo. `status` muestra una sola fila, con el nombre del segundo.
+Nombres de monitor reales no llevan `/`, así que hoy es un typo, no un caso
+normal.
+
+**Fix sugerido.** Sanear a un charset acotado y añadir un hash corto del nombre
+original; rechazar salidas que sanen al mismo nombre.
+
+---
+
+## RB3 — BAJO · El fallback `/tmp/b3low-we-<uid>` no valida dueño ni symlinks
+
+**Dónde.** `internal/plugins/we/process.go:342`, `mkdirState`
+(`process.go:345-350`, `MkdirAll` `0o755`) y el `os.OpenFile(log, O_CREATE|O_WRONLY|O_TRUNC)`
+de `process.go:668`.
+
+**Escenario.** Sin `WE_STATE_DIR`, sin `XDG_RUNTIME_DIR` y sin `HOME` (cron,
+unidad de systemd, `sudo`), el estado va a `/tmp/b3low-we-<uid>`. Otro usuario
+local crea ese directorio antes (`MkdirAll` no falla si ya existe y no se
+comprueba el dueño) y dentro un enlace `eDP-1.log -> ~/.bashrc`. El siguiente
+`apply` trunca el enlace y escribe la salida del motor en el archivo del
+usuario. El pidfile se salva porque va por temporal + `rename`
+(`process.go:368-396`).
+
+**Impacto.** Escritura y truncado de archivos arbitrarios del usuario en un
+entorno sin `HOME`/`XDG_RUNTIME_DIR`. No se verificó con un segundo usuario en
+esta máquina (harness); el escenario depende de la carrera por crear el
+directorio.
+
+**Fix sugerido.** `Lstat` + comprobar dueño y modo del directorio de estado, y
+abrir el log con `O_NOFOLLOW` (o crear el log con `O_CREATE|O_EXCL` + rename).
+
+---
+
+## RB4 — BAJO · `status` no distingue «no hay nada» de «esa salida no existe»
+
+**Dónde.** `internal/plugins/we/cli/status.go:13-15` (sin campo `ok`) y
+`cli/status.go:52-68` (siempre sale 0).
+
+**Evidencia.** Con un pidfile viejo: `{"items":[{"output":"eDP-1",…,"alive":false,…}]}`
+y exit 0. Con `--output NOEXISTE --json`: `{"items":[]}` y exit 0, el mismo
+documento que «no hay wallpapers aplicados». `apply` y `stop` sí traen `ok`.
+
+**Impacto.** El plugin no puede distinguir «no está aplicado» de «escribí mal
+la salida» ni detectar que su proceso murió sin comparar `alive`.
+
+**Fix sugerido.** Agregar `ok` y un campo por salida pedida (`found:false`) o
+un exit code distinto para «pediste una salida sin pidfile».
+
+---
+
+## RB5 — BAJO · `apply` no barre huérfanos de otras salidas (diferencia con el plugin)
+
+**Dónde.** `internal/plugins/we/process.go:663` (sólo
+`stopInDir(dir, []string{output})`); el plugin, en cambio, mata todos los
+motores antes de lanzar (`wallpaper/service.luau:865`, dentro de `spawn`).
+
+**Síntoma.** `apply` es idempotente **por salida** y no llama a `Sweep`. La
+regla «un solo wallpaper vivo» del plugin ya no la garantiza `apply`: un motor
+huérfano en otra salida (por ejemplo, el que dejó la versión Luau) sobrevive y
+comparte GPU con el nuevo.
+
+**Impacto.** Es una diferencia **consciente** —está documentada en
+`README.md:73-75` y arregla el bug de `output = "*"`—, pero el invariante que
+el plugin mantenía deja de existir en el port: el único que barre es `stop` sin
+`--output`, un comando manual.
+
+**Fix sugerido.** Llamar `Sweep(keep = salidas con pidfile vivo)` al final del
+`apply` (preservando las demás), o dejar escrito en el README que el invariante
+cambió.
+
+---
+
+## Ejes sin hallazgos (Ronda A)
+
+Se revisaron y **no** tienen hallazgos, con qué se miró:
+
+- **Slices `[]` vs `null` en el contrato JSON.** `ApplyResult.Warnings` se
+  inicializa con `make` (`process.go:600`), `cli/stop.go:60-62` y
+  `cli/status.go:56-58` normalizan el `nil` a `[]`. Verificado en las cinco
+  corridas: `{"warnings":[]}`, `{"stopped":[]}`, `{"items":[]}`.
+- **stdout limpio con `--json`.** `emitJSON`/`json.Encoder` son lo único que
+  escribe en stdout en los tres comandos; los avisos van a stderr
+  (`cli/apply.go:117-119`). Confirmado: `we stop --json` emitió un solo
+  documento aunque el barrido matara procesos.
+- **Paridad del argv del motor con `engine.luau`.** `EngineFields`
+  (`process.go:69-83`) es idéntico en orden, flags, rangos y enums a `FIELDS`
+  (`engine.luau:24-38`); `--screen-root <out> --bg <id>` + flags +
+  `--set-property` coincide con `launch` (`service.luau:891-918`);
+  `default` no emite flag, `below`→`bottom`, entero sin decimales y propiedad
+  vacía salteada, igual que `to_argv`/`properties_argv`. Sin shell de por
+  medio: mejor que el Luau, no peor.
+- **Paridad del argv de mpvpaper.** `VideoArgv` (`process.go:282-300`) arma
+  `-l background -o "<una sola cadena>" <out> <file>`, las opciones por
+  defecto (`loop`, `--no-audio`, `--hwdec=auto-safe`), el `--video-options` al
+  final y el `gsub("'","")`, igual que `launch_video`
+  (`service.luau:962-987`).
+- **Escritura atómica del pidfile.** Temporal + `Chmod` + `Rename` en el mismo
+  directorio (`process.go:368-396`); `TestPidfileEsJSONConTags` comprueba que
+  no queden temporales. El `rename` no sigue symlinks, así que el pidfile no se
+  puede redirigir.
+- **Traversal por el nombre de salida.** `safeName` reemplaza `/` y `\x00` y
+  mapea `""`, `.` y `..` a `default`: `--output ../../etc/passwd` produce
+  `.._.._etc_passwd` dentro del state dir. No escapa (el problema es la
+  colisión de RB2, no la traversal).
+- **`startGrace` y el error de arranque.** `Apply` espera 400 ms, borra el
+  pidfile y devuelve la cola del log (`process.go:704-712`);
+  `TestApplyFallaSiElProcesoMuere` lo fija con `exit 3` y `boom: no display`.
+- **Exit codes de `--help` y de flags sin valor.** Los tres comandos devuelven
+  0 en `--help` y 1 con mensaje por `fail` (`cli/apply.go:37-39`,
+  `cli/stop.go:38-40`, `cli/status.go:36-38`); `cli/flags_test.go` los cubre.
+
+## Afirmaciones del `README.md` (Ronda A)
+
+| # | Afirmación (línea) | ¿Se sostiene? | Verificación |
+|---|---|---|---|
+| 1 | «`apply` … antes de arrancar baja lo que hubiera en ESA salida y no toca las demás» (`73-75`) | **Sí** | `process.go:663`; `TestApplyReemplazaSoloSuSalida` |
+| 2 | «Nunca mata lo que no es suyo … si el pid se recicló, no lo toca» (`102-104`) | **No** | RA1 (mata por nombre), RA2 (mata el grupo), RM1 (no mira `starttime`) |
+| 3 | «SIGTERM al grupo … después se matan los miembros vivos del grupo» (`105-108`) | **Sí, y de más** | `process.go:906-917`; el grupo puede incluir ajenos: RA2 |
+| 4 | «recorren `/proc` buscando los binarios exactos» (`110-112`) | **No** | `cmdlineHasBinary` busca el basename en cualquier argumento: RA1 |
+| 5 | «Nunca se mata el propio pid ni el 1» (`113-114`) | **Parcial** | Protege el pid (`process.go:883`), no el grupo: RA3 |
+| 6 | «Un proceso sin salida identificable se barre sólo cuando no hay `keep`» (`112-113`) | **Sí** | `process.go:897-905` |
+| 7 | «un proceso marcado con **otro** estado … no se toca» (`116-118`) | **Sí** | `markedByOtherState` (`process.go:859-870`); `TestSweepNoTocaElWallpaperDeOtroEstado` |
+| 8 | «`apply` no dice “aplicado” cuando el binario no arrancó» (`121-124`) | **Sí** | `process.go:704-712` |
+| 9 | «`lock` … dos invocaciones simultáneas no pueden intercalar» (`97-100`) | **Sí**, pero bloquea sin límite | RM3 |
+| 10 | «`stop`/`status` los verifican y los bajan sin dejar huérfanos» (`62-64`) | **No del todo** | RM2 deja un proceso vivo sin pidfile y sin aviso |
+| 11 | «`<output>.json` … se escribe a un temporal y se renombra» (`95`) | **Sí** | `process.go:368-396` |
+| 12 | «`<output>.log` … se trunca en cada `apply`» (`96`) | **Sí, también el de un proceso vivo** | RB2 |
+
+`tests.md:26` («Ningún test toca la red, el home real ni binarios del
+sistema») **no se sostiene**: los tests de `Stop(nil)`/`Sweep` matan procesos
+del sistema (RM5).
+
+## Verificación (Ronda A)
+
+```console
+$ cd /home/b3low-z3r0/Documents/Github/Cli/branches/we-processes
+$ go build ./...
+exit 0
+$ go build -o /…/scratch/we-rev/bin/b3l0w-we ./cmd/b3l0w-we   # sólo para las sondas
+```
+
+Las cinco sondas corrieron con `WE_STATE_DIR` en un directorio de scratch y
+procesos falsos propios (nunca se tocó un monitor real):
+
+| Sonda | Qué mostró |
+|---|---|
+| `exp2` | `tail -f …/linux-wallpaperengine` muerto por `we stop`; salida «nada que detener» (RA1, RB1) |
+| `exp3` | lock bloqueado >4 s (RM3); `eDP/1` y `eDP_1` en un solo pidfile (RB2) |
+| `exp4` | grupo con hermano inocente muerto (RA2); pidfile que adopta un motor ajeno (RM1); shell -15 por auto-baja (RA3) |
+| `exp5` | pidfile borrado con el proceso vivo (RM2); `go test -run TestStopSinSalidasBajaTodo` mató el motor sin marca (RM5) |
+| `exp6` | `status --output NOEXISTE --json` → `{"items":[]}` exit 0 (RB4); `stop --json` con el barrido matando un proceso → un solo documento `{"ok":true,"stopped":[]}` (RB1, contrato stdout) |
+
+No se repitió la suite amplia (la verifica el orquestador). Nota fuera de
+alcance, como pide el encargo: `poster_test.go` deja un `sleep 30` vivo en la
+suite; es un bug preexistente de `poster.go`, no de esta rama.
