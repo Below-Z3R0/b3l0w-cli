@@ -40,6 +40,15 @@ Opciones:
 // producción acota los redirects y no manda la key a otro host (WB3).
 var clienteWallhaven we.HTTPDoer = we.NewWallhavenHTTPClient()
 
+// flagName devuelve sólo el nombre del flag: un token desconocido con `=valor`
+// no puede ecoar el valor (que puede ser una API key) en un mensaje de error.
+func flagName(token string) string {
+	if name, _, found := strings.Cut(token, "="); found {
+		return name
+	}
+	return token
+}
+
 // cmdWallhaven atiende `we wallhaven <subcomando>`.
 func cmdWallhaven(args []string) int {
 	if len(args) == 0 {
@@ -164,7 +173,9 @@ func cmdWallhavenSearch(args []string) int {
 			}
 			opts.APIKey = v
 		default:
-			return fail("opción desconocida: %s", a)
+			// Un typo con `=valor` no ecoa el valor: `--apikey=«key»` no puede
+			// mandar la credencial a stderr, que es lo que se guarda (WB1).
+			return fail("opción desconocida: %s", flagName(a))
 		}
 	}
 	// La key también puede venir del entorno; el flag manda.

@@ -195,6 +195,25 @@ func TestWallhavenSearchFallaSinJSONVacio(t *testing.T) {
 	}
 }
 
+func TestWallhavenSearchTypoNoEcoaElValor(t *testing.T) {
+	// WB1: un typo en el flag con `=valor` no puede imprimir el valor.
+	for _, token := range []string{"--apikey=FAKE-SECRETO-0001", "--api_key=FAKE-SECRETO-0001"} {
+		codigo, salida, errSalida := correr(t, "wallhaven", "search", token, "--json")
+		if codigo != 1 {
+			t.Errorf("%s: código = %d, quería 1", token, codigo)
+		}
+		if strings.TrimSpace(salida) != "" {
+			t.Errorf("%s: stdout = %q, quería nada", token, salida)
+		}
+		if strings.Contains(salida+errSalida, "FAKE-SECRETO-0001") {
+			t.Errorf("%s: el valor llegó a la salida: %q", token, errSalida)
+		}
+		if !strings.Contains(errSalida, "opción desconocida: --api") {
+			t.Errorf("%s: stderr = %q, quería el nombre del flag", token, errSalida)
+		}
+	}
+}
+
 func TestWallhavenSearchArgumentosInvalidos(t *testing.T) {
 	casos := []struct {
 		args   []string
