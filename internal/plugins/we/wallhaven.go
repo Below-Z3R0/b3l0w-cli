@@ -158,7 +158,8 @@ type HTTPDoer interface {
 	Do(*http.Request) (*http.Response, error)
 }
 
-// wallhavenMaxRedirects es el tope de saltos que sigue una búsqueda.
+// wallhavenMaxRedirects es el tope de saltos que sigue una búsqueda: cinco
+// redirects entran, el sexto corta (HW2).
 const wallhavenMaxRedirects = 5
 
 // NewWallhavenHTTPClient es el cliente de la API: máximo 5 saltos, sin bajar de
@@ -168,7 +169,9 @@ const wallhavenMaxRedirects = 5
 func NewWallhavenHTTPClient() *http.Client {
 	return &http.Client{
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= wallhavenMaxRedirects {
+			// `via` trae las peticiones ya hechas: con 5 hechas, esta es el
+			// quinto salto y todavía entra.
+			if len(via) > wallhavenMaxRedirects {
 				return fmt.Errorf("wallhaven: demasiados redirects (>%d)", wallhavenMaxRedirects)
 			}
 			// En producción el origen es https, así que cualquier salto a otro
