@@ -768,3 +768,45 @@ func TestEdgeWallhavenParidadDeItemsConElLuau(t *testing.T) {
 		})
 	}
 }
+
+// TestEdgeWallhavenMetaBasuraSinSeed fija que leer `meta.seed` no cambia la
+// tolerancia del `meta`: uno que no es objeto, sin seed o con un seed que no es
+// string deja Seed vacío, y la página se devuelve entera (el mismo contrato de
+// HW3). Un seed escalar se coacciona a texto, como el resto de los campos.
+func TestEdgeWallhavenMetaBasuraSinSeed(t *testing.T) {
+	casos := []struct {
+		nombre, meta, quiere string
+		lastPage             int
+	}{
+		{"sin meta", ``, "", 1},
+		{"meta null", `,"meta":null`, "", 1},
+		{"meta string", `,"meta":"x"`, "", 1},
+		{"meta array", `,"meta":[]`, "", 1},
+		{"meta número", `,"meta":5`, "", 1},
+		{"meta bool", `,"meta":true`, "", 1},
+		{"meta sin seed", `,"meta":{"last_page":2}`, "", 2},
+		{"seed vacía", `,"meta":{"seed":""}`, "", 1},
+		{"seed null", `,"meta":{"seed":null}`, "", 1},
+		{"seed array", `,"meta":{"seed":["a"]}`, "", 1},
+		{"seed numérica", `,"meta":{"seed":123456}`, "123456", 1},
+		{"seed y last_page", `,"meta":{"last_page":4,"seed":"aB3d5f"}`, "aB3d5f", 4},
+	}
+	for _, caso := range casos {
+		t.Run(caso.nombre, func(t *testing.T) {
+			cuerpo := `{"data":[{"id":"a","resolution":"1920x1080"}]` + caso.meta + `}`
+			res, err := busquedaEdge(t, cuerpo)
+			if err != nil {
+				t.Fatalf("SearchWallhaven: %v (un meta raro no puede hundir la página)", err)
+			}
+			if len(res.Items) != 1 {
+				t.Errorf("items = %+v, quería el item", res.Items)
+			}
+			if res.Seed != caso.quiere {
+				t.Errorf("Seed = %q, quería %q", res.Seed, caso.quiere)
+			}
+			if res.LastPage != caso.lastPage {
+				t.Errorf("last_page = %d, quería %d", res.LastPage, caso.lastPage)
+			}
+		})
+	}
+}

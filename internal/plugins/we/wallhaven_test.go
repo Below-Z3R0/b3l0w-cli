@@ -634,3 +634,70 @@ func TestSearchWallhavenRespetaElDeadlineDelContexto(t *testing.T) {
 		t.Errorf("error = %v, quería el deadline del contexto", err)
 	}
 }
+
+func TestBuildWallhavenURLSeedSoloSiSePasa(t *testing.T) {
+	// Sin seed la URL default no cambia: la API elige su secuencia random en
+	// cada página y el panel no puede mergear por id (D6).
+	if got := BuildWallhavenURL(WallhavenOptions{Sorting: "random"}); strings.Contains(got, "seed=") {
+		t.Errorf("URL sin seed = %s, no debería traer seed", got)
+	}
+	// Con seed viaja antes de q, en el mismo orden que el resto.
+	got := BuildWallhavenURL(WallhavenOptions{Sorting: "random", Seed: "aB3d5f", Query: "gato"})
+	if !strings.HasSuffix(got, "&seed=aB3d5f&q=gato") {
+		t.Errorf("URL = %s, quería seed=aB3d5f antes de q", got)
+	}
+	// Una semilla con otra forma no entra: es el mismo contrato del CLI.
+	for _, mala := range []string{"abc12", "abcdefg", "abc-12", "aB3d5f ", "a&b=c"} {
+		if got := BuildWallhavenURL(WallhavenOptions{Seed: mala}); strings.Contains(got, "seed=") {
+			t.Errorf("Seed %q → %s, una semilla inválida no debería viajar", mala, got)
+		}
+	}
+}
+
+func TestSearchWallhavenDevuelveSeedDelMeta(t *testing.T) {
+	cliente := servidorWallhaven(t, func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("seed"); got != "aB3d5f" {
+			t.Errorf("seed de la query = %q, quería la pedida", got)
+		}
+		w.Write([]byte(`{"data":[{"id":"a1","resolution":"1920x1080"}],` +
+			`"meta":{"last_page":3,"seed":"aB3d5f"}}`))
+	})
+	res, err := SearchWallhaven(context.Background(), cliente, WallhavenOptions{
+		Sorting: "random", Seed: "aB3d5f",
+	})
+	if err != nil {
+		t.Fatalf("SearchWallhaven: %v", err)
+	}
+	if res.Seed != "aB3d5f" {
+		t.Errorf("Seed = %q, quería la del meta", res.Seed)
+	}
+	if res.LastPage != 3 || len(res.Items) != 1 {
+		t.Errorf("res = %+v, quería 1 item y last_page 3", res)
+	}
+}
+
+func TestSearchWallhavenJSONSeedOmitidoSiVacio(t *testing.T) {
+	// El cambio es aditivo: sin seed, el documento es el de antes.
+	cliente := servidorWallhaven(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":[],"meta":{"last_page":1}}`))
+	})
+	res, err := SearchWallhaven(context.Background(), cliente, WallhavenOptions{})
+	if err != nil {
+		t.Fatalf("SearchWallhaven: %v", err)
+	}
+	datos, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(datos), `"seed"`) {
+		t.Errorf("JSON = %s, un seed vacío no debería viajar", datos)
+	}
+	res.Seed = "aB3d5f"
+	datos, err = json.Marshal(res)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(datos), `"seed":"aB3d5f"`) {
+		t.Errorf("JSON = %s, quería la semilla cuando existe", datos)
+	}
+}
