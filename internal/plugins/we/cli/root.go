@@ -26,6 +26,10 @@
 //	solid.go   `we solid` (PNG de un solo color)
 //	thumbs.go  miniaturas de imágenes (ffmpeg, en paralelo, cacheadas)
 //	deps.go    `we deps` (qué falta y con qué versión)
+//	apply.go   `we apply` (lanza el motor o mpvpaper y deja el pidfile)
+//	stop.go    `we stop` (baja los procesos por salida)
+//	status.go  `we status` (qué hay corriendo y si sigue vivo)
+//	wallhaven.go `we wallhaven search` (búsqueda en la API de Wallhaven)
 package wecli
 
 import (
@@ -49,6 +53,34 @@ uso: b3l0w we <comando> [opciones]
   scan --dir R --kind image  lista imágenes o videos de una carpeta (JSON)
   solid --color H --out P  wallpaper de un solo color (PNG)
   deps                     qué falta en el sistema
+  apply --output O ...     aplica un wallpaper o un video en una salida
+  stop [--output O]...     baja lo que está corriendo
+  status [--output O]      qué hay aplicado y si el proceso sigue vivo
+  wallhaven search ...     busca en la API de Wallhaven (--json: {items,page,last_page})
+
+Opciones de wallhaven search:
+  --page N           página, mínimo 1            (default 1)
+  --query TXT        texto a buscar
+  --purity P         sfw | sketchy | nsfw | all | NNN   (default sfw)
+  --categories C     all | general | anime | people | NNN (default all)
+  --sorting S        relevance | random | date_added | toplist | views | favorites | hot
+  --order O          asc | desc
+  --res RxA          resolución, p. ej. 1920x1080
+  --resmode M        atleast | exact             (default atleast)
+  --ratios R         landscape | portrait | 16x9 | …
+  --api-key K        clave de la API (también WALLHAVEN_API_KEY)
+
+Opciones de apply:
+  --output O         salida (eDP-1, DP-1, …)   obligatorio
+  --kind K           engine | video            (default engine)
+  --id ID            id del workshop           obligatorio con engine
+  --file RUTA        video local               obligatorio con video
+  --opts JSON        opciones del motor (fps, scaling, layer, …)
+  --props JSON       propiedades del wallpaper (--set-property k=v)
+  --no-video-loop    apaga el loop de mpvpaper
+  --no-video-mute    deja el audio del video
+  --no-video-hwdec   apaga el decodificado por hardware
+  --video-options T  opciones mpv extra, tal cual
 
 Opciones de convert:
   --id ID            repetible; sin --all ni --id no hace nada
@@ -88,6 +120,14 @@ func Run(args []string) int {
 		return cmdSolid(rest)
 	case "deps":
 		return cmdDeps(rest)
+	case "apply":
+		return cmdApply(rest)
+	case "stop":
+		return cmdStop(rest)
+	case "status":
+		return cmdStatus(rest)
+	case "wallhaven":
+		return cmdWallhaven(rest)
 	}
 	fmt.Fprintf(os.Stderr, "b3l0w we: comando desconocido %q\n", cmd)
 	fmt.Print(usage)

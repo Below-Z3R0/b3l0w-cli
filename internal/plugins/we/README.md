@@ -38,6 +38,10 @@ Todos aceptan `--help`. Los que emiten JSON lo hacen **una sola vez** y completo
 | `we scan --dir R` | lista imágenes/videos de una carpeta | `cli/scan.go` | con `--thumbs`: miniaturas JPEG |
 | `we solid --color H --out P` | PNG de un solo color | `cli/solid.go` | el PNG |
 | `we deps` | qué falta en el sistema | `deps.go` + `cli/deps.go` | nada |
+| `we apply --output O --id ID` | aplica un wallpaper o un video en una salida | `process.go` + `cli/apply.go` | pidfile y log en el estado |
+| `we stop [--output O]` | baja los procesos aplicados | `process.go` + `cli/stop.go` | borra pidfiles |
+| `we status [--output O]` | qué hay aplicado y si sigue vivo | `process.go` + `cli/status.go` | nada |
+| `we wallhaven search` | búsqueda en la API pública de Wallhaven (tabla o JSON) | `wallhaven.go` + `cli/wallhaven.go` | nada |
 
 ## Topes de seguridad
 
@@ -53,6 +57,89 @@ el proceso.
 El tope de `solid` es generoso para un fondo (3840x2160 entra sin problema) y corta el caso
 patológico. **No los relajés sin rehacer el cálculo de memoria**: son la defensa contra un input
 hostil o un typo.
+
+## Procesos: `apply`, `stop` y `status`
+
+Acá vive el manejo de procesos que antes estaba en Luau dentro del plugin: el motor
+(`linux-wallpaperengine`) y los videos locales (`mpvpaper`) se lanzan desde Go, con pidfile, y
+`stop`/`status` los verifican y los bajan sin dejar huérfanos.
+
+```bash
+b3l0w we apply --id 123 --output eDP-1 --opts '{"fps":30,"silent":true}' --json
+b3l0w we apply --kind video --file ~/videos/a.mp4 --output eDP-1 --no-video-loop
+b3l0w we status --json
+b3l0w we stop --output eDP-1
+```
+
+**`apply` es idempotente por salida**: antes de arrancar baja lo que hubiera en ESA salida y no
+toca las demás. Así nunca quedan dos renders peleando por la GPU en el mismo monitor, y aplicar
+en el segundo monitor no mata el wallpaper del primero (era el bug de `output = "*"`).
+
+**Argv.** El motor recibe `--screen-root <out> --bg <id>` y después los flags de `--opts` y un
+`--set-property k=v` por cada propiedad de `--props`. Los `FIELDS` son el port 1:1 de
+`lib/engine.luau`, con las mismas reglas: `enum` en `default` no emite flag, el alias `below`
+sale como `bottom`, un entero va sin decimales (`30`, no `30.0`) y un valor inválido se
+descarta avisando su key. mpvpaper recibe `-l background -o "<opciones>" <out> <file>`, con las
+opciones de mpv en **un solo** argumento (`loop`, `--no-audio`, `--hwdec=auto-safe` y
+`--video-options` al final, sin comillas simples: acá no hay shell que las interprete).
+
+Un `--opts` con valores fuera de rango **no rompe el apply**: lo válido se aplica y las keys
+descartadas vuelven en `warnings`, porque un typo en el panel no puede dejar el escritorio sin
+wallpaper. Un `--kind video` sin `--id` usa la ruta del archivo como id: un video local no
+tiene id de workshop.
+
+**Estado en disco.** El directorio se resuelve en este orden: `$WE_STATE_DIR`,
+`$XDG_RUNTIME_DIR/b3l0w-we`, `~/.local/state/b3l0w-we` y `/tmp/b3l0w-we-<uid>`. Se crea con
+`0700` (si ya existía con permisos abiertos se ajusta) y se rechaza si no es un directorio del uid
+actual. Adentro:
+
+| Archivo | Qué es |
+|---|---|
+| `<output>-<hash>.json` | pidfile: `pid`, `id`, `output`, `kind`, `started`, `binary`, `starttime`. Se escribe a un temporal y se renombra, así un corte no deja un JSON a medias. El `hash` (djb2 de la salida, 8 hex) evita que `eDP/1` y `eDP_1` compartan archivo; el `output` real va en el JSON |
+| `<output>-<hash>.log` | stdout+stderr del proceso; se trunca en cada `apply` y se abre con `O_NOFOLLOW` (un symlink en su lugar no hace que el motor escriba un archivo ajeno) |
+| `lock` | `flock` exclusivo alrededor de `apply`/`stop`/`sweep`, **con deadline de 2 s**: dos invocaciones simultáneas no pueden intercalar "bajar el viejo" y "lanzar el nuevo", y una que se cuelga no cuelga a la otra (`otra operación en curso en <dir>`, exit 1) |
+
+**Por qué un lock**: `apply` hace stop + spawn. Sin lock, dos `apply` en paralelo sobre la misma
+salida pueden dejar dos procesos o ninguno.
+
+**Identidad, no nombres.** Un proceso es "el motor" sólo si su `argv[0]` es el binario (o, sin
+`exec`, un `sh` cuyo script se llama así). Que el nombre aparezca en cualquier argumento no
+cuenta: antes un `tail -f …/linux-wallpaperengine` o un `bash -c '… linux-wallpaperengine …'`
+entraban como motores y el barrido los mataba. El pidfile además guarda `starttime` (campo 22 de
+`/proc/<pid>/stat`): un pidfile viejo no adopta un pid reciclado, y `status` lo da por muerto.
+
+**Nunca mata lo que no es suyo.** Antes de matar, `stop` lee `/proc/<pid>/cmdline` y exige que
+nombre el binario **y** la salida del pidfile, y que el `starttime` coincida. La baja es SIGTERM
+**al grupo** (`kill(-pid)`, el grupo que armó `setsid`), 2 s de espera y SIGKILL al grupo: el
+motor ignora SIGTERM. Después se matan los miembros vivos del grupo que sobrevivieron al líder,
+pero **sólo los que son el binario**: un hermano inocente del mismo grupo (un `sh -c`, un
+pipeline) no se toca.
+
+**Un solo wallpaper vivo.** `stop` sin `--output` y `Sweep(keep)` recorren los pids del sistema
+buscando los binarios exactos (`linux-wallpaperengine`, `mpvpaper`) y bajan a todos menos los que
+estén en `keep`. El `keep` no puede matar la salida que se acaba de aplicar; un proceso sin
+salida identificable se barre sólo cuando no hay `keep` (es un huérfano de una versión vieja).
+Nunca se mata el propio proceso, ni el 1, ni **ningún ancestro**: `we stop` corre dentro de una
+shell cuyo argv puede nombrar el motor, y esa shell sobrevive al barrido.
+
+Cada hijo lleva `B3L0W_WE_STATE=<dir>` en el entorno: un proceso marcado con **otro** estado
+—otra sesión, otro `WE_STATE_DIR`— no se toca. Sin esa marca, dos sesiones se bajaban los
+wallpapers entre sí (y en los tests un paquete mataba los stubs del otro). Los procesos **sin**
+marca son huérfanos de una versión anterior y sí se barren: son justo el motivo del barrido.
+
+**`apply` no barre otras salidas, a propósito.** El barrido de huérfanos de todos los monitores
+lo hace `stop`; si lo hiciera cada `apply`, aplicar en el segundo monitor mataría el del primero
+(es el bug de `output = "*"` que se arregló al mudar el proceso a Go). Quien quiera limpiar
+huérfanos tiene `we stop` sin `--output`, que reporta cuántos barrió (`swept`).
+
+**Qué devuelven.** `stop --json` responde `{"ok":true,"stopped":[{"output","pid","id"}],"swept":N}`:
+`swept` son los procesos sin pidfile que bajó el barrido, para que "nada que detener" no tape
+que mató N. `status --json` responde `{"ok":true,"items":[…]}`.
+
+**Arranque fallido.** Después de `Start()` se espera 400 ms; si el proceso murió, el error trae
+las últimas 20 líneas de su log (un mpvpaper sin archivo o sin display muere ahí) y el pidfile
+se borra. `apply` no dice "aplicado" cuando el binario no arrancó: eso era lo que hacía el
+`runAsync` del plugin con un comando inexistente.
 
 ## El wallpaper sólido (`we solid`)
 
@@ -71,6 +158,82 @@ medias.
 el color entra ya resuelto como un hex por `--color` y sale como un PNG de ese color. Las
 paletas viven en el plugin de Noctalia (verificar: el plugin está en otro repo, `b3l0w-plugins`,
 así que no se puede verificar desde acá qué paleta le pasa).
+
+## Búsqueda en Wallhaven (`we wallhaven search`)
+
+Es el cliente HTTP de la API pública (`https://wallhaven.cc/api/v1/search`) que antes corría en
+Luau dentro del plugin, en `lib/wallhaven.luau` más el `wallhaven_fetch` del service. La
+normalización y el orden de los parámetros son **los mismos** (`lib/wallhaven.luau` es el
+contrato): un resultado de acá se aplica sin tocar el panel.
+
+```bash
+b3l0w we wallhaven search --page 1 --query gato --json
+b3l0w we wallhaven search --purity nsfw --sorting views --ratios 16x9 --res 3840x2160
+b3l0w we wallhaven search --res 1920x1080 --resmode exact --order asc
+```
+
+El JSON es un documento único:
+
+```json
+{"items":[{"id":"8x9k2","title":"3840x2160","type":"wallhaven",
+           "full":"https://w.wallhaven.cc/full/8x/wallhaven-8x9k2.jpg",
+           "thumb_url":"https://th.wallhaven.cc/lg/8x/8x9k2.jpg",
+           "page_url":"https://wallhaven.cc/w/8x9k2","bytes":2417345,"purity":"sfw"}],
+ "page":1,"last_page":5}
+```
+
+**Filtros.** `--purity` y `--categories` aceptan el nombre o el código crudo de tres bits
+(`sfw=100`, `sketchy=010`, `nsfw=001`, `all=111`; `general=100`, `anime=010`, `people=001`, y
+`000` se traduce a `111` como en el panel, donde "ninguna marcada" es "todas"). `--sorting`
+default `toplist`; `--res` con `--resmode atleast` (default) va como `atleast=`, con `exact` como
+`resolutions=`; `--ratios` sólo viaja si está en la lista de la API. `--res` se valida:
+`ANCHOxALTO` con 2 a 5 dígitos por lado (`1920x1080`; `1920X1080` se normaliza a minúsculas), y
+`--resmode` sin `--res` es error de uso — un modo de resolución sin resolución no filtra nada.
+
+**`toplist` sólo trae el ranking.** Con `--sorting toplist` (el default, heredado del Luau) la API
+devuelve sólo los wallpapers del top: una búsqueda con texto que no matchea ninguno sale con
+`items: []` y `last_page: 1`, que es un resultado válido y no un error (`--query landscape`
+devuelve 24; `--query gato` devuelve 0). Para texto conviene `--sorting relevance` o
+`date_added`, que sí buscan en todo el catálogo.
+
+**Un flag inválido es error de uso, no un default.** `--sorting`, `--purity`, `--categories`,
+`--order`, `--resmode`, `--ratios`, `--res` y `--page` se validan en el CLI y salen con 1
+nombrando el flag. `BuildWallhavenURL` sí cae al default como el Luau, porque es la función de
+biblioteca; la diferencia es a propósito: el CLI no puede convertir `--sorting caro` en `toplist`
+sin avisar.
+
+**Limpieza de entradas.** En `--query` quedan letras ASCII, dígitos, `-` y `_`; todo lo demás
+—puntuación y espacios Unicode incluidos— cuenta como separador, los espacios se colapsan y las
+palabras se unen con `+`: `"gato,negro"` → `gato+negro`, `"gato\u00a0negro"` → `gato+negro`,
+`"café"` → `caf`. Es una mejora deliberada sobre el Luau, que **borraba** la puntuación y pegaba
+dos palabras en una (`gatonegro`, 0 resultados con exit 0) y con un espacio duro se comía el
+separador. Una query que queda vacía no se envía (el Luau manda `q=` vacío). En `--res` el CLI
+valida la forma y `cleanWallhavenRes` queda como red de seguridad de la biblioteca.
+
+**La key nunca se imprime.** Va en la cabecera `X-API-Key` (no en la URL, que sí va a los logs) y
+sale de `--api-key` o de `WALLHAVEN_API_KEY`: el flag manda, y `--api-key=` **vacío** desactiva la
+del entorno a propósito (probar sin key teniéndola exportada). Sin key la API sólo devuelve SFW. Se
+tacha del texto de cualquier error —status != 200 **y** un 200 con `{"error": …}`— y un typo en el
+flag (`--apikey=«key»`) reporta sólo el nombre del flag, nunca el valor: stderr va a
+systemd/CI, que es justo donde no puede quedar una credencial.
+
+**Redirects.** `NewWallhavenHTTPClient` acota la cadena a 5 saltos, rechaza bajar de https a otro
+esquema y borra `X-API-Key` cuando el salto cambia de host: `net/http` sólo protege
+`Authorization` y `Cookie`, así que una cabecera propia viajaría a donde diga el `Location`. Un
+`HTTPDoer` inyectado se respeta tal cual (es lo que usan los tests).
+
+**Errores, no JSON vacío.** Status distinto de 200 → error con el status y el cuerpo recortado a
+160 caracteres en una línea. Un JSON sin `data` → error con el `error` de la API si existe
+(`{"error":"Unauthorized"}`). `last_page` nunca baja de 1 y `items` es `[]`, no `null`. El
+timeout es de 10 s si el contexto no trae deadline propio. Un cuerpo de más de 1 MiB se reporta
+como tamaño (`respuesta demasiado grande`), no como «JSON inválido»: el diagnóstico no puede
+mandar a mirar el parser.
+
+**Un item raro no hunde la página.** Un `id` que no es string (o vacío) saltea **ese** item y el
+resto se devuelve; `file_size` acepta número o string numérica (si no, 0); `resolution` numérica
+se usa como título; `last_page` acepta string numérica (si no, 1); un elemento de `data` que no es
+objeto se saltea. Sólo un `data` que no es lista es error. El Luau conserva el item con `id: ""`;
+acá se descarta a propósito, porque sin id no hay nada que aplicar.
 
 ## Escaneo de una biblioteca de imágenes (`we scan`)
 
@@ -172,16 +335,23 @@ manifest son **el contrato con el plugin de Noctalia**: no se tocan sin coordina
    scan.
 3. **Ningún proceso del motor queda vivo** — el engine no termina tras capturar, así que el
    paquete lo mata y lo cosecha; sin ese kill un wallpaper que no renderiza cuelga el lote.
+   Para los wallpapers aplicados la regla es la opuesta: el proceso **tiene** que sobrevivir al
+   CLI, así que se desprende con `setsid` y se anota en un pidfile.
 4. **El PNG se valida antes de aceptarlo** — `pngComplete` exige firma PNG y chunk `IEND`.
 5. **ffmpeg nunca se asume en el PATH** — `Locate`/`LocateProbe` miran las copias portables.
 6. **Todo comando externo tiene timeout** — 2 min por render, 3 s por sondeo de versión.
 7. **Sólo biblioteca estándar** — cero dependencias externas de Go.
+8. **La red de Wallhaven vive en Go, no en Luau** — el cliente HTTP estaba en el service del
+   plugin; acá tiene timeout de 10 s, cliente inyectable y tests con `httptest`, y el panel deja
+   de hacer red dentro de un callback. La forma del JSON es la del Luau; la coerción de tipos y la
+   limpieza de `--query` son más tolerantes a propósito (un item raro no puede costar la página,
+   y la puntuación separa palabras en vez de pegarlas).
 
 ## Archivos del módulo
 
-Las primeras siete filas son el paquete `we` (lógica); las de `cli/` son el subpaquete `wecli`
-(comandos). Fuera del módulo: `cmd/b3l0w-we/main.go` (wiring) y `SPEC-we.md` (contrato con el
-plugin, en la raíz del repo).
+Las filas anteriores a `cli/` son el paquete `we` (lógica); las de `cli/` son el subpaquete
+`wecli` (comandos). Fuera del módulo: `cmd/b3l0w-we/main.go` (wiring) y `SPEC-we.md` (contrato con
+el plugin, en la raíz del repo).
 
 | Archivo | Qué hace |
 |---|---|
@@ -192,6 +362,8 @@ plugin, en la raíz del repo).
 | `ffmpeg.go` | `Locate`, `LocateProbe`, `Run`, `Probe`: localización y ejecución de ffmpeg |
 | `manifest.go` | `Manifest`, `Entry`, `LoadManifest`, `SaveManifest`, `Upsert` |
 | `poster.go` | `Poster`, `Posters`: PNG por wallpaper vía `--screenshot` del motor |
+| `process.go` | `EngineFields`, `OptionsArgv`, `PropertiesArgv`, `VideoArgv`, `StateDir`, `Apply`, `Stop`, `Sweep`, `Status`: procesos del motor y de mpvpaper |
+| `wallhaven.go` | `WallhavenOptions`, `WallhavenItem`, `WallhavenResult`, `HTTPDoer`, `BuildWallhavenURL`, `SearchWallhaven`: cliente de la API de Wallhaven |
 | `cli/root.go` | dispatch, help y códigos de salida |
 | `cli/list.go` | `we list` y `we info` |
 | `cli/convert.go` | `we convert`: extrae y actualiza el manifest |
@@ -201,6 +373,10 @@ plugin, en la raíz del repo).
 | `cli/solid.go` | `we solid`: PNG de un color + tope de `--size` |
 | `cli/thumbs.go` | `we scan --thumbs`: miniaturas JPEG en paralelo |
 | `cli/deps.go` | `we deps`: tabla o JSON del estado del entorno |
+| `cli/apply.go` | `we apply`: valida flags, arma el request y lanza el proceso |
+| `cli/stop.go` | `we stop`: baja por salida o todo, con `stopped: []` |
+| `cli/status.go` | `we status`: fila por proceso con `alive` y ruta del log |
+| `cli/wallhaven.go` | `we wallhaven search`: flags, validación y tabla/JSON |
 | `cli/*_test.go` | suite del subpaquete de comandos: parseo de flags, salida y códigos de exit |
 | `cli/tests.md` | qué prueba cada test del subpaquete `wecli` |
 | `cli/bugs.md` | bugs del subpaquete `wecli` y sus arreglos |

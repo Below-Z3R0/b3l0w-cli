@@ -17,6 +17,7 @@ códigos de exit**, que es lo que la capa de arriba no toca.
 | `motorFalso` | Un `linux-wallpaperengine` de mentira que escribe el PNG que le piden. **El motor real nunca se ejecuta.** |
 | `pathSinBinarios` | Deja el `PATH` y `B3L0W_FFMPEG_DIR` sin ningún programa: el estado "no hay ffmpeg" es determinista. |
 | `escribirPNG` | Un PNG válido, para el stub del motor. |
+| `servidorCLI` / `reescribirHost` | Un `httptest` local al que se redirige la petición a `wallhaven.cc`, y el `clienteWallhaven` del comando apuntado ahí (se restaura solo). **El comando nunca sale a la red.** |
 
 Ningún test toca la red, el home del usuario ni binarios del sistema: todo va
 a `t.TempDir()` y a `$HOME`/`$PATH` temporales.
@@ -231,13 +232,91 @@ a `t.TempDir()` y a `$HOME`/`$PATH` temporales.
 | `TestStillFallaSiNoPuedeCrearElDirectorio` | Si la carpeta de la imagen no se puede crear, avisa y sale con 1. |
 | `TestHumanTitleSinTextoDevuelveElNombre` | Un nombre que es sólo extensión se devuelve tal cual. |
 
+## `process_test.go` — `apply`, `stop` y `status`
+
+Los binarios son scripts con el nombre exacto (`linux-wallpaperengine`, `mpvpaper`) en el
+`PATH`; alguno anota su argv en un archivo para fijar el contrato de la línea de comandos.
+`WE_STATE_DIR` apunta a un `TempDir` y el `Cleanup` baja el grupo de cada pidfile: ningún
+`sleep` de los stubs sobrevive.
+
+| Test | Qué fija |
+|---|---|
+| `TestApplyEscribeElArgvDelMotor` | El JSON trae `ok`/`kind`/`id`/`output`/`pid` y `warnings: []`, y el motor recibe exactamente `--screen-root <out> --bg <id> --fps 30 --silent --set-property color=#ff0000`. |
+| `TestApplySinJSONImprimeUnaLinea` | Sin `--json`, una línea `aplicado <id> en <out> (pid N)`. |
+| `TestApplyVideoConMpvpaper` | `--kind video` arma `mpvpaper -l background -o "<opciones>" <out> <file>`, el id es la ruta y `--no-video-loop` saca `loop`. |
+| `TestApplyAvisaLasOpcionesInvalidas` | `--opts` con `fps:300` y una key inexistente devuelve `warnings: ["fps","nada"]` y sale con 0. |
+| `TestApplyFlagsFaltantesYErrores` | Faltantes de `--output`/`--id`/`--file`, `--kind` inválido, `--opts`/`--props` que no son objeto y opción desconocida: todos salen con 1 y nombran el flag. |
+| `TestApplySinMotorEnPATH` | Sin motor en el `PATH` sale con 1 y el stderr nombra `linux-wallpaperengine`. |
+| `TestStatusYStopCiclo` | apply → `status` con `alive: true` → `stop` con el pid → `status` con `{"items":[]}`. |
+| `TestStatusYStopVaciosSerializanListas` | Sin procesos, `status` da `{"items":[]}` y `stop` da `{"ok":true,"stopped":[]}` (nunca `null`). |
+| `TestStopStatusFlagsDesconocidos` | `--nada` falla en los dos comandos; `--help` y el `--output` sin valor no rompen. |
+| `TestStatusSinJSONImprimeUnaLinea` | Sin `--json`, una línea por proceso con la salida y `vivo`. |
+
+## `wallhaven_test.go` — `we wallhaven search`
+
+El servidor es un `httptest` local y `servidorCLI` cambia `clienteWallhaven` por un cliente
+cuyo `RoundTripper` reescribe el host: el comando cree que habla con `wallhaven.cc` y el test ve
+la petición real. El cliente original se restaura en el `Cleanup`.
+
+| Test | Qué fija |
+|---|---|
+| `TestWallhavenSearchJSON` | `--json` emite **un** documento con `items`/`page`/`last_page`; el item trae `id`, `title` (resolución), `type: "wallhaven"`, `full`, `thumb_url`, `page_url`, `bytes` y `purity`; la `page` es la pedida. |
+| `TestWallhavenSearchTabla` | Sin `--json`, la tabla (ID, RESOLUCIÓN, PUREZA, TAMAÑO) y el resumen `N resultados de la página 1 de 4` por stderr. |
+| `TestWallhavenSearchArmaLaURL` | Con todos los flags, la query que sale es `page=3&purity=001&categories=010&sorting=views&order=asc&resolutions=1920x1080&ratios=16x9&q=gato+negro`, en ese orden. |
+| `TestWallhavenSearchUsaLaKeyDelEntorno` | `WALLHAVEN_API_KEY` manda la key en `X-API-Key` y `--api-key` la pisa. |
+| `TestWallhavenSearchNoImprimeLaKey` | La key no aparece ni en stdout ni en stderr, aunque la petición falle. |
+| `TestWallhavenSearchFallaSinJSONVacio` | Un 500 sale con 1, stdout vacío y el status y el cuerpo en stderr: un error no emite un JSON vacío. |
+| `TestWallhavenSearchArgumentosInvalidos` | `--sorting`/`--purity`/`--categories`/`--order`/`--resmode`/`--ratios`/`--page` inválidos, subcomando desconocido y opción desconocida: exit 1 nombrando el flag, sin stdout. |
+| `TestWallhavenSearchFlagsSinValor` | Los 10 flags con valor piden el valor, y `--query --json` no toma el flag como query (BUG-4). |
+| `TestWallhavenSearchAyuda` | `wallhaven --help`, `-h`, `help` y `search --help` salen con 0 y muestran el uso del comando. |
+| `TestWallhavenSearchNoNecesitaRedParaLaAyuda` | La ayuda sale con 0 aunque `clienteWallhaven` sea nil: no toca la red. |
+| `TestValidWallhavenFlagsExistenParaElCLI` | El comando valida con las funciones del paquete (si desaparecen, el default silencioso vuelve). |
+
+### Los fixes de la Ronda B en el comando
+
+| Test | Qué fija |
+|---|---|
+| `TestWallhavenSearchTypoNoEcoaElValor` | **WB1**: `--apikey=…` y `--api_key=…` salen 1 con `opción desconocida: --api` y **sin** el valor en stdout ni stderr. |
+| `TestWallhavenSearchValidaRes` | **WB5**: `19201080`, `a,b`, `1920x1080px`, `xx`, `12x` y `123456x1080` salen 1 con `--res inválido`. |
+| `TestWallhavenSearchNormalizaLaResMayuscula` | **WB5**: `--res 1920X1080` se acepta y viaja `atleast=1920x1080`. |
+| `TestWallhavenSearchResmodeSinRes` | **WI3**: `--resmode exact`/`atleast` sin `--res` sale 1 con `--resmode necesita --res`; con `--res` funciona. |
+| `TestWallhavenSearchKeyVaciaDesactivaLaDelEntorno` | **WI5**: `--api-key=` no manda `X-API-Key` aunque `WALLHAVEN_API_KEY` esté exportada; sin flag sí. |
+| `TestWallhavenSearchUsaElClienteConPoliticaDeRedirects` | **WB3**: el cliente del comando no es `http.DefaultClient` y tiene `CheckRedirect`. |
+
+## `wallhaven_edge_test.go` — los bordes del comando
+
+Escritos por el tester en contexto cero; los 15 quedaron verdes sobre el código de la Ronda B.
+
+| Test | Qué fija |
+|---|---|
+| `TestEdgeWallhavenCLIPaginaInvalida` | `--page` sólo acepta un entero ≥ 1 en las dos formas (`--page N`, `--page=N`); `--page -1` falla como "necesita un valor" (el token empieza con `-`), no como rango. |
+| `TestEdgeWallhavenCLIPaginaRepetida` | El último `--page` gana: el parser pisa el valor, no acumula. |
+| `TestEdgeWallhavenCLIJSONRepetido` | `--json` es bandera sin valor: se puede repetir y `--json=true` no es una forma aceptada. |
+| `TestEdgeWallhavenCLIDobleGuion` | `--` no es terminador: es una opción desconocida y no se traga el resto; para un valor con `-` hay que usar `--flag=valor`. |
+| `TestEdgeWallhavenCLIAyudaDependeDelOrden` | La ayuda antes de un flag inválido gana (exit 0); después, el parseo ya falló (exit 1). La ayuda nunca toca la red. |
+| `TestEdgeWallhavenCLIResFormas` | `--res`: 2 a 5 dígitos por lado, `x` o `X`, nada alrededor; `1x1` no entra aunque exista el ratio. |
+| `TestEdgeWallhavenCLIStdoutLimpioEn429` | Un status de error no deja nada en stdout y el cuerpo del error se recorta. |
+| `TestEdgeWallhavenCLIKeyFalsaNoSeImprime` | La key (falsa) no viaja en la URL ni en la salida. |
+| `TestEdgeWallhavenCLIQueryHostil` | Una query con sintaxis de URL llega como palabras separadas: ni `&`, ni `#`, ni `%` agregan parámetros. |
+| `TestEdgeWallhavenCLIKeyEnElErrorDeUso` | El flag de la key se rechaza por su **nombre**, nunca por su valor. |
+| `TestEdgeWallhavenCLIFlagsConIgual` | Las formas `--flag=valor` funcionan y viajan a la API. |
+| `TestEdgeWallhavenCLIResmodeExactoViaja` | `--resmode exact` cambia el parámetro: `resolutions` en vez de `atleast`. |
+| `TestEdgeWallhavenCLIRatiosInvalido` | Un ratio que la API no conoce falla por el flag, no cae al default "todos". |
+| `TestEdgeWallhavenCLIPaginacionYPageEnLaURL` | La página pedida es la que viaja: `--page` es un filtro de la API, no un offset local. |
+| `TestEdgeWallhavenCLISalidaVaciaEnError` | Un error no escribe **nada** en stdout, ni un JSON a medias ni una línea en blanco: `we ... \| jq` no puede recibir basura. |
+
+**Riesgo que ningún test puede cubrir:** `--api-key VALOR` queda en `/proc/<pid>/cmdline`,
+visible para cualquier proceso del mismo usuario mientras corre. La recomendación es
+`WALLHAVEN_API_KEY` (entorno) o `--api-key=valor` con el hábito de no dejarlo en scripts; el
+argv no se puede ocultar desde el CLI.
+
 ## Cobertura
 
 ```bash
 go test ./internal/plugins/we/cli/ -cover
 ```
 
-98,1 % de las sentencias del subpaquete (145 tests, 0 fallos). Lo que queda
+93,9 % de las sentencias del subpaquete (204 tests, 0 fallos). Lo que queda
 sin cubrir son ramas que sólo se alcanzan con el sistema real: el error de
 `filepath.Abs`, el error de serialización del JSON, el `png.Encode` que falla
 y el `walkErr` de un archivo suelto. La rama `return 2` de `poster.go` no se
