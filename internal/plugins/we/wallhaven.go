@@ -296,12 +296,14 @@ func SearchWallhaven(ctx context.Context, client HTTPDoer, opts WallhavenOptions
 		return WallhavenResult{}, fmt.Errorf("wallhaven: status %d: %s",
 			resp.StatusCode, wallhavenSnippet(body, opts.APIKey))
 	}
-	return parseWallhaven(body, opts.Page)
+	return parseWallhaven(body, opts.Page, opts.APIKey)
 }
 
 // parseWallhaven decodifica y normaliza el cuerpo. Sin `data` es error con el
-// `error` de la API si existe; `last_page` nunca baja de 1.
-func parseWallhaven(body []byte, page int) (WallhavenResult, error) {
+// `error` de la API si existe; `last_page` nunca baja de 1. La key se pasa para
+// tacharla del mensaje de la API: un 200 con `{"error": …}` también puede
+// repetirla.
+func parseWallhaven(body []byte, page int, apiKey string) (WallhavenResult, error) {
 	if len(bytes.TrimSpace(body)) == 0 {
 		return WallhavenResult{}, fmt.Errorf("wallhaven: respuesta vacía")
 	}
@@ -310,7 +312,7 @@ func parseWallhaven(body []byte, page int) (WallhavenResult, error) {
 		return WallhavenResult{}, fmt.Errorf("wallhaven: JSON inválido: %w", err)
 	}
 	if len(env.Data) == 0 || string(bytes.TrimSpace(env.Data)) == "null" {
-		msg := wallhavenAPIMessage(env.Error)
+		msg := redactKey(wallhavenAPIMessage(env.Error), apiKey)
 		if msg == "" {
 			msg = "la API no devolvió resultados"
 		}
@@ -365,13 +367,19 @@ func wallhavenAPIMessage(raw json.RawMessage) string {
 	return strings.TrimSpace(string(raw))
 }
 
+// redactKey tacha la key en un texto que viene de la API: un error no puede
+// imprimir la credencial (ni en un status != 200 ni en un 200 con `error`).
+func redactKey(text, apiKey string) string {
+	if apiKey == "" {
+		return text
+	}
+	return strings.ReplaceAll(text, apiKey, "***")
+}
+
 // wallhavenSnippet recorta el cuerpo del error a 160 caracteres en una línea y
 // borra la key si la API la repitiera: un error no se loguea con credenciales.
 func wallhavenSnippet(body []byte, apiKey string) string {
-	text := strings.Join(strings.Fields(string(body)), " ")
-	if apiKey != "" {
-		text = strings.ReplaceAll(text, apiKey, "***")
-	}
+	text := redactKey(strings.Join(strings.Fields(string(body)), " "), apiKey)
 	runes := []rune(text)
 	if len(runes) > wallhavenSnippetLen {
 		return string(runes[:wallhavenSnippetLen]) + "…"

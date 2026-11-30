@@ -371,6 +371,25 @@ func TestSearchWallhavenStatusNo200RecortaElCuerpo(t *testing.T) {
 	}
 }
 
+func TestSearchWallhavenTachaLaKeyEnUnErrorCon200(t *testing.T) {
+	// WB2: la API (o un proxy) puede devolver 200 con `error` y la key adentro;
+	// el tachado no puede vivir sólo en el camino status != 200.
+	cliente := servidorWallhaven(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"error":"invalid api key FAKE-SECRETO-0002"}`))
+	})
+	_, err := SearchWallhaven(context.Background(), cliente, WallhavenOptions{APIKey: "FAKE-SECRETO-0002"})
+	if err == nil {
+		t.Fatal("un 200 sin data debería ser error")
+	}
+	if strings.Contains(err.Error(), "FAKE-SECRETO-0002") {
+		t.Errorf("error = %v, quería la key tachada", err)
+	}
+	if !strings.Contains(err.Error(), "invalid api key ***") {
+		t.Errorf("error = %v, quería el mensaje de la API con la key tachada", err)
+	}
+}
+
 func TestSearchWallhavenNoFiltraLaKeyEnElError(t *testing.T) {
 	cliente := servidorWallhaven(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
