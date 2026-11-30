@@ -714,13 +714,51 @@ func TestStopNoMataUnPidAjeno(t *testing.T) {
 	}
 }
 
+func TestSafeNameNoColisiona(t *testing.T) {
+	if safeName("eDP/1") == safeName("eDP_1") {
+		t.Fatalf("eDP/1 y eDP_1 comparten archivo de estado")
+	}
+	if safeName("eDP-1") != safeName("eDP-1") {
+		t.Fatalf("safeName no es determinístico")
+	}
+	if !strings.HasSuffix(safeName("eDP-1"), "-"+hash8("eDP-1")) {
+		t.Fatalf("safeName no lleva el hash de la salida: %q", safeName("eDP-1"))
+	}
+	if safeName("") == "" || strings.Contains(safeName(""), string(filepath.Separator)) {
+		t.Fatalf("safeName vacío = %q", safeName(""))
+	}
+}
+
+func TestApplyNoPisaOtraSalidaQueSeLlamaIgual(t *testing.T) {
+	stubMotorVivo(t)
+	dir := estadoAislado(t)
+	a, err := Apply(ApplyRequest{Kind: KindEngine, ID: "1", Output: "eDP/1"})
+	if err != nil {
+		t.Fatalf("apply eDP/1: %v", err)
+	}
+	b, err := Apply(ApplyRequest{Kind: KindEngine, ID: "2", Output: "eDP_1"})
+	if err != nil {
+		t.Fatalf("apply eDP_1: %v", err)
+	}
+	t.Cleanup(func() {
+		matarGrupo(t, a.PID)
+		matarGrupo(t, b.PID)
+	})
+	if pidPath(dir, "eDP/1") == pidPath(dir, "eDP_1") {
+		t.Fatalf("las dos salidas comparten pidfile")
+	}
+	if !pidAlive(a.PID) {
+		t.Fatalf("el segundo apply mató la salida con el nombre parecido")
+	}
+}
+
 func TestPidfileEsJSONConTags(t *testing.T) {
 	dir := t.TempDir()
 	st := ProcState{PID: 7, ID: "123", Output: "eDP-1", Kind: KindEngine, Started: 1700000000, Binary: EngineBin}
 	if err := writeState(dir, st); err != nil {
 		t.Fatalf("writeState: %v", err)
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "eDP-1.json"))
+	b, err := os.ReadFile(pidPath(dir, "eDP-1"))
 	if err != nil {
 		t.Fatalf("leer: %v", err)
 	}
@@ -728,14 +766,14 @@ func TestPidfileEsJSONConTags(t *testing.T) {
 	if err := json.Unmarshal(b, &raw); err != nil {
 		t.Fatalf("json: %v", err)
 	}
-	for _, key := range []string{"pid", "id", "output", "kind", "started", "binary"} {
+	for _, key := range []string{"pid", "id", "output", "kind", "started", "binary", "starttime"} {
 		if _, ok := raw[key]; !ok {
 			t.Fatalf("falta la clave %q en %s", key, b)
 		}
 	}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "eDP-1.json.") {
+		if strings.HasPrefix(e.Name(), safeName("eDP-1")+".json.") {
 			t.Fatalf("quedó el temporal %s", e.Name())
 		}
 	}

@@ -365,14 +365,26 @@ func mkdirState(dir string) (string, error) {
 }
 
 // safeName arma el nombre base del pidfile y del log. Una salida no trae
-// separadores, pero `--output` lo escribe el usuario.
+// separadores, pero `--output` lo escribe el usuario: `eDP/1` y `eDP_1`
+// quedarían en el mismo archivo, así que el nombre lleva un hash determinístico
+// de la salida original (RB2). El `output` real sigue viviendo en el JSON.
 func safeName(output string) string {
-	name := strings.ReplaceAll(output, string(filepath.Separator), "_")
-	name = strings.ReplaceAll(name, "\x00", "_")
-	if name == "" || name == "." || name == ".." {
-		return "default"
+	base := strings.ReplaceAll(output, string(filepath.Separator), "_")
+	base = strings.ReplaceAll(base, "\x00", "_")
+	base = strings.TrimSpace(base)
+	if base == "" || base == "." || base == ".." {
+		base = "default"
 	}
-	return name
+	return base + "-" + hash8(output)
+}
+
+// hash8 es el djb2 de la salida en 8 hex: el mismo texto da el mismo nombre.
+func hash8(s string) string {
+	var h uint32 = 5381
+	for i := 0; i < len(s); i++ {
+		h = h*33 + uint32(s[i])
+	}
+	return fmt.Sprintf("%08x", h)
 }
 
 func pidPath(dir, output string) string { return filepath.Join(dir, safeName(output)+".json") }
