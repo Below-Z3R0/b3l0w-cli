@@ -1,0 +1,900 @@
+package we
+
+// Este archivo es el port a Go del manejo de procesos del plugin de Noctalia:
+// opciones del motor, argv, estado en disco, lock, Apply/Stop/Sweep/Status.
+// El paquete no imprime: los errores y los errores con la cola del log vuelven
+// al llamador.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Nombres de los binarios externos y de los dos modos de `we apply`.
+const (
+	EngineBin  = "linux-wallpaperengine"
+	VideoBin   = "mpvpaper"
+	KindEngine = "engine"
+	KindVideo  = "video"
+)
+
+// Tiempos del ciclo de vida de un proceso.
+const (
+	// startGrace es la ventana para detectar un binario que arranca y muere
+	// (mpvpaper sin archivo, motor sin display).
+	startGrace = 400 * time.Millisecond
+	// stopGrace y stopPoll: TERM, espera, KILL. El motor ignora SIGTERM, así
+	// que el escalate no es opcional.
+	stopGrace = 2 * time.Second
+	stopPoll  = 50 * time.Millisecond
+	// logTail es cuántas líneas del log viajan en el error de arranque.
+	logTail = 20
+)
+
+// FieldKind es el tipo de un campo de opciones del motor.
+type FieldKind string
+
+const (
+	KindInt    FieldKind = "int"
+	KindNumber FieldKind = "number"
+	KindEnum   FieldKind = "enum"
+	KindBool   FieldKind = "bool"
+)
+
+// Field describe una opción del motor: nombre en el request, tipo, flag del
+// binario y rango. Es la única fuente de verdad, igual que FIELDS en Luau.
+type Field struct {
+	Key    string
+	Kind   FieldKind
+	Flag   string
+	Values []string
+	Min    float64
+	Max    float64
+	HasMin bool
+	HasMax bool
+}
+
+// EngineFields es el port 1:1 de FIELDS de lib/engine.luau. El orden importa:
+// dos spawns con las mismas opciones tienen que dar el mismo argv.
+var EngineFields = []Field{
+	{Key: "fps", Kind: KindInt, Flag: "--fps", Min: 1, Max: 240, HasMin: true, HasMax: true},
+	{Key: "scaling", Kind: KindEnum, Flag: "--scaling", Values: []string{"default", "fill", "fit", "stretch"}},
+	{Key: "clamp", Kind: KindEnum, Flag: "--clamp", Values: []string{"clamp", "border", "repeat"}},
+	{Key: "layer", Kind: KindEnum, Flag: "--layer", Values: []string{"default", "background", "bottom", "top", "overlay"}},
+	{Key: "volume", Kind: KindNumber, Flag: "--volume", Min: 0, Max: 100, HasMin: true, HasMax: true},
+	{Key: "silent", Kind: KindBool, Flag: "--silent"},
+	{Key: "disable_mouse", Kind: KindBool, Flag: "--disable-mouse"},
+	{Key: "disable_parallax", Kind: KindBool, Flag: "--disable-parallax"},
+	{Key: "disable_particles", Kind: KindBool, Flag: "--disable-particles"},
+	{Key: "no_audio_processing", Kind: KindBool, Flag: "--no-audio-processing"},
+	{Key: "no_fullscreen_pause", Kind: KindBool, Flag: "--no-fullscreen-pause"},
+	{Key: "fullscreen_pause_only_active", Kind: KindBool, Flag: "--fullscreen-pause-only-active"},
+	{Key: "noautomute", Kind: KindBool, Flag: "--noautomute"},
+}
+
+// skipValues son los valores que no emiten flag: `default` es "no lo toques".
+var skipValues = map[string]bool{"default": true}
+
+// argAlias son los nombres heredados que se aceptan al leer pero nunca llegan
+// al argv: el plugin viejo llamaba `below` a la capa `bottom`.
+var argAlias = map[string]string{"below": "bottom"}
+
+// FieldByKey busca un campo por su key.
+func FieldByKey(key string) (Field, bool) {
+	for _, f := range EngineFields {
+		if f.Key == key {
+			return f, true
+		}
+	}
+	return Field{}, false
+}
+
+// optNumber normaliza lo que sale de encoding/json (float64) y lo que puede
+// llegar de un llamador Go (int, int64, json.Number).
+func optNumber(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	}
+	return 0, false
+}
+
+// ValidOpt dice si un valor sirve para un campo, con el rango y el alias.
+func ValidOpt(key string, v any) bool {
+	f, ok := FieldByKey(key)
+	if !ok {
+		return false
+	}
+	switch f.Kind {
+	case KindBool:
+		_, isBool := v.(bool)
+		return isBool
+	case KindInt, KindNumber:
+		n, ok := optNumber(v)
+		if !ok || math.IsNaN(n) || math.IsInf(n, 0) {
+			return false
+		}
+		if f.Kind == KindInt && n != math.Trunc(n) {
+			return false
+		}
+		if f.HasMin && n < f.Min {
+			return false
+		}
+		if f.HasMax && n > f.Max {
+			return false
+		}
+		return true
+	case KindEnum:
+		text, ok := v.(string)
+		if !ok {
+			return false
+		}
+		for _, allowed := range f.Values {
+			if allowed == text || argAlias[text] == allowed {
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
+// numberText formatea un número sin decimales cuando es entero: el motor
+// parsea `--fps` como entero y `30.0` no es lo mismo que `30`.
+func numberText(n float64) string {
+	if n == math.Trunc(n) {
+		return strconv.FormatInt(int64(n), 10)
+	}
+	return strconv.FormatFloat(n, 'f', -1, 64)
+}
+
+// argvValue es el texto del argv de un valor ya validado.
+func argvValue(f Field, v any) string {
+	switch f.Kind {
+	case KindInt:
+		n, _ := optNumber(v)
+		return strconv.FormatInt(int64(n), 10)
+	case KindNumber:
+		n, _ := optNumber(v)
+		return numberText(n)
+	}
+	text, _ := v.(string)
+	if alias, ok := argAlias[text]; ok {
+		return alias
+	}
+	return text
+}
+
+// OptionsArgv traduce las opciones del motor a flags. Los valores inválidos se
+// descartan y su key vuelve en warnings para que el CLI la muestre: un typo no
+// puede llegar al binario.
+func OptionsArgv(opts map[string]any) ([]string, []string) {
+	argv := make([]string, 0, len(opts)*2)
+	warnings := make([]string, 0)
+	for _, f := range EngineFields {
+		v, ok := opts[f.Key]
+		if !ok || v == nil {
+			continue
+		}
+		if f.Kind == KindBool {
+			b, isBool := v.(bool)
+			if !isBool {
+				warnings = append(warnings, f.Key)
+				continue
+			}
+			if b {
+				argv = append(argv, f.Flag)
+			}
+			continue
+		}
+		if !ValidOpt(f.Key, v) {
+			warnings = append(warnings, f.Key)
+			continue
+		}
+		if f.Kind == KindEnum && skipValues[v.(string)] {
+			continue
+		}
+		argv = append(argv, f.Flag, argvValue(f, v))
+	}
+	unknown := make([]string, 0)
+	for key := range opts {
+		if _, ok := FieldByKey(key); !ok {
+			unknown = append(unknown, key)
+		}
+	}
+	sort.Strings(unknown)
+	warnings = append(warnings, unknown...)
+	return argv, warnings
+}
+
+// PropertiesArgv arma `--set-property k=v` por cada propiedad del wallpaper,
+// con las claves ordenadas. Bool va como 1/0 y un texto vacío se salta.
+func PropertiesArgv(props map[string]any) []string {
+	argv := make([]string, 0, len(props)*2)
+	names := make([]string, 0, len(props))
+	for name := range props {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		switch v := props[name].(type) {
+		case bool:
+			text := "0"
+			if v {
+				text = "1"
+			}
+			argv = append(argv, "--set-property", name+"="+text)
+		case float64:
+			argv = append(argv, "--set-property", name+"="+numberText(v))
+		case int:
+			argv = append(argv, "--set-property", name+"="+strconv.Itoa(v))
+		case int64:
+			argv = append(argv, "--set-property", name+"="+strconv.FormatInt(v, 10))
+		case string:
+			if v != "" {
+				argv = append(argv, "--set-property", name+"="+v)
+			}
+		}
+	}
+	return argv
+}
+
+// EngineArgv arma el argv del motor sin el binario: salida, wallpaper,
+// opciones globales y propiedades del proyecto.
+func EngineArgv(output, id string, opts, props map[string]any) ([]string, []string) {
+	flags, warnings := OptionsArgv(opts)
+	argv := make([]string, 0, 4+len(flags))
+	argv = append(argv, "--screen-root", output, "--bg", id)
+	argv = append(argv, flags...)
+	argv = append(argv, PropertiesArgv(props)...)
+	return argv, warnings
+}
+
+// VideoOptions son las opciones de reproducción de mpvpaper.
+type VideoOptions struct {
+	Loop  bool
+	Mute  bool
+	Hwdec bool
+	Extra string
+}
+
+// VideoArgv arma el argv de mpvpaper. Las opciones de mpv viajan como UN
+// argumento después de -o, que es lo que el binario espera.
+func VideoArgv(output, file string, v VideoOptions) []string {
+	opts := make([]string, 0, 4)
+	if v.Loop {
+		opts = append(opts, "loop")
+	}
+	if v.Mute {
+		opts = append(opts, "--no-audio")
+	}
+	if v.Hwdec {
+		opts = append(opts, "--hwdec=auto-safe")
+	}
+	// Las comillas simples se sacan: el panel las usaba para el shell y acá
+	// no hay shell que las interprete.
+	extra := strings.TrimSpace(strings.ReplaceAll(v.Extra, "'", ""))
+	if extra != "" {
+		opts = append(opts, extra)
+	}
+	return []string{"-l", "background", "-o", strings.Join(opts, " "), output, file}
+}
+
+// ProcState es el pidfile de una salida.
+type ProcState struct {
+	PID     int    `json:"pid"`
+	ID      string `json:"id"`
+	Output  string `json:"output"`
+	Kind    string `json:"kind"`
+	Started int64  `json:"started"`
+	Binary  string `json:"binary"`
+}
+
+// Stopped es una baja efectiva, la forma que espera el JSON de `we stop`.
+type Stopped struct {
+	Output string `json:"output"`
+	PID    int    `json:"pid"`
+	ID     string `json:"id"`
+}
+
+// ProcStatus es una fila de `we status`.
+type ProcStatus struct {
+	Output  string `json:"output"`
+	PID     int    `json:"pid"`
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Alive   bool   `json:"alive"`
+	Started int64  `json:"started"`
+	Log     string `json:"log"`
+}
+
+// StateDir resuelve el directorio de estado: WE_STATE_DIR, XDG_RUNTIME_DIR,
+// ~/.local/state y /tmp como último recurso. Lo crea si no está.
+func StateDir() (string, error) {
+	if d := strings.TrimSpace(os.Getenv("WE_STATE_DIR")); d != "" {
+		return mkdirState(d)
+	}
+	if d := strings.TrimSpace(os.Getenv("XDG_RUNTIME_DIR")); d != "" {
+		return mkdirState(filepath.Join(d, "b3l0w-we"))
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return mkdirState(filepath.Join(home, ".local", "state", "b3l0w-we"))
+	}
+	return mkdirState(filepath.Join(os.TempDir(), fmt.Sprintf("b3l0w-we-%d", os.Getuid())))
+}
+
+func mkdirState(dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("crear el directorio de estado %s: %w", dir, err)
+	}
+	return dir, nil
+}
+
+// safeName arma el nombre base del pidfile y del log. Una salida no trae
+// separadores, pero `--output` lo escribe el usuario.
+func safeName(output string) string {
+	name := strings.ReplaceAll(output, string(filepath.Separator), "_")
+	name = strings.ReplaceAll(name, "\x00", "_")
+	if name == "" || name == "." || name == ".." {
+		return "default"
+	}
+	return name
+}
+
+func pidPath(dir, output string) string { return filepath.Join(dir, safeName(output)+".json") }
+func logPath(dir, output string) string { return filepath.Join(dir, safeName(output)+".log") }
+
+// writeState escribe el pidfile de forma atómica: temporal en el mismo
+// directorio y rename, así un corte no deja un JSON a medias.
+func writeState(dir string, st ProcState) error {
+	b, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, safeName(st.Output)+".json.*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		os.Remove(name)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if err := os.Chmod(name, 0o644); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if err := os.Rename(name, pidPath(dir, st.Output)); err != nil {
+		os.Remove(name)
+		return err
+	}
+	return nil
+}
+
+// decodeState lee un pidfile ya abierto.
+func decodeState(path string) (ProcState, error) {
+	var st ProcState
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return st, err
+	}
+	if err := json.Unmarshal(b, &st); err != nil {
+		return st, fmt.Errorf("pidfile %s ilegible: %w", path, err)
+	}
+	return st, nil
+}
+
+// lockState toma el lock global del directorio de estado.
+func lockState(dir string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("abrir el lock %s: %w", dir, err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("tomar el lock %s: %w", dir, err)
+	}
+	return f, nil
+}
+
+func unlockState(f *os.File) {
+	if f == nil {
+		return
+	}
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	_ = f.Close()
+}
+
+// procCmdline devuelve el argv de un pid leído de /proc.
+func procCmdline(pid int) []string {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil || len(b) == 0 {
+		return nil
+	}
+	raw := strings.Split(string(b), "\x00")
+	args := make([]string, 0, len(raw))
+	for _, a := range raw {
+		if a != "" {
+			args = append(args, a)
+		}
+	}
+	return args
+}
+
+// pidAlive dice si el pid existe y no es zombie: /proc y el estado de
+// /proc/<pid>/stat, que es el único lugar donde se ve el zombie.
+func pidAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return false
+	}
+	// El campo 3 es el estado; el 2 (comm) puede traer espacios y paréntesis,
+	// así que se busca el último ')'.
+	i := strings.LastIndex(string(b), ")")
+	if i < 0 || i+2 >= len(b) {
+		return false
+	}
+	return b[i+2] != 'Z' && b[i+2] != 'X'
+}
+
+// cmdlineHasBinary dice si el argv trae el binario pedido. Se compara el
+// basename para aceptar tanto el binario real como un script con su nombre.
+func cmdlineHasBinary(args []string, binary string) bool {
+	for _, a := range args {
+		if filepath.Base(a) == binary {
+			return true
+		}
+	}
+	return false
+}
+
+// cmdlineMatches es la verificación previa a matar: el pid vivo tiene que ser
+// el proceso del pidfile y no otro que heredó el número.
+func cmdlineMatches(pid int, binary, output string) bool {
+	if output == "" {
+		return false
+	}
+	args := procCmdline(pid)
+	if len(args) == 0 || !cmdlineHasBinary(args, binary) {
+		return false
+	}
+	for i, a := range args {
+		if a == output {
+			return true
+		}
+		if a == "--screen-root" && i+1 < len(args) && args[i+1] == output {
+			return true
+		}
+		if strings.HasPrefix(a, "--screen-root=") && strings.TrimPrefix(a, "--screen-root=") == output {
+			return true
+		}
+	}
+	return false
+}
+
+// terminateGroup baja un proceso y su grupo: TERM, espera acotada, KILL.
+func terminateGroup(pid int) {
+	if pid <= 1 || pid == os.Getpid() {
+		return
+	}
+	_ = syscall.Kill(-pid, syscall.SIGTERM)
+	_ = syscall.Kill(pid, syscall.SIGTERM)
+	deadline := time.Now().Add(stopGrace)
+	for time.Now().Before(deadline) {
+		if !pidAlive(pid) {
+			return
+		}
+		time.Sleep(stopPoll)
+	}
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+}
+
+// tailFile devuelve las últimas n líneas de un archivo, para el error de un
+// arranque que murió.
+func tailFile(path string, n int) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, " | ")
+}
+
+// ApplyRequest es el pedido de `we apply`.
+type ApplyRequest struct {
+	Kind   string
+	ID     string
+	File   string
+	Output string
+	Opts   map[string]any
+	Props  map[string]any
+	Video  VideoOptions
+}
+
+// ApplyResult es la respuesta de `we apply`.
+type ApplyResult struct {
+	OK       bool     `json:"ok"`
+	Kind     string   `json:"kind"`
+	ID       string   `json:"id"`
+	Output   string   `json:"output"`
+	PID      int      `json:"pid"`
+	Warnings []string `json:"warnings"`
+}
+
+// Apply lanza el motor o mpvpaper para una salida, dejando su pidfile. Es
+// idempotente por salida: siempre baja lo que había antes de arrancar.
+func Apply(req ApplyRequest) (ApplyResult, error) {
+	res := ApplyResult{OK: true, Warnings: make([]string, 0)}
+	kind := strings.ToLower(strings.TrimSpace(req.Kind))
+	if kind == "" {
+		kind = KindEngine
+	}
+	if kind != KindEngine && kind != KindVideo {
+		return res, fmt.Errorf("kind inválido: %s (engine|video)", req.Kind)
+	}
+	res.Kind = kind
+	output := strings.TrimSpace(req.Output)
+	if output == "" {
+		return res, errors.New("falta la salida (--output)")
+	}
+	res.Output = output
+
+	id := strings.TrimSpace(req.ID)
+	file := strings.TrimSpace(req.File)
+	if kind == KindEngine {
+		if id == "" {
+			return res, errors.New("falta --id (el motor necesita un wallpaper)")
+		}
+	} else {
+		if file == "" {
+			return res, errors.New("falta --file (el video necesita un archivo)")
+		}
+		if id == "" {
+			// Un video local no tiene id de workshop: la ruta es su identidad,
+			// igual que en el plugin.
+			id = file
+		}
+	}
+	res.ID = id
+
+	binary := EngineBin
+	if kind == KindVideo {
+		binary = VideoBin
+	}
+	path, err := exec.LookPath(binary)
+	if err != nil {
+		return res, fmt.Errorf("no encontré el binario %s en el PATH", binary)
+	}
+
+	argv := make([]string, 0, 8)
+	if kind == KindEngine {
+		args, warnings := EngineArgv(output, id, req.Opts, req.Props)
+		argv = args
+		res.Warnings = append(res.Warnings, warnings...)
+	} else {
+		argv = VideoArgv(output, file, req.Video)
+	}
+
+	dir, err := StateDir()
+	if err != nil {
+		return res, err
+	}
+	lock, err := lockState(dir)
+	if err != nil {
+		return res, err
+	}
+	defer unlockState(lock)
+
+	// Una sola salida, un solo proceso: se baja el de ESTA salida y no se toca
+	// el de otro monitor.
+	if _, err := stopInDir(dir, []string{output}); err != nil {
+		return res, err
+	}
+
+	log := logPath(dir, output)
+	lf, err := os.OpenFile(log, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return res, fmt.Errorf("abrir el log %s: %w", log, err)
+	}
+
+	cmd := exec.Command(path, argv...)
+	cmd.Stdout = lf
+	cmd.Stderr = lf
+	// setsid: sin grupo propio el proceso muere con la terminal que lo lanzó
+	// y el wallpaper queda sin superficie.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		lf.Close()
+		return res, fmt.Errorf("lanzar %s: %w", binary, err)
+	}
+	lf.Close()
+	pid := cmd.Process.Pid
+
+	st := ProcState{
+		PID:     pid,
+		ID:      id,
+		Output:  output,
+		Kind:    kind,
+		Started: time.Now().Unix(),
+		Binary:  binary,
+	}
+	if err := writeState(dir, st); err != nil {
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		_, _ = cmd.Process.Wait()
+		return res, fmt.Errorf("escribir el pidfile de %s: %w", output, err)
+	}
+	// El proceso queda desprendido: el CLI no lo espera.
+	_ = cmd.Process.Release()
+
+	time.Sleep(startGrace)
+	if !pidAlive(pid) {
+		_ = os.Remove(pidPath(dir, output))
+		tail := tailFile(log, logTail)
+		if tail == "" {
+			tail = "sin salida"
+		}
+		return res, fmt.Errorf("%s murió al arrancar en %s: %s", binary, output, tail)
+	}
+
+	res.PID = pid
+	return res, nil
+}
+
+// Stop baja los procesos de las salidas pedidas; sin salidas baja todos los
+// pidfiles y barre los huérfanos.
+func Stop(outputs []string) ([]Stopped, error) {
+	dir, err := StateDir()
+	if err != nil {
+		return nil, err
+	}
+	lock, err := lockState(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer unlockState(lock)
+	return stopInDir(dir, outputs)
+}
+
+// stopInDir es Stop con el lock ya tomado: lo comparte Apply.
+func stopInDir(dir string, outputs []string) ([]Stopped, error) {
+	targets := make([]ProcState, 0, 4)
+	if len(outputs) == 0 {
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("leer %s: %w", dir, err)
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+				continue
+			}
+			st, err := decodeState(filepath.Join(dir, e.Name()))
+			if err != nil {
+				// Un pidfile ilegible no frena la baja: el sweep de abajo lo cubre.
+				continue
+			}
+			targets = append(targets, st)
+		}
+	} else {
+		for _, output := range outputs {
+			if strings.TrimSpace(output) == "" {
+				continue
+			}
+			st, err := decodeState(pidPath(dir, output))
+			if err != nil {
+				continue
+			}
+			targets = append(targets, st)
+		}
+	}
+
+	stopped := make([]Stopped, 0, len(targets))
+	for _, st := range targets {
+		if st.PID > 1 && st.PID != os.Getpid() && cmdlineMatches(st.PID, st.Binary, st.Output) {
+			terminateGroup(st.PID)
+			stopped = append(stopped, Stopped{Output: st.Output, PID: st.PID, ID: st.ID})
+		}
+		_ = os.Remove(pidPath(dir, st.Output))
+	}
+
+	// El barrido cubre los procesos sin pidfile de una versión anterior.
+	var kill func(output string) bool
+	if len(outputs) == 0 {
+		kill = func(string) bool { return true }
+	} else {
+		want := make(map[string]bool, len(outputs))
+		for _, o := range outputs {
+			want[o] = true
+		}
+		kill = func(output string) bool { return want[output] }
+	}
+	sweepMatching(kill)
+	return stopped, nil
+}
+
+// Sweep mata los motores y reproductores cuyos salidas NO están en keep. Es la
+// regla del plugin: un solo wallpaper vivo, pero sin matar el que se acaba de
+// aplicar en el monitor de al lado.
+func Sweep(keep []string) (int, error) {
+	dir, err := StateDir()
+	if err != nil {
+		return 0, err
+	}
+	lock, err := lockState(dir)
+	if err != nil {
+		return 0, err
+	}
+	defer unlockState(lock)
+	preserve := make(map[string]bool, len(keep))
+	for _, o := range keep {
+		preserve[o] = true
+	}
+	return sweepMatching(func(output string) bool { return !preserve[output] }), nil
+}
+
+// procOutput extrae la salida de un proceso del motor o de mpvpaper.
+func procOutput(args []string) (binary, output string) {
+	for _, a := range args {
+		if filepath.Base(a) == EngineBin {
+			binary = EngineBin
+			break
+		}
+	}
+	if binary == "" {
+		for _, a := range args {
+			if filepath.Base(a) == VideoBin {
+				binary = VideoBin
+				break
+			}
+		}
+	}
+	if binary == "" {
+		return "", ""
+	}
+	if binary == EngineBin {
+		for i, a := range args {
+			if a == "--screen-root" && i+1 < len(args) {
+				return binary, args[i+1]
+			}
+			if strings.HasPrefix(a, "--screen-root=") {
+				return binary, strings.TrimPrefix(a, "--screen-root=")
+			}
+		}
+		return binary, ""
+	}
+	// mpvpaper: -l <layer> -o <opciones> <salida> <archivo>. La salida es el
+	// argumento que sigue a las opciones de mpv.
+	for i, a := range args {
+		if a == "-o" && i+2 < len(args) {
+			return binary, args[i+2]
+		}
+	}
+	if len(args) >= 2 {
+		return binary, args[len(args)-2]
+	}
+	return binary, ""
+}
+
+// sweepMatching recorre /proc y mata los procesos que shouldKill acepte.
+func sweepMatching(shouldKill func(output string) bool) int {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return 0
+	}
+	self := os.Getpid()
+	killed := 0
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid <= 1 || pid == self {
+			continue
+		}
+		args := procCmdline(pid)
+		if len(args) == 0 {
+			continue
+		}
+		_, output := procOutput(args)
+		if !cmdlineHasBinary(args, EngineBin) && !cmdlineHasBinary(args, VideoBin) {
+			continue
+		}
+		if output == "" {
+			// Sin salida identificable no se puede consultar keep: con keep se
+			// preserva, sin keep se barre como hacía el plugin.
+			if !shouldKill("") {
+				continue
+			}
+		} else if !shouldKill(output) {
+			continue
+		}
+		if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.EPERM) {
+			_ = syscall.Kill(pid, syscall.SIGTERM)
+		}
+		deadline := time.Now().Add(stopGrace)
+		for time.Now().Before(deadline) && pidAlive(pid) {
+			time.Sleep(stopPoll)
+		}
+		if pidAlive(pid) {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+		killed++
+	}
+	return killed
+}
+
+// Status devuelve una fila por pidfile; con salidas, sólo las pedidas.
+func Status(outputs []string) ([]ProcStatus, error) {
+	dir, err := StateDir()
+	if err != nil {
+		return nil, err
+	}
+	states := make([]ProcState, 0, 4)
+	if len(outputs) == 0 {
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("leer %s: %w", dir, err)
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+				continue
+			}
+			st, err := decodeState(filepath.Join(dir, e.Name()))
+			if err != nil {
+				continue
+			}
+			states = append(states, st)
+		}
+	} else {
+		for _, output := range outputs {
+			st, err := decodeState(pidPath(dir, output))
+			if err != nil {
+				continue
+			}
+			states = append(states, st)
+		}
+	}
+
+	sort.Slice(states, func(i, j int) bool { return states[i].Output < states[j].Output })
+	items := make([]ProcStatus, 0, len(states))
+	for _, st := range states {
+		items = append(items, ProcStatus{
+			Output:  st.Output,
+			PID:     st.PID,
+			ID:      st.ID,
+			Kind:    st.Kind,
+			Alive:   pidAlive(st.PID) && cmdlineMatches(st.PID, st.Binary, st.Output),
+			Started: st.Started,
+			Log:     logPath(dir, st.Output),
+		})
+	}
+	return items, nil
+}
