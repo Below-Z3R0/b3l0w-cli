@@ -1,0 +1,473 @@
+package we
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// fakeScript escribe un ejecutable con el nombre de un binario externo en un
+// directorio temporal y lo pone al frente del PATH.
+func fakeScript(t *testing.T, name, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatalf("escribir %s: %v", name, err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
+}
+
+// stubMotorVivo mantiene su propio argv (sin exec) para que /proc/<pid>/cmdline
+// siga diciendo qué binario y qué salida es.
+func stubMotorVivo(t *testing.T) string {
+	t.Helper()
+	return fakeScript(t, EngineBin, "#!/bin/sh\nsleep 30\n")
+}
+
+func stubVideoVivo(t *testing.T) string {
+	t.Helper()
+	return fakeScript(t, VideoBin, "#!/bin/sh\nsleep 30\n")
+}
+
+// estadoAislado apunta el estado a un directorio del test y devuelve la ruta.
+func estadoAislado(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("WE_STATE_DIR", dir)
+	return dir
+}
+
+// matarGrupo baja el grupo de un pid y espera a que /proc lo dé por muerto.
+func matarGrupo(t *testing.T, pid int) {
+	t.Helper()
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	for i := 0; i < 60 && pidAlive(pid); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// leerPidfile devuelve el pidfile de una salida.
+func leerPidfile(t *testing.T, dir, output string) ProcState {
+	t.Helper()
+	st, err := decodeState(pidPath(dir, output))
+	if err != nil {
+		t.Fatalf("pidfile de %s: %v", output, err)
+	}
+	return st
+}
+
+func TestOptionsArgvOrdenYFormas(t *testing.T) {
+	opts := map[string]any{
+		"fps":                 float64(30),
+		"scaling":             "default", // no emite flag
+		"layer":               "below",   // alias -> bottom
+		"volume":              float64(50.5),
+		"silent":              true,
+		"disable_mouse":       false, // false no emite flag
+		"no_fullscreen_pause": true,
+	}
+	argv, warnings := OptionsArgv(opts)
+	quiero := []string{
+		"--fps", "30",
+		"--layer", "bottom",
+		"--volume", "50.5",
+		"--silent",
+		"--no-fullscreen-pause",
+	}
+	if strings.Join(argv, " ") != strings.Join(quiero, " ") {
+		t.Fatalf("argv = %q, quería %q", argv, quiero)
+	}
+	if len(warnings) != 0 {
+		t.Fatalf("warnings = %v, quería vacío", warnings)
+	}
+}
+
+func TestOptionsArgvDescartaInvalidos(t *testing.T) {
+	opts := map[string]any{
+		"fps":     float64(300), // fuera de rango
+		"clamp":   "zoom",       // no es un valor del enum
+		"volume":  float64(10),  // válido
+		"silent":  "sí",         // no es bool
+		"unknown": true,         // no existe en FIELDS
+	}
+	argv, warnings := OptionsArgv(opts)
+	if strings.Join(argv, " ") != "--volume 10" {
+		t.Fatalf("argv = %q, quería sólo --volume 10", argv)
+	}
+	quiero := "fps,clamp,silent,unknown"
+	if strings.Join(warnings, ",") != quiero {
+		t.Fatalf("warnings = %v, quería %s", warnings, quiero)
+	}
+}
+
+func TestOptionsArgvEnteroSinDecimales(t *testing.T) {
+	argv, _ := OptionsArgv(map[string]any{"fps": float64(30), "volume": float64(75)})
+	if strings.Join(argv, " ") != "--fps 30 --volume 75" {
+		t.Fatalf("argv = %q: un entero no puede salir con decimales", argv)
+	}
+	if _, err := os.Stat("/proc/self"); err != nil {
+		t.Skip("sin /proc")
+	}
+}
+
+func TestPropertiesArgvOrdenaYNormaliza(t *testing.T) {
+	props := map[string]any{
+		"zeta":  "ultimo",
+		"alpha": true,
+		"beta":  false,
+		"vacio": "",
+		"num":   float64(30),
+	}
+	argv := PropertiesArgv(props)
+	quiero := "--set-property alpha=1 --set-property beta=0 --set-property num=30 --set-property zeta=ultimo"
+	if strings.Join(argv, " ") != quiero {
+		t.Fatalf("argv = %q, quería %q", argv, quiero)
+	}
+}
+
+func TestEngineArgvOrden(t *testing.T) {
+	argv, warnings := EngineArgv("eDP-1", "123",
+		map[string]any{"fps": float64(30), "silent": true},
+		map[string]any{"color": "#ff0000"})
+	quiero := []string{
+		"--screen-root", "eDP-1",
+		"--bg", "123",
+		"--fps", "30",
+		"--silent",
+		"--set-property", "color=#ff0000",
+	}
+	if strings.Join(argv, " ") != strings.Join(quiero, " ") {
+		t.Fatalf("argv = %q, quería %q", argv, quiero)
+	}
+	if len(warnings) != 0 {
+		t.Fatalf("warnings = %v", warnings)
+	}
+}
+
+func TestVideoArgvOpciones(t *testing.T) {
+	argv := VideoArgv("eDP-1", "/tmp/v.mp4", VideoOptions{Loop: true, Mute: true, Hwdec: true})
+	quiero := []string{"-l", "background", "-o", "loop --no-audio --hwdec=auto-safe", "eDP-1", "/tmp/v.mp4"}
+	if strings.Join(argv, "|") != strings.Join(quiero, "|") {
+		t.Fatalf("argv = %q, quería %q", argv, quiero)
+	}
+
+	argv = VideoArgv("eDP-1", "/tmp/v.mp4", VideoOptions{Loop: false, Mute: false, Hwdec: false, Extra: "--vf='hflip'"})
+	if argv[3] != "--vf=hflip" {
+		t.Fatalf("opciones = %q: las comillas simples no van al argv", argv[3])
+	}
+}
+
+func TestStateDirPrecedencia(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WE_STATE_DIR", dir)
+	got, err := StateDir()
+	if err != nil || got != dir {
+		t.Fatalf("StateDir = %q, %v; quería %q", got, err, dir)
+	}
+
+	t.Setenv("WE_STATE_DIR", "")
+	xdg := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", xdg)
+	got, err = StateDir()
+	if err != nil || got != filepath.Join(xdg, "b3l0w-we") {
+		t.Fatalf("StateDir = %q, %v; quería el XDG", got, err)
+	}
+
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	got, err = StateDir()
+	if err != nil || got != filepath.Join(home, ".local", "state", "b3l0w-we") {
+		t.Fatalf("StateDir = %q, %v; quería el home", got, err)
+	}
+}
+
+func TestApplyLanzaYDejaPidfile(t *testing.T) {
+	stubMotorVivo(t)
+	dir := estadoAislado(t)
+
+	res, err := Apply(ApplyRequest{Kind: KindEngine, ID: "123", Output: "eDP-1",
+		Opts: map[string]any{"fps": float64(30)}})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	t.Cleanup(func() { matarGrupo(t, res.PID) })
+	if res.PID <= 1 || !pidAlive(res.PID) {
+		t.Fatalf("pid = %d, no quedó vivo", res.PID)
+	}
+	if res.ID != "123" || res.Output != "eDP-1" || !res.OK {
+		t.Fatalf("resultado = %+v", res)
+	}
+
+	st := leerPidfile(t, dir, "eDP-1")
+	if st.PID != res.PID || st.ID != "123" || st.Kind != KindEngine || st.Binary != EngineBin || st.Started == 0 {
+		t.Fatalf("pidfile = %+v", st)
+	}
+	if _, err := os.Stat(logPath(dir, "eDP-1")); err != nil {
+		t.Fatalf("no hay log: %v", err)
+	}
+
+	stopped, err := Stop([]string{"eDP-1"})
+	if err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if len(stopped) != 1 || stopped[0].PID != res.PID || stopped[0].Output != "eDP-1" {
+		t.Fatalf("stopped = %+v", stopped)
+	}
+	if pidAlive(res.PID) {
+		t.Fatalf("el pid %d sigue vivo tras stop", res.PID)
+	}
+	if _, err := os.Stat(pidPath(dir, "eDP-1")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("el pidfile quedó en disco: %v", err)
+	}
+}
+
+func TestApplyVideoUsaMpvpaper(t *testing.T) {
+	stubVideoVivo(t)
+	dir := estadoAislado(t)
+	file := filepath.Join(t.TempDir(), "v.mp4")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Apply(ApplyRequest{Kind: KindVideo, File: file, Output: "DP-1"})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	t.Cleanup(func() { matarGrupo(t, res.PID) })
+	if res.ID != file {
+		t.Fatalf("id = %q: un video local se identifica por su ruta", res.ID)
+	}
+	st := leerPidfile(t, dir, "DP-1")
+	if st.Kind != KindVideo || st.Binary != VideoBin || st.ID != file {
+		t.Fatalf("pidfile = %+v", st)
+	}
+	if _, err := Stop([]string{"DP-1"}); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+}
+
+func TestApplySinBinarioNombraElFaltante(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	estadoAislado(t)
+	_, err := Apply(ApplyRequest{Kind: KindEngine, ID: "123", Output: "eDP-1"})
+	if err == nil || !strings.Contains(err.Error(), EngineBin) {
+		t.Fatalf("error = %v, quería que nombre %s", err, EngineBin)
+	}
+}
+
+func TestApplyFallaSiElProcesoMuere(t *testing.T) {
+	fakeScript(t, EngineBin, "#!/bin/sh\necho 'boom: no display' >&2\nexit 3\n")
+	dir := estadoAislado(t)
+
+	_, err := Apply(ApplyRequest{Kind: KindEngine, ID: "123", Output: "eDP-1"})
+	if err == nil || !strings.Contains(err.Error(), "murió al arrancar") {
+		t.Fatalf("error = %v", err)
+	}
+	if !strings.Contains(err.Error(), "boom: no display") {
+		t.Fatalf("el error no trae la cola del log: %v", err)
+	}
+	if _, statErr := os.Stat(pidPath(dir, "eDP-1")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("un apply fallido no puede dejar pidfile")
+	}
+}
+
+func TestApplyValidaElRequest(t *testing.T) {
+	stubMotorVivo(t)
+	estadoAislado(t)
+	casos := []struct {
+		nombre string
+		req    ApplyRequest
+		quiere string
+	}{
+		{"sin salida", ApplyRequest{Kind: KindEngine, ID: "1"}, "--output"},
+		{"motor sin id", ApplyRequest{Kind: KindEngine, Output: "eDP-1"}, "--id"},
+		{"video sin file", ApplyRequest{Kind: KindVideo, Output: "eDP-1"}, "--file"},
+		{"kind inválido", ApplyRequest{Kind: "gif", ID: "1", Output: "eDP-1"}, "kind inválido"},
+	}
+	for _, c := range casos {
+		if _, err := Apply(c.req); err == nil || !strings.Contains(err.Error(), c.quiere) {
+			t.Fatalf("%s: error = %v, quería %q", c.nombre, err, c.quiere)
+		}
+	}
+}
+
+func TestApplyReemplazaSoloSuSalida(t *testing.T) {
+	stubMotorVivo(t)
+	estadoAislado(t)
+
+	primero, err := Apply(ApplyRequest{Kind: KindEngine, ID: "111", Output: "eDP-1"})
+	if err != nil {
+		t.Fatalf("primer apply: %v", err)
+	}
+	otro, err := Apply(ApplyRequest{Kind: KindEngine, ID: "222", Output: "DP-1"})
+	if err != nil {
+		t.Fatalf("segundo apply: %v", err)
+	}
+	t.Cleanup(func() { matarGrupo(t, otro.PID) })
+	tercero, err := Apply(ApplyRequest{Kind: KindEngine, ID: "333", Output: "eDP-1"})
+	if err != nil {
+		t.Fatalf("tercer apply: %v", err)
+	}
+	t.Cleanup(func() { matarGrupo(t, tercero.PID) })
+
+	if pidAlive(primero.PID) {
+		t.Fatalf("el wallpaper viejo de eDP-1 sigue vivo (%d)", primero.PID)
+	}
+	if !pidAlive(tercero.PID) || !pidAlive(otro.PID) {
+		t.Fatalf("el reemplazo mató otra salida")
+	}
+	items, err := Status(nil)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("Status = %v, %v; quería dos filas", items, err)
+	}
+	if _, err := Stop(nil); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+}
+
+func TestStatusDetectaMuerto(t *testing.T) {
+	stubMotorVivo(t)
+	estadoAislado(t)
+
+	res, err := Apply(ApplyRequest{Kind: KindEngine, ID: "123", Output: "eDP-1"})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	items, err := Status([]string{"eDP-1"})
+	if err != nil || len(items) != 1 || !items[0].Alive {
+		t.Fatalf("Status = %v, %v; quería vivo", items, err)
+	}
+	if items[0].PID != res.PID || items[0].Kind != KindEngine || items[0].ID != "123" || items[0].Log == "" {
+		t.Fatalf("fila = %+v", items[0])
+	}
+
+	matarGrupo(t, res.PID)
+	items, err = Status(nil)
+	if err != nil || len(items) != 1 || items[0].Alive {
+		t.Fatalf("Status = %v, %v; quería muerto", items, err)
+	}
+}
+
+func TestStatusSinEstadoEsVacio(t *testing.T) {
+	estadoAislado(t)
+	items, err := Status(nil)
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if items == nil || len(items) != 0 {
+		t.Fatalf("items = %#v, quería una lista vacía", items)
+	}
+}
+
+func TestStopSinSalidasBajaTodo(t *testing.T) {
+	stubMotorVivo(t)
+	estadoAislado(t)
+
+	a, err := Apply(ApplyRequest{Kind: KindEngine, ID: "1", Output: "eDP-1"})
+	if err != nil {
+		t.Fatalf("apply eDP-1: %v", err)
+	}
+	b, err := Apply(ApplyRequest{Kind: KindEngine, ID: "2", Output: "DP-1"})
+	if err != nil {
+		t.Fatalf("apply DP-1: %v", err)
+	}
+	t.Cleanup(func() {
+		matarGrupo(t, a.PID)
+		matarGrupo(t, b.PID)
+	})
+
+	stopped, err := Stop(nil)
+	if err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if len(stopped) != 2 {
+		t.Fatalf("stopped = %+v, quería dos bajas", stopped)
+	}
+	if pidAlive(a.PID) || pidAlive(b.PID) {
+		t.Fatalf("quedó un proceso vivo")
+	}
+}
+
+func TestSweepPreservaKeep(t *testing.T) {
+	stubMotorVivo(t)
+	estadoAislado(t)
+
+	keep, err := Apply(ApplyRequest{Kind: KindEngine, ID: "1", Output: "eDP-1"})
+	if err != nil {
+		t.Fatalf("apply eDP-1: %v", err)
+	}
+	drop, err := Apply(ApplyRequest{Kind: KindEngine, ID: "2", Output: "DP-1"})
+	if err != nil {
+		t.Fatalf("apply DP-1: %v", err)
+	}
+	t.Cleanup(func() {
+		matarGrupo(t, keep.PID)
+		matarGrupo(t, drop.PID)
+	})
+
+	if _, err := Sweep([]string{"eDP-1"}); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	if pidAlive(drop.PID) {
+		t.Fatalf("el barrido no bajó la salida que no estaba en keep")
+	}
+	if !pidAlive(keep.PID) {
+		t.Fatalf("el barrido mató la salida preservada")
+	}
+}
+
+func TestStopNoMataUnPidAjeno(t *testing.T) {
+	dir := estadoAislado(t)
+	// Un pidfile que apunta al propio test: el cmdline no matchea binario ni
+	// salida, así que no se toca.
+	st := ProcState{PID: os.Getpid(), ID: "123", Output: "eDP-1", Kind: KindEngine, Binary: EngineBin, Started: 1}
+	if err := writeState(dir, st); err != nil {
+		t.Fatalf("writeState: %v", err)
+	}
+	stopped, err := Stop([]string{"eDP-1"})
+	if err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if len(stopped) != 0 {
+		t.Fatalf("stopped = %+v: no puede matar el propio proceso", stopped)
+	}
+	if _, err := os.Stat(pidPath(dir, "eDP-1")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("el pidfile tenía que borrarse")
+	}
+}
+
+func TestPidfileEsJSONConTags(t *testing.T) {
+	dir := t.TempDir()
+	st := ProcState{PID: 7, ID: "123", Output: "eDP-1", Kind: KindEngine, Started: 1700000000, Binary: EngineBin}
+	if err := writeState(dir, st); err != nil {
+		t.Fatalf("writeState: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "eDP-1.json"))
+	if err != nil {
+		t.Fatalf("leer: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	for _, key := range []string{"pid", "id", "output", "kind", "started", "binary"} {
+		if _, ok := raw[key]; !ok {
+			t.Fatalf("falta la clave %q en %s", key, b)
+		}
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "eDP-1.json.") {
+			t.Fatalf("quedó el temporal %s", e.Name())
+		}
+	}
+}

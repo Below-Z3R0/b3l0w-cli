@@ -118,8 +118,8 @@ func TestSlugConservaLasLetrasAcentuadas(t *testing.T) {
 	// Las letras acentuadas no se tiran: se transliteran.
 	casos := map[string]string{
 		"Café Münster Ñandú": "cafe-munster-nandu",
-		"Piñata":              "pinata",
-		"Über":                "uber",
+		"Piñata":             "pinata",
+		"Über":               "uber",
 	}
 	for in, want := range casos {
 		if got := Slug(in); got != want {
