@@ -376,7 +376,7 @@ el plugin, en la raíz del repo).
 | `ffmpeg.go` | `Locate`, `LocateProbe`, `Run`, `Probe`: localización y ejecución de ffmpeg |
 | `manifest.go` | `Manifest`, `Entry`, `LoadManifest`, `SaveManifest`, `Upsert` |
 | `poster.go` | `Poster`, `Posters`: PNG por wallpaper vía `--screenshot` del motor |
-| `process.go` | `EngineFields`, `OptionsArgv`, `PropertiesArgv`, `VideoArgv`, `StateDir`, `Apply`, `Stop`, `Sweep`, `Status`: procesos del motor y de mpvpaper |
+| `process.go` | `EngineFields`, `OptionsArgv`, `PropertiesArgv`, `VideoArgv`, `StateDir`, `ApplyWaitDefault`, `Apply`, `Stop`, `Sweep`, `Status`: procesos del motor y de mpvpaper |
 | `wallhaven.go` | `WallhavenOptions`, `WallhavenItem`, `WallhavenResult` (con `Seed`), `HTTPDoer`, `BuildWallhavenURL`, `SearchWallhaven`, `ValidWallhavenSeed`: cliente de la API de Wallhaven |
 | `cli/root.go` | dispatch, help y códigos de salida |
 | `cli/list.go` | `we list` y `we info` |
@@ -394,3 +394,4 @@ el plugin, en la raíz del repo).
 | `cli/*_test.go` | suite del subpaquete de comandos: parseo de flags, salida y códigos de exit |
 | `cli/tests.md` | qué prueba cada test del subpaquete `wecli` |
 | `cli/bugs.md` | bugs del subpaquete `wecli` y sus arreglos |
+| `docs/performance.md` | medición del motor (CPU, RSS, frecuencia GT, vivo a 20 s) con el argv del plugin y su conclusión |
