@@ -411,17 +411,33 @@ func decodeState(path string) (ProcState, error) {
 	return st, nil
 }
 
-// lockState toma el lock global del directorio de estado.
+// lockTimeout acota la espera del lock: un `stop` no puede quedarse colgado
+// detrás de otra operación que se colgó con el lock tomado (RM3).
+const lockTimeout = 2 * time.Second
+
+// lockState toma el lock global del directorio de estado. No bloquea para
+// siempre: espera hasta lockTimeout y después falla.
 func lockState(dir string) (*os.File, error) {
 	f, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, fmt.Errorf("abrir el lock %s: %w", dir, err)
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		f.Close()
-		return nil, fmt.Errorf("tomar el lock %s: %w", dir, err)
+	deadline := time.Now().Add(lockTimeout)
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+			f.Close()
+			return nil, fmt.Errorf("tomar el lock %s: %w", dir, err)
+		}
+		if !time.Now().Before(deadline) {
+			f.Close()
+			return nil, fmt.Errorf("otra operación en curso en %s", dir)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
-	return f, nil
 }
 
 func unlockState(f *os.File) {

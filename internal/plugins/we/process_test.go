@@ -203,6 +203,34 @@ func TestStateDirPrecedencia(t *testing.T) {
 	}
 }
 
+func TestElLockTieneDeadline(t *testing.T) {
+	dir := estadoAislado(t)
+	// Otra "operación" se queda con el lock: `stop` no puede esperar para
+	// siempre.
+	f, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatalf("abrir el lock: %v", err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatalf("flock: %v", err)
+	}
+	defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
+
+	inicio := time.Now()
+	_, err = Stop([]string{"eDP-1"})
+	espera := time.Since(inicio)
+	if err == nil || !strings.Contains(err.Error(), "otra operación en curso") {
+		t.Fatalf("error = %v, quería el aviso de operación en curso", err)
+	}
+	if espera < lockTimeout {
+		t.Fatalf("volvió en %v: no respetó el deadline de %v", espera, lockTimeout)
+	}
+	if espera > lockTimeout+2*time.Second {
+		t.Fatalf("esperó %v: el deadline no acota la espera", espera)
+	}
+}
+
 func TestApplyLanzaYDejaPidfile(t *testing.T) {
 	stubMotorVivo(t)
 	dir := estadoAislado(t)
