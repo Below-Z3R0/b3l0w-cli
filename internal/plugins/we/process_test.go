@@ -496,6 +496,16 @@ func pidsDelGrupo(pgid int) []int {
 	return pids
 }
 
+func TestAncestrosIncluyenAlProcesoYSuPadre(t *testing.T) {
+	saltea := ancestorsDe(os.Getpid())
+	if !saltea[os.Getpid()] {
+		t.Fatalf("la cadena no incluye al propio proceso")
+	}
+	if ppid := os.Getppid(); ppid > 1 && !saltea[ppid] {
+		t.Fatalf("la cadena no incluye al padre (%d)", ppid)
+	}
+}
+
 func TestCmdlineHasBinarySoloMiraElEjecutable(t *testing.T) {
 	casos := []struct {
 		nombre string

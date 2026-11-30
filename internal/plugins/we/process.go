@@ -510,17 +510,52 @@ func cmdlineMatches(pid int, binary, output string) bool {
 	return false
 }
 
-// procPGID lee el grupo de procesos de /proc/<pid>/stat (campo 5).
-func procPGID(pid int) int {
+// procStatRest devuelve los campos de /proc/<pid>/stat posteriores a comm
+// (el campo 3 es el estado y de ahí en adelante sigue el orden de proc(5)).
+func procStatRest(pid int) []string {
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	if err != nil {
-		return 0
+		return nil
 	}
 	i := strings.LastIndex(string(b), ")")
 	if i < 0 {
+		return nil
+	}
+	return strings.Fields(string(b[i+1:]))
+}
+
+// procPPID lee el padre de /proc/<pid>/stat (campo 4).
+func procPPID(pid int) int {
+	fields := procStatRest(pid)
+	if len(fields) < 2 {
 		return 0
 	}
-	fields := strings.Fields(string(b[i+1:]))
+	ppid, err := strconv.Atoi(fields[1])
+	if err != nil {
+		return 0
+	}
+	return ppid
+}
+
+// ancestorsDe devuelve el pid y toda su cadena de PPID hasta 1. El barrido no
+// puede matar la shell que lo lanzó: su argv puede nombrar el motor (RA3).
+func ancestorsDe(pid int) map[int]bool {
+	out := map[int]bool{pid: true}
+	cur := pid
+	for i := 0; i < 64 && cur > 1; i++ {
+		ppid := procPPID(cur)
+		if ppid <= 0 || ppid == cur || out[ppid] {
+			break
+		}
+		out[ppid] = true
+		cur = ppid
+	}
+	return out
+}
+
+// procPGID lee el grupo de procesos de /proc/<pid>/stat (campo 5).
+func procPGID(pid int) int {
+	fields := procStatRest(pid)
 	if len(fields) < 3 {
 		return 0
 	}
@@ -880,11 +915,13 @@ func sweepMatching(dir string, shouldKill func(output string) bool) int {
 	if err != nil {
 		return 0
 	}
-	self := os.Getpid()
+	// self y su cadena de PPID: `we stop` corre dentro de una shell que puede
+	// nombrar el motor en su argv, y esa shell no se toca.
+	saltea := ancestorsDe(os.Getpid())
 	killed := 0
 	for _, e := range entries {
 		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid <= 1 || pid == self {
+		if err != nil || pid <= 1 || saltea[pid] {
 			continue
 		}
 		if markedByOtherState(pid, dir) {
