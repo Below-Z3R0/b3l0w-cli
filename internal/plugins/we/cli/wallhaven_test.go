@@ -214,6 +214,64 @@ func TestWallhavenSearchTypoNoEcoaElValor(t *testing.T) {
 	}
 }
 
+func TestWallhavenSearchValidaRes(t *testing.T) {
+	servidorCLI(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(fixtureCLI))
+	})
+	for _, malo := range []string{"19201080", "a,b", "1920x1080px", "xx", "12x", "123456x1080"} {
+		codigo, salida, errSalida := correr(t, "wallhaven", "search", "--res", malo)
+		if codigo != 1 {
+			t.Errorf("--res %q: código = %d, quería 1", malo, codigo)
+			continue
+		}
+		if !strings.Contains(errSalida, "--res inválido") {
+			t.Errorf("--res %q: stderr = %q, quería que nombre el flag", malo, errSalida)
+		}
+		if strings.TrimSpace(salida) != "" {
+			t.Errorf("--res %q: stdout = %q, quería nada", malo, salida)
+		}
+	}
+}
+
+func TestWallhavenSearchNormalizaLaResMayuscula(t *testing.T) {
+	var visto *url.URL
+	servidorCLI(t, func(w http.ResponseWriter, r *http.Request) {
+		visto = r.URL
+		w.Write([]byte(fixtureCLI))
+	})
+	codigo, _, errSalida := correr(t, "wallhaven", "search", "--res", "1920X1080", "--json")
+	if codigo != 0 {
+		t.Fatalf("código = %d, quería 0 (stderr: %s)", codigo, errSalida)
+	}
+	if visto == nil || !strings.Contains(visto.RawQuery, "atleast=1920x1080") {
+		t.Errorf("query = %v, quería atleast=1920x1080 normalizado", visto)
+	}
+}
+
+func TestWallhavenSearchResmodeSinRes(t *testing.T) {
+	servidorCLI(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(fixtureCLI))
+	})
+	for _, modo := range []string{"exact", "atleast"} {
+		codigo, salida, errSalida := correr(t, "wallhaven", "search", "--resmode", modo)
+		if codigo != 1 {
+			t.Errorf("--resmode %s sin --res: código = %d, quería 1", modo, codigo)
+			continue
+		}
+		if !strings.Contains(errSalida, "--resmode necesita --res") {
+			t.Errorf("--resmode %s: stderr = %q, quería el error de uso", modo, errSalida)
+		}
+		if strings.TrimSpace(salida) != "" {
+			t.Errorf("--resmode %s: stdout = %q, quería nada", modo, salida)
+		}
+	}
+	// Con --res sí pasa y el modo viaja.
+	codigo, _, errSalida := correr(t, "wallhaven", "search", "--resmode", "exact", "--res", "1920x1080", "--json")
+	if codigo != 0 {
+		t.Errorf("--resmode exact con --res: código = %d, quería 0 (stderr: %s)", codigo, errSalida)
+	}
+}
+
 func TestWallhavenSearchArgumentosInvalidos(t *testing.T) {
 	casos := []struct {
 		args   []string

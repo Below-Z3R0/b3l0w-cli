@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -40,6 +41,10 @@ Opciones:
 // producción acota los redirects y no manda la key a otro host (WB3).
 var clienteWallhaven we.HTTPDoer = we.NewWallhavenHTTPClient()
 
+// wallhavenResRE es la forma aceptada de `--res`: ANCHOxALTO con 2 a 5 dígitos
+// por lado (`x` o `X`; el CLI normaliza a minúsculas).
+var wallhavenResRE = regexp.MustCompile(`^\d{2,5}[xX]\d{2,5}$`)
+
 // flagName devuelve sólo el nombre del flag: un token desconocido con `=valor`
 // no puede ecoar el valor (que puede ser una API key) en un mensaje de error.
 func flagName(token string) string {
@@ -68,6 +73,7 @@ func cmdWallhaven(args []string) int {
 func cmdWallhavenSearch(args []string) int {
 	opts := we.WallhavenOptions{Page: 1}
 	asJSON := false
+	resmodeDado := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		// value lee el valor del flag actual; un token que empieza con "-" no es
@@ -147,7 +153,13 @@ func cmdWallhavenSearch(args []string) int {
 			if !ok {
 				return fail("--res necesita un valor")
 			}
-			opts.Res = v
+			// Sólo ANCHOxALTO. La biblioteca sanea igual, pero un `--res` con
+			// basura no puede llegar a la API como una resolución inventada
+			// (WB5); `1920X1080` se acepta y se normaliza a minúsculas.
+			if !wallhavenResRE.MatchString(v) {
+				return fail("--res inválido: %s (ANCHOxALTO, p.ej. 1920x1080)", v)
+			}
+			opts.Res = strings.ToLower(v)
 		case a == "--resmode" || strings.HasPrefix(a, "--resmode="):
 			v, ok := value()
 			if !ok {
@@ -157,6 +169,7 @@ func cmdWallhavenSearch(args []string) int {
 				return fail("--resmode inválido: %s (atleast|exact)", v)
 			}
 			opts.Resmode = v
+			resmodeDado = true
 		case a == "--ratios" || strings.HasPrefix(a, "--ratios="):
 			v, ok := value()
 			if !ok {
@@ -177,6 +190,10 @@ func cmdWallhavenSearch(args []string) int {
 			// mandar la credencial a stderr, que es lo que se guarda (WB1).
 			return fail("opción desconocida: %s", flagName(a))
 		}
+	}
+	// `--resmode` sin `--res` no filtra nada: sería un filtro fantasma (WI3).
+	if resmodeDado && opts.Res == "" {
+		return fail("--resmode necesita --res (p.ej. --res 1920x1080)")
 	}
 	// La key también puede venir del entorno; el flag manda.
 	if opts.APIKey == "" {
