@@ -663,7 +663,7 @@ func killGroupStragglers(pgid int, binary string) {
 	}
 	saltea := ancestorsDe(os.Getpid())
 	for _, pid := range procScan() {
-		if pid <= 1 || pid == pgid || saltea[pid] {
+		if pid <= 1 || saltea[pid] {
 			continue
 		}
 		if procPGID(pid) != pgid || !pidAlive(pid) {

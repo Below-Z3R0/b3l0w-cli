@@ -664,6 +664,48 @@ func TestAncestrosIncluyenAlProcesoYSuPadre(t *testing.T) {
 	if ppid := os.Getppid(); ppid > 1 && !saltea[ppid] {
 		t.Fatalf("la cadena no incluye al padre (%d)", ppid)
 	}
+	// El barrido tampoco los toca: `we stop` corre dentro de una shell que
+	// puede nombrar el motor en su argv (RA3).
+	estadoAislado(t)
+	aislarBarrido(t, os.Getpid(), os.Getppid())
+	if n, err := Sweep(nil); err != nil || n != 0 {
+		t.Fatalf("Sweep = %d, %v: barrió la cadena del propio proceso", n, err)
+	}
+}
+
+func TestLosStragglersSoloBajanAlBinario(t *testing.T) {
+	dir := t.TempDir()
+	hijo := filepath.Join(dir, "hijo.pid")
+	// Grupo con dos miembros: el líder (el script, que ES el binario) y un
+	// hermano que no lo es.
+	fakeScript(t, EngineBin, "#!/bin/sh\nsleep 300 &\necho $! > "+hijo+"\nsleep 300\n")
+	estadoAislado(t)
+
+	res, err := Apply(ApplyRequest{Kind: KindEngine, ID: "1", Output: "eDP-1"})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	child := esperarPid(t, hijo)
+	t.Cleanup(func() {
+		matarGrupo(t, res.PID)
+		matarGrupo(t, child)
+	})
+	if procPGID(child) != res.PID {
+		t.Fatalf("el hijo (%d) no está en el grupo del líder (%d)", child, res.PID)
+	}
+	aislarBarrido(t, res.PID, child)
+
+	killGroupStragglers(res.PID, EngineBin)
+	// El SIGKILL se ve en /proc en el siguiente tick: se espera al líder.
+	for i := 0; i < 100 && pidAlive(res.PID); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if pidAlive(res.PID) {
+		t.Fatalf("no bajó al miembro del grupo que es el binario")
+	}
+	if !pidAlive(child) {
+		t.Fatalf("bajó a un miembro del grupo que no es el binario (RA2)")
+	}
 }
 
 func TestCmdlineHasBinarySoloMiraElEjecutable(t *testing.T) {

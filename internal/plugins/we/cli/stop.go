@@ -12,7 +12,7 @@ import (
 // stopResponse es la forma del JSON de `we stop`: la lista va siempre, aunque
 // esté vacía, para que el plugin no tenga que distinguir `null` de `[]`.
 type stopResponse struct {
-	OK      bool          `json:"ok"`
+	OK      bool         `json:"ok"`
 	Stopped []we.Stopped `json:"stopped"`
 	// Swept son los procesos barridos sin pidfile: el barrido también baja
 	// huérfanos, y decirlo evita el "nada que detener" con el escritorio limpio
