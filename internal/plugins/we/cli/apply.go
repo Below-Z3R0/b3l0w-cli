@@ -23,13 +23,20 @@ func cmdApply(args []string) int {
 
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		value := func() (string, bool) {
+		// value lee el valor del flag actual. Un token que empieza con "-" no
+		// es un valor: `--output --json` no puede tomar --json como salida
+		// (BUG-4). Sólo --video-options acepta opciones de mpv con guion.
+		value := func(aceptaGuion bool) (string, bool) {
 			if _, after, found := strings.Cut(a, "="); found {
 				return after, true
 			}
 			if i+1 < len(args) {
+				siguiente := args[i+1]
+				if !aceptaGuion && strings.HasPrefix(siguiente, "-") {
+					return "", false
+				}
 				i++
-				return args[i], true
+				return siguiente, true
 			}
 			return "", false
 		}
@@ -40,7 +47,7 @@ func cmdApply(args []string) int {
 		case a == "--json":
 			asJSON = true
 		case a == "--kind" || strings.HasPrefix(a, "--kind="):
-			v, ok := value()
+			v, ok := value(false)
 			if !ok {
 				return fail("--kind necesita un valor")
 			}
@@ -50,25 +57,25 @@ func cmdApply(args []string) int {
 			}
 			req.Kind = kind
 		case a == "--id" || strings.HasPrefix(a, "--id="):
-			v, ok := value()
+			v, ok := value(false)
 			if !ok {
 				return fail("--id necesita un valor")
 			}
 			req.ID = v
 		case a == "--file" || strings.HasPrefix(a, "--file="):
-			v, ok := value()
+			v, ok := value(false)
 			if !ok {
 				return fail("--file necesita un valor")
 			}
 			req.File = v
 		case a == "--output" || strings.HasPrefix(a, "--output="):
-			v, ok := value()
+			v, ok := value(false)
 			if !ok {
 				return fail("--output necesita un valor")
 			}
 			req.Output = v
 		case a == "--opts" || strings.HasPrefix(a, "--opts="):
-			v, ok := value()
+			v, ok := value(false)
 			if !ok {
 				return fail("--opts necesita un objeto JSON")
 			}
@@ -78,7 +85,7 @@ func cmdApply(args []string) int {
 			}
 			req.Opts = opts
 		case a == "--props" || strings.HasPrefix(a, "--props="):
-			v, ok := value()
+			v, ok := value(false)
 			if !ok {
 				return fail("--props necesita un objeto JSON")
 			}
@@ -100,7 +107,7 @@ func cmdApply(args []string) int {
 		case a == "--no-video-hwdec":
 			req.Video.Hwdec = false
 		case a == "--video-options" || strings.HasPrefix(a, "--video-options="):
-			v, ok := value()
+			v, ok := value(true)
 			if !ok {
 				return fail("--video-options necesita un valor")
 			}

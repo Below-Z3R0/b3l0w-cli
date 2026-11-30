@@ -24,13 +24,20 @@ func cmdStatus(args []string) int {
 	asJSON := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		value := func() (string, bool) {
+		// value lee el valor del flag actual. Un token que empieza con "-" no
+		// es un valor: `--output --json` no puede tomar --json como salida
+		// (BUG-4). Sólo --video-options acepta opciones de mpv con guion.
+		value := func(aceptaGuion bool) (string, bool) {
 			if _, after, found := strings.Cut(a, "="); found {
 				return after, true
 			}
 			if i+1 < len(args) {
+				siguiente := args[i+1]
+				if !aceptaGuion && strings.HasPrefix(siguiente, "-") {
+					return "", false
+				}
 				i++
-				return args[i], true
+				return siguiente, true
 			}
 			return "", false
 		}
@@ -41,7 +48,7 @@ func cmdStatus(args []string) int {
 		case a == "--json":
 			asJSON = true
 		case a == "--output" || strings.HasPrefix(a, "--output="):
-			v, ok := value()
+			v, ok := value(false)
 			if !ok {
 				return fail("--output necesita un valor")
 			}
