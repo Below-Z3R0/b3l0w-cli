@@ -426,24 +426,44 @@ func asString(v any) string {
 func asInt64(v any) int64 {
 	switch t := v.(type) {
 	case float64:
-		if t > math.MaxInt64 || t < math.MinInt64 {
-			return 0
+		if n, ok := floatToInt64(t); ok {
+			return n
 		}
-		return int64(t)
 	case json.Number:
 		if n, err := t.Int64(); err == nil {
 			return n
+		}
+		if f, err := t.Float64(); err == nil {
+			if n, ok := floatToInt64(f); ok {
+				return n
+			}
 		}
 	case string:
 		s := strings.TrimSpace(t)
 		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
 			return n
 		}
-		if f, err := strconv.ParseFloat(s, 64); err == nil && f <= math.MaxInt64 && f >= math.MinInt64 {
-			return int64(f)
+		if f, err := strconv.ParseFloat(s, 64); err == nil {
+			if n, ok := floatToInt64(f); ok {
+				return n
+			}
 		}
 	}
 	return 0
+}
+
+// wallhavenInt64Limit es el primer entero que int64 no puede representar
+// (2^63). En float64 ese valor es exacto, así que la comparación con la
+// constante es la que evita el desborde de `int64(f)` (HW1).
+const wallhavenInt64Limit = 1 << 63
+
+// floatToInt64 convierte float a int64 sin desbordar: lo que no entra en el
+// rango es 0, nunca un negativo gigante.
+func floatToInt64(f float64) (int64, bool) {
+	if math.IsNaN(f) || f >= wallhavenInt64Limit || f < -wallhavenInt64Limit {
+		return 0, false
+	}
+	return int64(f), true
 }
 
 // thumbLarge saca thumbs.large si `thumbs` es un objeto; si no, no hay miniatura.
