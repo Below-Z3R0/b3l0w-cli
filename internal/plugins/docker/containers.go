@@ -36,6 +36,7 @@ type Container struct {
 	Service   string `json:"service"` // label com.docker.compose.service
 	Ports     []Port `json:"ports"`
 	HasShell  bool   `json:"hasShell"` // el plugin puede ofrecer "abrir shell"
+	Engine    string `json:"engine"`   // motor del que viene: docker | podman
 }
 
 // Image es una fila de `docker images`.
@@ -46,6 +47,7 @@ type Image struct {
 	Size       string `json:"size"`
 	CreatedAt  string `json:"createdAt"`
 	Dangling   bool   `json:"dangling"`
+	Engine     string `json:"engine"` // motor del que viene: docker | podman
 }
 
 // Volume es una fila de `docker volume ls`.
@@ -53,6 +55,7 @@ type Volume struct {
 	Name       string `json:"name"`
 	Driver     string `json:"driver"`
 	Mountpoint string `json:"mountpoint"`
+	Engine     string `json:"engine"` // motor del que viene: docker | podman
 }
 
 // Network es una fila de `docker network ls`.
@@ -62,20 +65,23 @@ type Network struct {
 	Driver  string `json:"driver"`
 	Scope   string `json:"scope"`
 	Builtin bool   `json:"builtin"`
+	Engine  string `json:"engine"` // motor del que viene: docker | podman
 }
 
-// Snapshot es todo lo que la UI necesita en una sola pasada.
+// Snapshot es todo lo que la UI necesita en una pasada.
 type Snapshot struct {
-	Containers []Container `json:"containers"`
-	Images     []Image     `json:"images"`
-	Volumes    []Volume    `json:"volumes"`
-	Networks   []Network   `json:"networks"`
-	Projects   []Project   `json:"projects"`
-	Running    int         `json:"running"`
-	Stopped    int         `json:"stopped"`
-	Unhealthy  int         `json:"unhealthy"`
-	At         int64       `json:"at"`
-	Error      string      `json:"error,omitempty"`
+	Containers []Container    `json:"containers"`
+	Images     []Image        `json:"images"`
+	Volumes    []Volume       `json:"volumes"`
+	Networks   []Network      `json:"networks"`
+	Projects   []Project      `json:"projects"`
+	Running    int            `json:"running"`
+	Stopped    int            `json:"stopped"`
+	Unhealthy  int            `json:"unhealthy"`
+	At         int64          `json:"at"`
+	Error      string         `json:"error,omitempty"`
+	Engine     string         `json:"engine"`  // motor del snapshot: docker | podman | all
+	Engines    []EngineStatus `json:"engines"` // estado de cada motor conocido
 }
 
 // Runner ejecuta un comando y devuelve stdout. Se inyecta para poder testear.
@@ -126,7 +132,14 @@ func (b *bufferSeguro) String() string {
 }
 
 func Exec(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	return execCon(ctx, "docker", args...)
+}
+
+// execCon ejecuta un binario cualquiera con el contrato de Exec: el mismo
+// manejo de stdout/stderr y el mismo tipo de error. Lo usa ExecBin para que
+// podman se comporte igual que docker.
+func execCon(ctx context.Context, bin string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, bin, args...)
 	var out, errOut bufferSeguro
 	cmd.Stdout = &out
 	cmd.Stderr = io.MultiWriter(&out, &errOut)

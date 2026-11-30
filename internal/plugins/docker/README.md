@@ -33,12 +33,44 @@ si el runner es `nil`, y todas las funciones pasan por ahí. Antes el
 contrato era desigual: tres lo chequeaban (`ComposeAction`, `Events`,
 `GetInfo`) y las demás reventaban con un panic. Ahora es el mismo en todas.
 
-**El CLI**: `cli/root.go` tiene un `var runner docker.Runner = docker.Exec`.
-Los tests lo reemplazan por una func falsa para probar el despacho de
-subcomandos sin Docker. Los dos comandos que siguen logs en vivo
-(`logs-follow`, `logs-stream`) no usan el runner: necesitan el proceso real
-y su stdout conectado a la terminal, así que se prueban con un script
-`docker` falso en el `PATH`.
+**El CLI**: `cli/root.go` tiene un `var runner docker.Runner = docker.Exec` y un
+`runnerPodman` para el otro motor. Los tests los reemplazan por funcs falsas para probar el
+despacho de subcomandos sin Docker. Los dos comandos que siguen logs en vivo
+(`logs-follow`, `logs-stream`) no usan el runner: necesitan el proceso real y su stdout
+conectado a la terminal, así que se prueban con un script `docker` falso en el `PATH`.
+
+## Motores: Docker y Podman
+
+El módulo habla con los dos motores con el mismo código. Lo que cambia es el binario que se
+ejecuta, no el contrato de cada comando.
+
+| Pieza | Qué hace |
+|---|---|
+| `Engine{Name, Bin}` | Identifica un motor; `Known()` devuelve Docker primero |
+| `ExecBin(bin)` | Runner atado a un binario (mismo contrato que `Exec`) |
+| `Available(engine)` | Mira el `PATH`; no lanza procesos |
+| `EstadoDe` / `Detect` | Piden `version --format '{{json .}}'` y devuelven `EngineStatus` |
+| `CollectEngine` | Snapshot de un motor, con `engine` en cada recurso |
+| `MergeSnapshots` | Junta los snapshots de varios motores en uno |
+
+El flag `--engine=auto|docker|podman|all` (default `auto`) se saca de cualquier posición en
+`cli/root.go`. `auto` usa el primer motor disponible, Docker primero. `all` es **sólo para
+lectura** y **sólo para `snapshot`**: una acción exige un motor concreto, porque un id de un
+motor no sirve en el otro.
+
+```console
+$ b3l0w docker snapshot --engine=podman --json
+$ b3l0w docker snapshot --engine=all --json    # cada recurso trae su "engine"
+$ b3l0w docker start web --engine=podman
+```
+
+**Compose**: sale por el binario elegido (`docker compose` / `podman compose`). Podman
+delega en un provider externo (`docker-compose` o `podman-compose`) y, para stacks reales,
+necesita `DOCKER_HOST` apuntando a su socket (`$XDG_RUNTIME_DIR/podman/podman.sock`). No se
+lee ni se configura desde el módulo: se documenta y se verifica con un stack real.
+
+**Storage**: Docker y Podman no lo comparten. Migrar imágenes es `save`/`load` y los
+volúmenes se copian; el módulo no lo hace.
 
 **`AllowedActions` es una barrera real**: el CLI consulta la lista antes de
 correr cualquier subcomando que mute estado (`comandosMutantes` en
@@ -74,9 +106,16 @@ código 2 **sin llamar a docker**.
 ```json
 {
   "containers": [], "images": [], "volumes": [], "networks": [], "projects": [],
-  "running": 0, "stopped": 0, "unhealthy": 0, "at": 1700000000
+  "running": 0, "stopped": 0, "unhealthy": 0, "at": 1700000000,
+  "engine": "docker",
+  "engines": [{"name": "docker", "version": "29.10.1", "available": true},
+              {"name": "podman", "version": "6.2.1", "available": true}]
 }
 ```
+
+`engine` es el motor del snapshot (`docker`, `podman` o `all`). `engines` es el estado de
+cada motor conocido: `available` mira el `PATH` y `version` es la que respondió (vacía si no
+respondió). Con `--engine=all` las listas se concatenan y cada recurso conserva su `engine`.
 
 Las listas son **vacías, nunca `null`**: el plugin Luau hace
 `#payload.containers` y un `null` explota ahí. Por eso `Collect` sólo
@@ -93,7 +132,7 @@ struct desde tres goroutines es una carrera aunque los campos sean distintos
 `ID` corto (12 chars), `Name` (sin la coma de los alias de red), `Image`,
 `State` (`running`/`exited`/`paused`/`created`), `Status`, `Health`
 (`healthy`/`unhealthy`/`starting`), `Uptime`, `Project` y `Service` (de las
-labels de compose), `Ports` y `HasShell`.
+labels de compose), `Ports`, `HasShell` y `Engine` (`docker`/`podman`).
 
 - La salud sale del `Status` cuando `docker ps` no trae `HealthStatus`:
   `Up 3 hours (healthy)` → `healthy`.
@@ -113,6 +152,11 @@ tiene `URL` porque no se abre desde el navegador.
 
 Las IPv6 vienen como `[::]:8080->80/tcp`: la IP conserva los dos puntos pero
 pierde los corchetes.
+
+Un **rango** (`127.0.0.1:6333-6334->6333-6334/tcp`) se expande a un `Port` por par. Si los
+dos tramos miden lo mismo, el mapeo es 1:1 y cada puerto lleva su `URL`; si miden distinto,
+se usa el arranque de cada tramo y no se inventa el resto. Antes el rango salía como lista
+vacía porque `atoi("6333-6334")` falla.
 
 ### `Inspect`
 

@@ -92,9 +92,33 @@ esperaba, en vez de devolver vacío en silencio.
 | `TestParsePortsIPv4YIPv6NoSeDuplican` | `"0.0.0.0:8080->80/tcp, [::]:8080->80/tcp"` ⇒ **un** puerto, y **gana el primero que apareció** (`0.0.0.0`). |
 | `TestParsePortsUDP` | El proto sale del sufijo: `udp`. |
 | `TestParsePortsOrdenaPorPuertoDeHost` | El resultado viene ordenado por puerto de host (80, 443, 9000). |
-| `TestParsePortsSalidaVacia` | Sin puertos ⇒ **`nil`** (fixture que fija el contrato del `null` del JSON, ver `bugs.md` D14). |
+| `TestParsePortsSalidaVacia` | Sin puertos ⇒ **lista vacía, nunca `nil`** (el plugin hace `#payload.ports`; ver `bugs.md` D14). |
 | `TestParsePortsDescartaLoRoto` | Un puerto sin número de contenedor se **descarta** sin romper la fila. |
 | `TestParsePortsSoloInternoNoTieneURL` | `"80/tcp"` ⇒ `URL` vacío y `HostPort` 0: no se abre desde el navegador. |
+| `TestParsePortsExpandeRangos` | `"127.0.0.1:6333-6334->6333-6334/tcp"` ⇒ **2 puertos** 1:1 (6333 y 6334), con IP y URL cada uno (B1). |
+| `TestParsePortsRangoDeDistintoLargo` | `"127.0.0.1:7000-7002->80/tcp"` ⇒ sólo `7000→80`, **sin URL**: no se inventa el resto del tramo. |
+| `TestParsePortsRangoInterno` | `"5000-5001/tcp"` ⇒ 2 puertos internos, `HostPort` 0 y sin URL. |
+
+## `engine_test.go` — motor doble
+
+| Test | Contrato que fija |
+|---|---|
+| `TestDetectVeLosDosMotores` | `Detect` sondea los dos binarios y devuelve Docker primero, con su versión. Podman sin servidor usa la del cliente. |
+| `TestDetectMotorAusenteNoEsError` | Un motor que no está en el `PATH` sale `available:false` y sin versión; no es un error. |
+| `TestEstadoDeSinRunnerSoloMiraElPath` | Sin runner no se lanza nada: sólo se consulta el `PATH`. |
+| `TestVersionDePrefiereElServidor` | `versionDe` toma `Server.Version`, cae a `Client.Version` y tolera ruido antes del JSON. |
+| `TestCollectEngineEtiquetaCadaRecurso` | `CollectEngine` pone `engine` en el root y en contenedores, imágenes, volúmenes y redes; `Engines` no queda `nil`. |
+| `TestMergeSnapshotsConservaElMotor` | `MergeSnapshots` concatena listas, suma contadores y **no pierde** el motor de cada recurso. |
+
+## `cli/engine_test.go` — el flag `--engine`
+
+| Test | Contrato que fija |
+|---|---|
+| `TestSacarMotorEnCualquierPosicion` | `--engine=podman` y `--engine podman` se sacan de cualquier posición; sin valor queda `""` para que el resolver explique. |
+| `TestResolverMotor` | `auto` (primer motor), `docker`, `podman`, `all` (sólo lectura) e inválido (error). |
+| `TestSnapshotPorMotorUsaSuRunner` | `snapshot --engine=podman` usa el runner de Podman y el JSON sale con `"engine":"podman"`. |
+| `TestEngineTodosSoloEnSnapshot` | `--engine=all` en una acción (`start`) devuelve 2 sin llamar al motor. |
+| `TestEngineInvalidoDevuelveDos` | Un motor desconocido devuelve 2 y el error en stderr. |
 
 ## `inspect_test.go` — `docker inspect`
 

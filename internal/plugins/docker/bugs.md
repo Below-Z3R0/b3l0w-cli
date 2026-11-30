@@ -1586,3 +1586,47 @@ no trae código, se calcula del texto (`exit status N`).
 ## Descartados
 
 Ninguno. Los 21 hallazgos se reprodujeron y se arreglaron.
+
+---
+
+## Adenda 2026-11-30 — motor doble
+
+| ID | Sev | Archivo:línea | Síntoma | Estado |
+|---|---|---|---|---|
+| B1 | ALTO | `ports.go:43` | `ParsePorts` descartaba los **rangos**: `127.0.0.1:6333-6334->6333-6334/tcp` salía como lista vacía (`atoi("6333-6334")` = 0) | arreglado |
+| B2 | ALTO (deploy) | `~/.local/lib/b3l0w/plugins/b3l0w-docker` | La extensión instalada era del 4-nov y los 21 arreglos son del 20-nov: la máquina corría código pre-fix | operativo |
+
+### B1 — Los rangos de puertos no existían
+
+**Reproducción.** Con `argos-qdrant` corriendo y publicando `6333-6334`:
+
+```console
+$ /tmp/b3l0w-docker snapshot --json | python3 -c '...'
+argos-qdrant -> []          # con dos puertos publicados
+```
+
+`atoi("6333-6334")` devuelve 0, `if container == 0 { continue }` descarta el tramo entero.
+
+**Arreglo.** `rangoPuertos` + `parseRango` + `parseHost`: un `Port` por par cuando los
+tramos miden lo mismo (con URL por puerto); si miden distinto, sólo el arranque, sin inventar
+el resto. El caso interno (`5000-5001/tcp`) también se expande.
+
+**Test.** `TestParsePortsExpandeRangos`, `TestParsePortsRangoDeDistintoLargo`,
+`TestParsePortsRangoInterno` (paquete). El snapshot real de `argos-qdrant` devuelve 6333 y
+6334 con su URL.
+
+### B2 — La extensión instalada no era la del repo
+
+**Síntoma.** `b3l0w docker snapshot` devolvía `"ports": null`, un bug ya corregido en
+`ad705a1` (20-nov), porque `b3l0w <ext>` despacha a
+`~/.local/lib/b3l0w/plugins/b3l0w-docker` (4-nov).
+
+**Arreglo.** Rebuild de la extensión desde el módulo y verificación del mtime antes de
+auditar comportamiento. No es un bug del código: es del ciclo de instalación.
+
+```bash
+go build -o /tmp/b3l0w-docker ./cmd/b3l0w-docker
+/tmp/b3l0w-docker snapshot --json | python3 -m json.tool >/dev/null
+stat -c '%y' ~/.local/lib/b3l0w/plugins/b3l0w-docker
+```
+

@@ -149,3 +149,54 @@ func TestParsePortsSoloInternoNoTieneURL(t *testing.T) {
 		t.Errorf("HostPort = %d, quería 0", ports[0].HostPort)
 	}
 }
+
+// B1: un rango publicado se expandía a nada porque atoi("6333-6334") falla.
+func TestParsePortsExpandeRangos(t *testing.T) {
+	ports := ParsePorts("127.0.0.1:6333-6334->6333-6334/tcp")
+	if len(ports) != 2 {
+		t.Fatalf("esperaba 2 puertos, obtuve %d: %+v", len(ports), ports)
+	}
+	if ports[0].HostPort != 6333 || ports[0].Container != 6333 {
+		t.Errorf("primer par mal: %+v", ports[0])
+	}
+	if ports[1].HostPort != 6334 || ports[1].Container != 6334 {
+		t.Errorf("segundo par mal: %+v", ports[1])
+	}
+	if ports[0].HostIP != "127.0.0.1" {
+		t.Errorf("HostIP = %q, quería 127.0.0.1", ports[0].HostIP)
+	}
+	if ports[0].URL != "http://localhost:6333" || ports[1].URL != "http://localhost:6334" {
+		t.Errorf("URL de rango mal: %+v", ports)
+	}
+}
+
+func TestParsePortsRangoDeDistintoLargo(t *testing.T) {
+	// 7000-7002 en el host contra un solo puerto interno: sólo el inicio
+	// del mapeo es real; inventar 7001->81 sería mentir.
+	ports := ParsePorts("127.0.0.1:7000-7002->80/tcp")
+	if len(ports) != 1 {
+		t.Fatalf("esperaba 1 puerto, obtuve %d: %+v", len(ports), ports)
+	}
+	if ports[0].HostPort != 7000 || ports[0].Container != 80 {
+		t.Errorf("par mal: %+v", ports[0])
+	}
+	if ports[0].URL != "" {
+		t.Errorf("URL = %q: con largos distintos no hay 1:1", ports[0].URL)
+	}
+}
+
+func TestParsePortsRangoInterno(t *testing.T) {
+	// Sin publicación en el host: cada puerto del tramo, sin URL.
+	ports := ParsePorts("5000-5001/tcp")
+	if len(ports) != 2 {
+		t.Fatalf("esperaba 2, obtuve %d: %+v", len(ports), ports)
+	}
+	for _, port := range ports {
+		if port.HostPort != 0 || port.URL != "" {
+			t.Errorf("no debería tener host ni URL: %+v", port)
+		}
+	}
+	if ports[0].Container != 5000 || ports[1].Container != 5001 {
+		t.Errorf("tramo mal: %+v", ports)
+	}
+}
