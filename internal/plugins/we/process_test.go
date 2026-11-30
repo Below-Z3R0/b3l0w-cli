@@ -256,12 +256,12 @@ func TestApplyLanzaYDejaPidfile(t *testing.T) {
 		t.Fatalf("no hay log: %v", err)
 	}
 
-	stopped, err := Stop([]string{"eDP-1"})
+	baja, err := Stop([]string{"eDP-1"})
 	if err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	if len(stopped) != 1 || stopped[0].PID != res.PID || stopped[0].Output != "eDP-1" {
-		t.Fatalf("stopped = %+v", stopped)
+	if len(baja.Stopped) != 1 || baja.Stopped[0].PID != res.PID || baja.Stopped[0].Output != "eDP-1" {
+		t.Fatalf("stopped = %+v", baja.Stopped)
 	}
 	if pidAlive(res.PID) {
 		t.Fatalf("el pid %d sigue vivo tras stop", res.PID)
@@ -295,12 +295,12 @@ func TestPidfileViejoNoAdoptaUnPidReciclado(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].Alive {
 		t.Fatalf("status = %+v, %v: un starttime distinto no es el proceso anterior", items, err)
 	}
-	stopped, err := Stop([]string{"eDP-1"})
+	baja, err := Stop([]string{"eDP-1"})
 	if err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	if len(stopped) != 0 {
-		t.Fatalf("stop adoptó el pidfile viejo: %+v", stopped)
+	if len(baja.Stopped) != 0 {
+		t.Fatalf("stop adoptó el pidfile viejo: %+v", baja.Stopped)
 	}
 	if !pidAlive(res.PID) {
 		t.Fatalf("mató un proceso que no era el del pidfile")
@@ -467,15 +467,45 @@ func TestStopSinSalidasBajaTodo(t *testing.T) {
 	// El barrido ve sólo estos dos: nada del /proc del usuario.
 	aislarBarrido(t, a.PID, b.PID)
 
-	stopped, err := Stop(nil)
+	baja, err := Stop(nil)
 	if err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	if len(stopped) != 2 {
-		t.Fatalf("stopped = %+v, quería dos bajas", stopped)
+	if len(baja.Stopped) != 2 {
+		t.Fatalf("stopped = %+v, quería dos bajas", baja.Stopped)
 	}
 	if pidAlive(a.PID) || pidAlive(b.PID) {
 		t.Fatalf("quedó un proceso vivo")
+	}
+}
+
+func TestStopCuentaLosBarridos(t *testing.T) {
+	stubMotorVivo(t)
+	estadoAislado(t)
+	path, err := exec.LookPath(EngineBin)
+	if err != nil {
+		t.Fatalf("stub en PATH: %v", err)
+	}
+	// Un motor sin pidfile (huérfano de otra versión): lo baja el barrido.
+	cmd := exec.Command(path, "--screen-root", "DP-9", "--bg", "1")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("lanzar el huérfano: %v", err)
+	}
+	pid := cmd.Process.Pid
+	t.Cleanup(func() { matarGrupo(t, pid) })
+	_ = cmd.Process.Release()
+	aislarBarrido(t, pid)
+
+	baja, err := Stop(nil)
+	if err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if len(baja.Stopped) != 0 || baja.Swept != 1 {
+		t.Fatalf("baja = %+v: quería 0 con pidfile y 1 barrido", baja)
+	}
+	if pidAlive(pid) {
+		t.Fatalf("el huérfano %d sigue vivo", pid)
 	}
 }
 
@@ -626,12 +656,12 @@ func TestStopNoMataUnPidAjeno(t *testing.T) {
 	if err := writeState(dir, st); err != nil {
 		t.Fatalf("writeState: %v", err)
 	}
-	stopped, err := Stop([]string{"eDP-1"})
+	baja, err := Stop([]string{"eDP-1"})
 	if err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	if len(stopped) != 0 {
-		t.Fatalf("stopped = %+v: no puede matar el propio proceso", stopped)
+	if len(baja.Stopped) != 0 {
+		t.Fatalf("stopped = %+v: no puede matar el propio proceso", baja.Stopped)
 	}
 	if _, err := os.Stat(pidPath(dir, "eDP-1")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("el pidfile tenía que borrarse")

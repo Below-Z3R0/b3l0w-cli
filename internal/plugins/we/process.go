@@ -828,28 +828,37 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 	return res, nil
 }
 
+// StopResult es el resultado de una baja: las salidas que tenían pidfile y
+// cuántos procesos se barrieron sin pidfile (RB1).
+type StopResult struct {
+	Stopped []Stopped
+	Swept   int
+}
+
 // Stop baja los procesos de las salidas pedidas; sin salidas baja todos los
 // pidfiles y barre los huérfanos.
-func Stop(outputs []string) ([]Stopped, error) {
+func Stop(outputs []string) (StopResult, error) {
+	res := StopResult{Stopped: make([]Stopped, 0)}
 	dir, err := StateDir()
 	if err != nil {
-		return nil, err
+		return res, err
 	}
 	lock, err := lockState(dir)
 	if err != nil {
-		return nil, err
+		return res, err
 	}
 	defer unlockState(lock)
 	return stopInDir(dir, outputs)
 }
 
 // stopInDir es Stop con el lock ya tomado: lo comparte Apply.
-func stopInDir(dir string, outputs []string) ([]Stopped, error) {
+func stopInDir(dir string, outputs []string) (StopResult, error) {
+	res := StopResult{Stopped: make([]Stopped, 0)}
 	targets := make([]ProcState, 0, 4)
 	if len(outputs) == 0 {
 		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("leer %s: %w", dir, err)
+			return res, fmt.Errorf("leer %s: %w", dir, err)
 		}
 		for _, e := range entries {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
@@ -875,11 +884,10 @@ func stopInDir(dir string, outputs []string) ([]Stopped, error) {
 		}
 	}
 
-	stopped := make([]Stopped, 0, len(targets))
 	for _, st := range targets {
 		if st.PID > 1 && st.PID != os.Getpid() && cmdlineMatches(st) {
 			terminateGroup(st.PID, st.Binary)
-			stopped = append(stopped, Stopped{Output: st.Output, PID: st.PID, ID: st.ID})
+			res.Stopped = append(res.Stopped, Stopped{Output: st.Output, PID: st.PID, ID: st.ID})
 		}
 		_ = os.Remove(pidPath(dir, st.Output))
 	}
@@ -895,8 +903,8 @@ func stopInDir(dir string, outputs []string) ([]Stopped, error) {
 		}
 		kill = func(output string) bool { return want[output] }
 	}
-	sweepMatching(dir, kill)
-	return stopped, nil
+	res.Swept = sweepMatching(dir, kill)
+	return res, nil
 }
 
 // Sweep mata los motores y reproductores cuyos salidas NO están en keep. Es la

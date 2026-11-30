@@ -12,8 +12,12 @@ import (
 // stopResponse es la forma del JSON de `we stop`: la lista va siempre, aunque
 // esté vacía, para que el plugin no tenga que distinguir `null` de `[]`.
 type stopResponse struct {
-	OK      bool         `json:"ok"`
+	OK      bool          `json:"ok"`
 	Stopped []we.Stopped `json:"stopped"`
+	// Swept son los procesos barridos sin pidfile: el barrido también baja
+	// huérfanos, y decirlo evita el "nada que detener" con el escritorio limpio
+	// a costa de haber matado N procesos (RB1).
+	Swept int `json:"swept"`
 }
 
 // cmdStop baja los procesos de las salidas pedidas.
@@ -53,26 +57,30 @@ func cmdStop(args []string) int {
 		}
 	}
 
-	stopped, err := we.Stop(outputs)
+	res, err := we.Stop(outputs)
 	if err != nil {
 		return fail("%v", err)
 	}
+	stopped := res.Stopped
 	if stopped == nil {
 		stopped = make([]we.Stopped, 0)
 	}
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
-		if err := enc.Encode(stopResponse{OK: true, Stopped: stopped}); err != nil {
+		if err := enc.Encode(stopResponse{OK: true, Stopped: stopped, Swept: res.Swept}); err != nil {
 			return fail("serializar: %v", err)
 		}
 		return 0
 	}
-	if len(stopped) == 0 {
+	if len(stopped) == 0 && res.Swept == 0 {
 		fmt.Println("nada que detener")
 		return 0
 	}
 	for _, st := range stopped {
 		fmt.Printf("detenido %s (pid %d)\n", st.Output, st.PID)
+	}
+	if res.Swept > 0 {
+		fmt.Printf("barridos %d sin pidfile\n", res.Swept)
 	}
 	return 0
 }

@@ -9,8 +9,10 @@ import (
 	"github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we"
 )
 
-// statusResponse es la forma del JSON de `we status`.
+// statusResponse es la forma del JSON de `we status`. `ok` es aditivo y va
+// siempre: distingue "corrí y no hay nada" de "no pude leer el estado" (RB4).
 type statusResponse struct {
+	OK    bool            `json:"ok"`
 	Items []we.ProcStatus `json:"items"`
 }
 
@@ -58,7 +60,7 @@ func cmdStatus(args []string) int {
 	}
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
-		if err := enc.Encode(statusResponse{Items: items}); err != nil {
+		if err := enc.Encode(statusResponse{OK: true, Items: items}); err != nil {
 			return fail("serializar: %v", err)
 		}
 		return 0

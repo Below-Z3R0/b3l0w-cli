@@ -213,7 +213,7 @@ func TestStatusYStopCiclo(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("status: exit = %d, stderr = %s", code, errOut)
 	}
-	if strings.TrimSpace(out) != `{"items":[]}` {
+	if strings.TrimSpace(out) != `{"ok":true,"items":[]}` {
 		t.Fatalf("status final = %q, quería items vacíos", out)
 	}
 }
@@ -221,11 +221,11 @@ func TestStatusYStopCiclo(t *testing.T) {
 func TestStatusYStopVaciosSerializanListas(t *testing.T) {
 	estadoTemporal(t)
 	code, out, errOut := correr(t, "status", "--json")
-	if code != 0 || strings.TrimSpace(out) != `{"items":[]}` {
+	if code != 0 || strings.TrimSpace(out) != `{"ok":true,"items":[]}` {
 		t.Fatalf("status: exit = %d, out = %q, stderr = %q", code, out, errOut)
 	}
 	code, out, errOut = correr(t, "stop", "--json")
-	if code != 0 || strings.TrimSpace(out) != `{"ok":true,"stopped":[]}` {
+	if code != 0 || strings.TrimSpace(out) != `{"ok":true,"stopped":[],"swept":0}` {
 		t.Fatalf("stop: exit = %d, out = %q, stderr = %q", code, out, errOut)
 	}
 }
