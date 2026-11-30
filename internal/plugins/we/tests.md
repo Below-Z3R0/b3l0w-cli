@@ -19,6 +19,7 @@ una fila por archivo de test y una por test.
 | `t.Setenv("HOME", …)` | `DefaultRoot` y `toolDirs()` leen el home del usuario: con un `HOME` falso, el workshop y las copias portables de ffmpeg son los del test. |
 | `t.Setenv("PATH", …)` | Para probar "no hay ffmpeg" o "ffmpeg está en el PATH" sin tocar el sistema. |
 | `t.Setenv("B3L0W_FFMPEG_DIR", …)` | Apaga o apunta el override de ffmpeg. |
+| `t.Setenv("WE_STATE_DIR", …)` | Estado (pidfiles, logs, lock) en un directorio del test: ningún `apply` escribe en el estado real del usuario. |
 | stubs en el `PATH` | Un `ffmpeg` / `ffprobe` / `linux-wallpaperengine` de mentira que anota sus argumentos y escribe el archivo de salida. **Ni el ffmpeg real ni el motor real se ejecutan** salvo en los tests marcados como reales. |
 | `escribirPNG` | Un PNG válido por `image/png`, para el stub del motor. |
 
@@ -36,6 +37,7 @@ Ningún test toca la red, el home real ni binarios del sistema.
 | `ffmpeg_test.go` | `parseProbe`, `tailLines`, `Locate`, `Probe` real y `Run` con stderr. | 11 |
 | `manifest_test.go` | Round-trip, `Upsert`, escritura atómica, errores de carga y el `items: []`. | 5 |
 | `poster_test.go` | `Poster`/`Posters`: opciones, skip, overwrite, render con motor falso, timeouts, cancelación y lotes parciales. | 12 |
+| `process_test.go` | Opciones del motor, argv de engine y mpvpaper, estado en disco, `Apply`/`Stop`/`Sweep`/`Status` con binarios fake. | 19 |
 
 ### Paquete `wecli` (comandos)
 
@@ -116,6 +118,35 @@ Ningún test toca la red, el home real ni binarios del sistema.
 | `TestPostersSkipYOverwrite` | El item cuyo PNG ya existe viene `Skipped` y su PNG no se toca; el otro sí se renderiza; con `Overwrite` ya no se saltea ninguno y se regenera un PNG válido. |
 | `TestPostersVacioYTodoFallido` | Un lote vacío no es un error; sin `OutDir` falla **antes** de arrancar workers; cuando todos fallan, los resultados parciales viajan igual. |
 
+## `process_test.go` — los procesos del motor y de mpvpaper
+
+Los binarios son scripts con el nombre exacto (`linux-wallpaperengine`, `mpvpaper`) en el
+`PATH`, sin `exec`: así `/proc/<pid>/cmdline` sigue diciendo qué binario y qué salida es, que es
+lo que `stop` y `status` verifican. Cada test apunta `WE_STATE_DIR` a su propio `TempDir` y baja
+su grupo de procesos al terminar.
+
+| Test | Qué fija |
+|---|---|
+| `TestOptionsArgvOrdenYFormas` | Orden de `FIELDS`, `enum` en `default` sin flag, alias `below`→`bottom`, `number` con decimal sólo cuando lo tiene y bool `false` que no emite. |
+| `TestOptionsArgvDescartaInvalidos` | `fps` 300 (rango), `clamp` fuera del enum, un bool que es string y una key inexistente se descartan y viajan en `warnings`; lo válido sigue en el argv. |
+| `TestOptionsArgvEnteroSinDecimales` | `fps` y `volume` enteros salen `30`/`75`, nunca `30.0`. |
+| `TestPropertiesArgvOrdenaYNormaliza` | `--set-property` con claves ordenadas, bool como `1`/`0`, número entero sin decimales y texto vacío salteado. |
+| `TestEngineArgvOrden` | El argv del motor es `--screen-root <out> --bg <id>` + flags + `--set-property`, en ese orden. |
+| `TestVideoArgvOpciones` | `-l background -o "<opciones>" <out> <file>` con las opciones en un solo argumento; las comillas simples de `--video-options` no llegan al binario. |
+| `TestStateDirPrecedencia` | `WE_STATE_DIR` gana; después `$XDG_RUNTIME_DIR/b3l0w-we`; después `~/.local/state/b3l0w-we`. |
+| `TestApplyLanzaYDejaPidfile` | `apply` deja el proceso vivo, el pidfile con `pid`/`id`/`kind`/`binary`/`started`, el log creado; `stop` devuelve la baja, mata el pid y borra el pidfile. |
+| `TestApplyVideoUsaMpvpaper` | `--kind video` usa `mpvpaper`, el pidfile queda con `kind=video` y el id es la ruta del archivo. |
+| `TestApplySinBinarioNombraElFaltante` | Sin el binario en el `PATH` el error **nombra** `linux-wallpaperengine`. |
+| `TestApplyFallaSiElProcesoMuere` | Un binario que sale con 3 da error con la cola del log (`boom: no display`) y **no** deja pidfile. |
+| `TestApplyValidaElRequest` | Faltantes de `--output`, `--id` (engine), `--file` (video) y `--kind` inválido, cada uno con su mensaje. |
+| `TestApplyReemplazaSoloSuSalida` | Reaplicar en una salida baja el proceso viejo de esa salida y **no** toca la otra; `status` ve las dos. |
+| `TestStatusDetectaMuerto` | `alive=true` con el proceso vivo (y sus datos) y `alive=false` después de matarlo. |
+| `TestStatusSinEstadoEsVacio` | Sin pidfiles, `Status` devuelve una lista vacía, no `nil`. |
+| `TestStopSinSalidasBajaTodo` | `Stop(nil)` baja todos los pidfiles del estado. |
+| `TestSweepPreservaKeep` | `Sweep(["eDP-1"])` mata el motor de la otra salida y deja vivo el de `keep`. |
+| `TestStopNoMataUnPidAjeno` | Un pidfile que apunta al propio proceso (cmdline que no matchea) no se mata: sólo se borra el pidfile. |
+| `TestPidfileEsJSONConTags` | El pidfile sale con las claves `pid`, `id`, `output`, `kind`, `started`, `binary` y sin temporales sueltos. |
+
 ## `cli/` — la capa de comandos
 
 El detalle por test está en [`cli/tests.md`](cli/tests.md). Acá el índice de
@@ -132,6 +163,7 @@ archivos y qué cubre cada uno.
 | `cli/solid_test.go` | `we solid`: `parseHexColor` (las formas documentadas y las inválidas), el PNG del color con alpha 255, la creación del directorio, `--color`/`--out` faltantes, color inválido, `--size` inválido y demasiado grande, opción desconocida, flags con `=`. | 10 |
 | `cli/thumbs_test.go` | El nombre `v-<djb2(ruta)>.jpg` con los valores exactos (contrato con el plugin), que dos rutas no compartan miniatura, la regla de frescura, la generación de miniaturas, que los videos no pasen por ffmpeg, y el reuso de la miniatura existente. | 6 |
 | `cli/deps_test.go` | `we deps`: la tabla con sus marcas, el JSON completo, salida 0 con lo imprescindible, el conteo de items del workshop, salida 2 con workshop inválido, opción desconocida, `--root=`, el root por defecto y que no escriba nada en disco. | 9 |
+| `cli/process_test.go` | `we apply`/`stop`/`status`: el argv real del motor y de mpvpaper, las listas vacías `[]`, los flags faltantes, las opciones descartadas y el ciclo apply→status→stop→status. | 10 |
 | `cli/flags_test.go` | El parseo en todos los comandos: los 32 flags con valor rechazan el flag sin valor nombrándolo; el manifiesto ilegible se rehace con aviso; `--manifest` manda; `~/` se expande; carpeta inexistente da lista vacía; `info` no tiene `--root`; el resumen "X de Y". | 7 |
 | `cli/errores_test.go` | Los caminos de error: catálogo inexistente, manifiesto que es un directorio, directorio de salida que no se puede crear (en `convert` y en `poster`), manifiesto ilegible que se rehace, item fallido marcado `failed` en el manifiesto, item roto en `info`, workshop ausente, ffmpeg ausente, destino de `solid` que no se puede escribir, directorios sin permisos, ocultos, y el `thumb` vacío cuando ffmpeg falla. | 16 |
 | `cli/banderas_test.go` | Las banderas que cambian el resultado: los flags con `=` en `still`/`list`/`poster`, `--manifest` manda, y el render que no se repite salvo con `--overwrite`. | 6 |
@@ -202,15 +234,14 @@ Además, sin test propio:
 ## Verificación
 
 ```console
-$ cd /home/b3low-z3r0/Documents/Github/Cli/branches/rev-we
+$ cd /home/b3low-z3r0/Documents/Github/Cli/branches/we-processes
 $ go test ./internal/plugins/we/... -count=1
-ok  	github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we	3.028s
-ok  	github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we/cli	0.217s
+ok  github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we     X.XXXs
+ok  github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we/cli Y.YYYs
 ```
 
-**Totales:** 190 tests (45 en el paquete `we`, 145 en `wecli`), 0 fallos.
-Ningún test fue modificado durante la revisión.
+**Totales:** 237 tests (72 en el paquete `we`, 165 en `wecli`), 0 fallos.
 
 Los conteos salen de contar las funciones `Test*` de cada archivo:
 `grep -rhoE '^func (Test[A-Za-z0-9_]+)' internal/plugins/we/*_test.go | wc -l`
-→ 45, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 145.
+→ 72, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 165.

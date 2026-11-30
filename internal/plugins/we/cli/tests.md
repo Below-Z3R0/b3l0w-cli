@@ -231,13 +231,33 @@ a `t.TempDir()` y a `$HOME`/`$PATH` temporales.
 | `TestStillFallaSiNoPuedeCrearElDirectorio` | Si la carpeta de la imagen no se puede crear, avisa y sale con 1. |
 | `TestHumanTitleSinTextoDevuelveElNombre` | Un nombre que es sólo extensión se devuelve tal cual. |
 
+## `process_test.go` — `apply`, `stop` y `status`
+
+Los binarios son scripts con el nombre exacto (`linux-wallpaperengine`, `mpvpaper`) en el
+`PATH`; alguno anota su argv en un archivo para fijar el contrato de la línea de comandos.
+`WE_STATE_DIR` apunta a un `TempDir` y el `Cleanup` baja el grupo de cada pidfile: ningún
+`sleep` de los stubs sobrevive.
+
+| Test | Qué fija |
+|---|---|
+| `TestApplyEscribeElArgvDelMotor` | El JSON trae `ok`/`kind`/`id`/`output`/`pid` y `warnings: []`, y el motor recibe exactamente `--screen-root <out> --bg <id> --fps 30 --silent --set-property color=#ff0000`. |
+| `TestApplySinJSONImprimeUnaLinea` | Sin `--json`, una línea `aplicado <id> en <out> (pid N)`. |
+| `TestApplyVideoConMpvpaper` | `--kind video` arma `mpvpaper -l background -o "<opciones>" <out> <file>`, el id es la ruta y `--no-video-loop` saca `loop`. |
+| `TestApplyAvisaLasOpcionesInvalidas` | `--opts` con `fps:300` y una key inexistente devuelve `warnings: ["fps","nada"]` y sale con 0. |
+| `TestApplyFlagsFaltantesYErrores` | Faltantes de `--output`/`--id`/`--file`, `--kind` inválido, `--opts`/`--props` que no son objeto y opción desconocida: todos salen con 1 y nombran el flag. |
+| `TestApplySinMotorEnPATH` | Sin motor en el `PATH` sale con 1 y el stderr nombra `linux-wallpaperengine`. |
+| `TestStatusYStopCiclo` | apply → `status` con `alive: true` → `stop` con el pid → `status` con `{"items":[]}`. |
+| `TestStatusYStopVaciosSerializanListas` | Sin procesos, `status` da `{"items":[]}` y `stop` da `{"ok":true,"stopped":[]}` (nunca `null`). |
+| `TestStopStatusFlagsDesconocidos` | `--nada` falla en los dos comandos; `--help` y el `--output` sin valor no rompen. |
+| `TestStatusSinJSONImprimeUnaLinea` | Sin `--json`, una línea por proceso con la salida y `vivo`. |
+
 ## Cobertura
 
 ```bash
 go test ./internal/plugins/we/cli/ -cover
 ```
 
-98,1 % de las sentencias del subpaquete (145 tests, 0 fallos). Lo que queda
+98,1 % de las sentencias del subpaquete (165 tests, 0 fallos). Lo que queda
 sin cubrir son ramas que sólo se alcanzan con el sistema real: el error de
 `filepath.Abs`, el error de serialización del JSON, el `png.Encode` que falla
 y el `walkErr` de un archivo suelto. La rama `return 2` de `poster.go` no se

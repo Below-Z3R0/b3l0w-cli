@@ -38,6 +38,9 @@ Todos aceptan `--help`. Los que emiten JSON lo hacen **una sola vez** y completo
 | `we scan --dir R` | lista imágenes/videos de una carpeta | `cli/scan.go` | con `--thumbs`: miniaturas JPEG |
 | `we solid --color H --out P` | PNG de un solo color | `cli/solid.go` | el PNG |
 | `we deps` | qué falta en el sistema | `deps.go` + `cli/deps.go` | nada |
+| `we apply --output O --id ID` | aplica un wallpaper o un video en una salida | `process.go` + `cli/apply.go` | pidfile y log en el estado |
+| `we stop [--output O]` | baja los procesos aplicados | `process.go` + `cli/stop.go` | borra pidfiles |
+| `we status [--output O]` | qué hay aplicado y si sigue vivo | `process.go` + `cli/status.go` | nada |
 
 ## Topes de seguridad
 
@@ -53,6 +56,65 @@ el proceso.
 El tope de `solid` es generoso para un fondo (3840x2160 entra sin problema) y corta el caso
 patológico. **No los relajés sin rehacer el cálculo de memoria**: son la defensa contra un input
 hostil o un typo.
+
+## Procesos: `apply`, `stop` y `status`
+
+Acá vive el manejo de procesos que antes estaba en Luau dentro del plugin: el motor
+(`linux-wallpaperengine`) y los videos locales (`mpvpaper`) se lanzan desde Go, con pidfile, y
+`stop`/`status` los verifican y los bajan sin dejar huérfanos.
+
+```bash
+b3l0w we apply --id 123 --output eDP-1 --opts '{"fps":30,"silent":true}' --json
+b3l0w we apply --kind video --file ~/videos/a.mp4 --output eDP-1 --no-video-loop
+b3l0w we status --json
+b3l0w we stop --output eDP-1
+```
+
+**`apply` es idempotente por salida**: antes de arrancar baja lo que hubiera en ESA salida y no
+toca las demás. Así nunca quedan dos renders peleando por la GPU en el mismo monitor, y aplicar
+en el segundo monitor no mata el wallpaper del primero (era el bug de `output = "*"`).
+
+**Argv.** El motor recibe `--screen-root <out> --bg <id>` y después los flags de `--opts` y un
+`--set-property k=v` por cada propiedad de `--props`. Los `FIELDS` son el port 1:1 de
+`lib/engine.luau`, con las mismas reglas: `enum` en `default` no emite flag, el alias `below`
+sale como `bottom`, un entero va sin decimales (`30`, no `30.0`) y un valor inválido se
+descarta avisando su key. mpvpaper recibe `-l background -o "<opciones>" <out> <file>`, con las
+opciones de mpv en **un solo** argumento (`loop`, `--no-audio`, `--hwdec=auto-safe` y
+`--video-options` al final, sin comillas simples: acá no hay shell que las interprete).
+
+Un `--opts` con valores fuera de rango **no rompe el apply**: lo válido se aplica y las keys
+descartadas vuelven en `warnings`, porque un typo en el panel no puede dejar el escritorio sin
+wallpaper. Un `--kind video` sin `--id` usa la ruta del archivo como id: un video local no
+tiene id de workshop.
+
+**Estado en disco.** El directorio se resuelve en este orden: `$WE_STATE_DIR`,
+`$XDG_RUNTIME_DIR/b3l0w-we`, `~/.local/state/b3l0w-we` y `/tmp/b3l0w-we-<uid>`. Adentro:
+
+| Archivo | Qué es |
+|---|---|
+| `<output>.json` | pidfile: `pid`, `id`, `output`, `kind`, `started`, `binary`. Se escribe a un temporal y se renombra, así un corte no deja un JSON a medias |
+| `<output>.log` | stdout+stderr del proceso; se trunca en cada `apply` |
+| `lock` | `flock` exclusivo alrededor de `apply`/`stop`/`sweep`: dos invocaciones simultáneas no pueden intercalar "bajar el viejo" y "lanzar el nuevo" |
+
+**Por qué un lock**: `apply` hace stop + spawn. Sin lock, dos `apply` en paralelo sobre la misma
+salida pueden dejar dos procesos o ninguno.
+
+**Nunca mata lo que no es suyo.** Antes de matar, `stop` lee `/proc/<pid>/cmdline` y exige que
+nombre el binario **y** la salida del pidfile: si el pid se recicló, no lo toca (sólo borra el
+pidfile). `alive` de `status` es la misma comprobación: `/proc/<pid>` existe, no es zombie y el
+cmdline sigue matcheando. La baja es SIGTERM **al grupo** (`kill(-pid)`, el grupo que armó
+`setsid`), 2 s de espera y SIGKILL al grupo: el motor ignora SIGTERM.
+
+**Un solo wallpaper vivo.** `stop` sin `--output` y `Sweep(keep)` recorren `/proc` buscando los
+binarios exactos (`linux-wallpaperengine`, `mpvpaper`) y bajan a todos menos los que estén en
+`keep`. El `keep` no puede matar la salida que se acaba de aplicar; un proceso sin salida
+identificable se barre sólo cuando no hay `keep` (es un huérfano de una versión vieja). Nunca
+se mata el propio pid ni el 1.
+
+**Arranque fallido.** Después de `Start()` se espera 400 ms; si el proceso murió, el error trae
+las últimas 20 líneas de su log (un mpvpaper sin archivo o sin display muere ahí) y el pidfile
+se borra. `apply` no dice "aplicado" cuando el binario no arrancó: eso era lo que hacía el
+`runAsync` del plugin con un comando inexistente.
 
 ## El wallpaper sólido (`we solid`)
 
@@ -172,6 +234,8 @@ manifest son **el contrato con el plugin de Noctalia**: no se tocan sin coordina
    scan.
 3. **Ningún proceso del motor queda vivo** — el engine no termina tras capturar, así que el
    paquete lo mata y lo cosecha; sin ese kill un wallpaper que no renderiza cuelga el lote.
+   Para los wallpapers aplicados la regla es la opuesta: el proceso **tiene** que sobrevivir al
+   CLI, así que se desprende con `setsid` y se anota en un pidfile.
 4. **El PNG se valida antes de aceptarlo** — `pngComplete` exige firma PNG y chunk `IEND`.
 5. **ffmpeg nunca se asume en el PATH** — `Locate`/`LocateProbe` miran las copias portables.
 6. **Todo comando externo tiene timeout** — 2 min por render, 3 s por sondeo de versión.
@@ -179,7 +243,7 @@ manifest son **el contrato con el plugin de Noctalia**: no se tocan sin coordina
 
 ## Archivos del módulo
 
-Las primeras siete filas son el paquete `we` (lógica); las de `cli/` son el subpaquete `wecli`
+Las primeras ocho filas son el paquete `we` (lógica); las de `cli/` son el subpaquete `wecli`
 (comandos). Fuera del módulo: `cmd/b3l0w-we/main.go` (wiring) y `SPEC-we.md` (contrato con el
 plugin, en la raíz del repo).
 
@@ -192,6 +256,7 @@ plugin, en la raíz del repo).
 | `ffmpeg.go` | `Locate`, `LocateProbe`, `Run`, `Probe`: localización y ejecución de ffmpeg |
 | `manifest.go` | `Manifest`, `Entry`, `LoadManifest`, `SaveManifest`, `Upsert` |
 | `poster.go` | `Poster`, `Posters`: PNG por wallpaper vía `--screenshot` del motor |
+| `process.go` | `EngineFields`, `OptionsArgv`, `PropertiesArgv`, `VideoArgv`, `StateDir`, `Apply`, `Stop`, `Sweep`, `Status`: procesos del motor y de mpvpaper |
 | `cli/root.go` | dispatch, help y códigos de salida |
 | `cli/list.go` | `we list` y `we info` |
 | `cli/convert.go` | `we convert`: extrae y actualiza el manifest |
@@ -201,6 +266,9 @@ plugin, en la raíz del repo).
 | `cli/solid.go` | `we solid`: PNG de un color + tope de `--size` |
 | `cli/thumbs.go` | `we scan --thumbs`: miniaturas JPEG en paralelo |
 | `cli/deps.go` | `we deps`: tabla o JSON del estado del entorno |
+| `cli/apply.go` | `we apply`: valida flags, arma el request y lanza el proceso |
+| `cli/stop.go` | `we stop`: baja por salida o todo, con `stopped: []` |
+| `cli/status.go` | `we status`: fila por proceso con `alive` y ruta del log |
 | `cli/*_test.go` | suite del subpaquete de comandos: parseo de flags, salida y códigos de exit |
 | `cli/tests.md` | qué prueba cada test del subpaquete `wecli` |
 | `cli/bugs.md` | bugs del subpaquete `wecli` y sus arreglos |
