@@ -344,6 +344,8 @@ type ProcStatus struct {
 	Alive   bool   `json:"alive"`
 	Started int64  `json:"started"`
 	Log     string `json:"log"`
+	// Compat es el estado del índice para el id de la fila.
+	Compat *CompatEntry `json:"compat,omitempty"`
 }
 
 // StateDir resuelve el directorio de estado: WE_STATE_DIR, XDG_RUNTIME_DIR,

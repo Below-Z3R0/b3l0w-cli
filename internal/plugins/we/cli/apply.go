@@ -133,6 +133,13 @@ func cmdApply(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	// El estado de compatibilidad sale del log recién escrito: list/status
+	// lo leen del índice, no del proceso.
+	if res.Kind == we.KindEngine && res.PID > 0 {
+		if _, err := we.RecordCompat(res.ID, res.Output); err != nil && !asJSON {
+			fmt.Fprintf(os.Stderr, "b3l0w we: no pude registrar compat: %v\n", err)
+		}
+	}
 	if len(res.Warnings) > 0 && !asJSON {
 		fmt.Fprintf(os.Stderr, "b3l0w we: opciones descartadas: %s\n", strings.Join(res.Warnings, ", "))
 	}

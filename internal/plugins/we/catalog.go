@@ -36,6 +36,8 @@ type Item struct {
 	// Properties es el bloque `general.properties` del project.json tal cual:
 	// el panel lo usa para armar la tarjeta de configuración por wallpaper.
 	Properties map[string]json.RawMessage `json:"properties,omitempty"`
+	// Compat es el estado de compatibilidad desde el índice (unknown si falta).
+	Compat *CompatEntry `json:"compat,omitempty"`
 }
 
 // Project es el subconjunto de project.json que usamos.
