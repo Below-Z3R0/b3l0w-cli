@@ -6,9 +6,11 @@ vez** a un MP4 loop en una carpeta de compatibilidad y se reproduce con `mpvpape
 módulo cubre el backend completo: detecta, convierte, cachea, reproduce el MP4 y bajan
 `apply`/`stop`; la tarjeta y el borde warn quedan en el plugin de Noctalia.
 
-El pipeline es el validado en el spike C0 (`docs/plans/compat-spike.md` del proyecto
-wallpaper): Xvfb + motor en X11 por software + `ffmpeg -f x11grab`. No se usa el conversor
-de terceros `to91o`.
+El pipeline renderiza en una sesión **Wayland headless** (`umbriel` con
+`WLR_BACKENDS=headless` en un runtime temporal, o una sesión headless existente con
+`HEADLESS-*`) y captura el output con `grim` en bucle (o `wf-recorder` si está). Xvfb queda
+solo como fallback: el motor no repinta ahí (medido: 2–3 frames únicos en 4 s) y el clip se
+congela. No se usa el conversor de terceros `to91o`.
 
 ## Estados
 
@@ -121,9 +123,11 @@ que empieza con `-` es error de uso, no un número negativo aceptado.
 
 `we apply --id <id> --output <out>` resuelve el modo **antes** de lanzar nada:
 
-1. Si el id no está en el índice como `partial`/`unsupported`, sigue con el motor (una escena
-   `full` no se degrada a MP4 aunque el archivo exista).
-2. Si está marcada, busca el MP4 en la carpeta de compatibilidad con el sidecar fresco
+1. Si `catalog.ItemForID(id)` devuelve `type = "scene"`, el MP4 es el modo normal: la escena
+   se convierte si falta y se reproduce con `mpvpaper` aunque el índice todavía no la marque
+   (una escena nueva o `full` también). Si el catálogo falla o el tipo es `video`/`web`, sigue
+   con el motor.
+2. Busca el MP4 en la carpeta de compatibilidad con el sidecar fresco
    (`CompatVideoFresh`, misma comparación size+mtime contra `scene.pkg`).
 3. Si el MP4 falta o quedó viejo, llama a `CompatEnsure`: conversión **sincrónica** con el lock
    por id de `Convert`. El `apply` espera; dos `apply` simultáneos no convierten dos veces.
@@ -162,38 +166,44 @@ la ruta).
    adentro). Un lock con pid muerto es *stale*: se borra y se reintenta una vez. Dos `ensure`
    simultáneos no convierten dos veces; el segundo recibe `conversión en curso`.
 3. Revisa la caché **después** del lock: otro proceso pudo convertir mientras esperaba.
-4. Busca `ffmpeg`, `linux-wallpaperengine` y `Xvfb` en el `PATH`; si falta alguno, error
-   accionable (no se instala nada).
-5. Elige el primer display libre entre `:90` y `:99` (sin `/tmp/.X<n>-lock` ni socket) y
-   lanza `Xvfb :N -screen 0 1920x1080x24 -nolisten tcp`; espera el socket
-   `/tmp/.X11-unix/XN`.
-6. Lanza el motor con el entorno **forzado a X11**: `DISPLAY=:N`,
-   `XDG_SESSION_TYPE=x11`, `LIBGL_ALWAYS_SOFTWARE=1`, sin `WAYLAND_DISPLAY` ni `DISPLAY`
-   heredados. Argv: `--screen-root screen --bg <id> --fps 30 --silent --disable-mouse
-   --disable-parallax --disable-particles --no-audio-processing --noautomute`.
-7. **Espera a que pinte**: sondea un cuadro gris de 96×54 del root cada 400 ms y sigue
-   cuando la luma media supera 10 (medido: 4,5 con el root negro, 47 con la escena). Con
-   llvmpipe el motor tarda ~5 s en compilar el contexto; una espera fija grababa negro. El
-   plazo es 12 s: una escena oscura legítima no bloquea, se graba igual.
-8. `ffmpeg -f x11grab -video_size 1920x1080 -framerate 30 -i :N.0 -t <dur> -r 30 -c:v libx264
-   -preset veryfast -crf 20 -pix_fmt yuv420p -movflags +faststart -f mp4 <id>.mp4.tmp`.
-   El `-f mp4` es obligatorio: la extensión `.tmp` no identifica el formato. El `-r 30`
-   fuerza CFR: x11grab entrega timestamps variables y llvmpipe no llega a 30 fps, así que sin
-   él el MP4 sale a ~10 fps y el loop se ve a saltos (repite cuadros, que es lo aceptado).
-9. `ffprobe` del `.tmp`; si no es un video válido, se borra y no se publica nada.
-10. `rename` del `.tmp` a `<id>.mp4` (nunca queda un MP4 a medias), sidecar y fila del índice.
-11. `defer` que baja **sólo los PIDs hijos** de esta conversión: `SIGTERM` al grupo
-    (`setsid`) y `SIGKILL` si no sale. No hay `pkill`/`killall` por patrón.
+4. Busca `ffmpeg`, `linux-wallpaperengine`, `grim` y `wlr-randr`; si falta `ffmpeg` o `grim`,
+   error accionable (no se instala nada).
+5. Elige la sesión de render: una sesión headless existente (`pickHeadless`, outputs
+   `HEADLESS-*`) o crea una privada con `umbriel -c <toml mínimo>` en un `XDG_RUNTIME_DIR`
+   temporal con `WLR_BACKENDS=headless`; espera `wayland-0` y el output `HEADLESS-1`. El
+   runtime y el compositor se borran al terminar. El output queda en su modo nativo (720p en
+   umbriel): a 1080p llvmpipe tarda ~0,5 s por captura.
+6. Lanza el motor como cliente Wayland: `WAYLAND_DISPLAY=<display>`,
+   `XDG_SESSION_TYPE=wayland`. Argv: `--screen-root <output> --bg <id> --fps 30 --silent
+   --disable-mouse --disable-parallax --disable-particles --no-audio-processing --noautomute`.
+7. **Espera a que pinte**: sondea un cuadro de 96×54 con `grim` cada 400 ms y sigue cuando la
+   luma media supera 10. El plazo es 12 s: una escena oscura legítima no bloquea.
+8. Captura: `wf-recorder -o <output> -r 30` si está; si no, `grim -o <output>` en bucle
+   durante la duración, midiendo el tiempo real y el número de capturas.
+9. Ensambla con `ffmpeg -framerate <fps medido> -i frame-%05d.png -c:v libx264 -preset
+   veryfast -crf 20 -pix_fmt yuv420p -movflags +faststart -f mp4 <id>.mp4.tmp`. El fps del
+   contenedor es el medido, no 30 fijos. El `-f mp4` es obligatorio (`.tmp` no identifica el
+   formato).
+10. `ffprobe` del `.tmp`; si no es un video válido, se borra y no se publica nada.
+11. `rename` del `.tmp` a `<id>.mp4` (nunca queda un MP4 a medias), sidecar (`method`, `fps`
+    y `frames` reales) y fila del índice.
+12. `defer` que baja **sólo los PIDs hijos**: compositor, motor y capturador; `SIGTERM` al
+    grupo (`setsid`) y `SIGKILL` si no sale. No hay `pkill`/`killall` por patrón.
 
-El timeout total es `duración + 90 s`. Los logs de la Xvfb y del motor quedan en
-`<estado>/compat-<id>.xvfb.log` y `.engine.log` para diagnosticar un clip negro.
+Si no hay ninguna sesión headless ni `umbriel`, cae a Xvfb con el pipeline anterior y lo
+declara en el sidecar (`method: xvfb`); ese render congela el motor y solo sirve de último
+recurso. El timeout total es `duración + 90 s`. Los logs del compositor y del motor quedan en
+`<estado>/compat-<id>.*.log` para diagnosticar un clip negro.
 
 ## Límites conocidos
 
 - El MP4 graba **lo que el engine puede renderizar**: los efectos que no compilan no
   aparecen. La compatibilidad mejora el rendimiento y la continuidad, no la fidelidad.
-- Render por software: no siempre llega a 30 fps reales; el clip repite cuadros. Aceptable
-  para un loop corto (la duración del preview).
+- El headless de umbriel usa llvmpipe: ~10–43 frames únicos en 4 s (medido). El clip es
+  fluido a esa tasa; `mpdecimate` puede reportar menos porque agrupa cambios suaves, pero
+  `framemd5` da 122/122 únicos en la escena de prueba. Xvfb queda como fallback y congela el
+  motor (2–3 únicos): no usarlo salvo que no haya headless.
+- El modo del output headless es el nativo (720p en umbriel); a 1080p la captura baja a ~2 fps.
 - Sin audio (el motor corre `--silent`).
 - El loop puede tener un corte visible según la escena.
 - Espacio en disco: ~2–10 MB por escena en `~/Videos`; nada se borra solo.
@@ -207,6 +217,8 @@ luma, `clean` por id y huérfanos. `apply_mpv_test.go` cubre el modo mpv: argv e
 el motivo en el log y `stop`/`status` sobre el proceso mpv. `cli/compat_test.go` cubre los
 comandos y el campo `compat` en `list --json`; `cli/apply_compat_test.go` cubre el `apply` con
 MP4 de punta a punta desde el CLI (incluida la caída al motor sin herramientas).
-`compat_integration_test.go` convierte la escena de prueba con `--duration 2`, la verifica con
-`ffprobe`, comprueba la caché y que no queden hijos vivos; se saltea si falta Xvfb, el motor,
-ffmpeg o la escena, y corre con `-short` apagado.
+`compat_wayland_test.go` cubre el parseo de `wlr-randr`, la elección de display/output y los
+argv de grim/ffmpeg/wf-recorder. `compat_integration_test.go` convierte la escena de prueba
+con `--duration 2`, la verifica con `ffprobe`, comprueba la caché y que no queden hijos vivos;
+se saltea si falta el motor, ffmpeg o la escena. `TestConvertIntegracionFramesUnicos` exige
+movimiento real (se saltea sin sesión headless).
