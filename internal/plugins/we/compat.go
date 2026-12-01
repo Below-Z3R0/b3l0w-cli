@@ -107,6 +107,10 @@ type CompatSidecar struct {
 	Height   int          `json:"height"`
 	Codec    string       `json:"codec"`
 	Created  time.Time    `json:"created"`
+	// Método de captura (wayland-grim|wayland-wf-recorder|xvfb) y sus datos.
+	Method string `json:"method,omitempty"`
+	Output string `json:"output,omitempty"`
+	Frames int    `json:"frames,omitempty"`
 }
 
 // CompatStatus es la respuesta de `we compat status`.
@@ -649,6 +653,10 @@ type ConvertResult struct {
 	Bytes    int64   `json:"size_bytes"`
 	Elapsed  float64 `json:"elapsed_s"`
 	Skipped  bool    `json:"skipped"`
+	// Método de captura y frames reales del clip (nuevos, no rompen el contrato).
+	Method string  `json:"method,omitempty"`
+	FPS    float64 `json:"fps,omitempty"`
+	Frames int     `json:"frames,omitempty"`
 }
 
 // Convert renderiza la escena en Xvfb y la graba a MP4. Escribe a .tmp y
@@ -680,6 +688,7 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 		}
 		if sc, err := LoadCompatSidecar(item.ID); err == nil {
 			res.Duration = sc.Duration
+			res.Method, res.FPS, res.Frames = sc.Method, float64(sc.FPS), sc.Frames
 		}
 		return res, nil
 	}
@@ -701,6 +710,10 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 		if st, err := os.Stat(videoPath); err == nil {
 			res.Bytes = st.Size()
 		}
+		if sc, err := LoadCompatSidecar(item.ID); err == nil {
+			res.Duration = sc.Duration
+			res.Method, res.FPS, res.Frames = sc.Method, float64(sc.FPS), sc.Frames
+		}
 		return res, nil
 	}
 
@@ -712,57 +725,14 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 	if err != nil {
 		return res, fmt.Errorf("no encontré %s en el PATH: %w", EngineBin, err)
 	}
-	xvfbPath, err := exec.LookPath("Xvfb")
-	if err != nil {
-		return res, fmt.Errorf("no encontré Xvfb en el PATH: %w", err)
-	}
-
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(duration)*time.Second+compatFfmpegExtra)
 	defer cancel()
 
-	display, err := freeDisplay()
-	if err != nil {
-		return res, err
-	}
-	xvfbLog, err := compatLog(item.ID, "xvfb")
-	if err != nil {
-		return res, err
-	}
-	defer xvfbLog.Close()
-	xvfb := exec.Command(xvfbPath, xvfbArgs(display)...)
-	xvfb.Stdout = xvfbLog
-	xvfb.Stderr = xvfbLog
-	xvfb.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := xvfb.Start(); err != nil {
-		return res, fmt.Errorf("lanzar Xvfb %s: %w", display, err)
-	}
-	defer stopChild(xvfb)
-	if err := waitDisplay(display, 5*time.Second); err != nil {
-		return res, err
-	}
-
-	engineLog, err := compatLog(item.ID, "engine")
-	if err != nil {
-		return res, err
-	}
-	defer engineLog.Close()
-	engine := exec.Command(enginePath, compatEngineArgs(item.ID)...)
-	engine.Env = compatEnv(display)
-	engine.Stdout = engineLog
-	engine.Stderr = engineLog
-	engine.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := engine.Start(); err != nil {
-		return res, fmt.Errorf("lanzar %s: %w", EngineBin, err)
-	}
-	defer stopChild(engine)
-	// El motor tarda en crear el contexto: sin la espera el clip sale negro.
-	if err := waitRender(ctx, ffmpeg.Path, display, engine.Process.Pid, item.ID); err != nil {
-		return res, err
-	}
-
+	// Render: Wayland headless si hay sesión con salida HEADLESS-*; si no, Xvfb.
 	tmp := videoPath + ".tmp"
 	_ = os.Remove(tmp)
-	if err := Run(ctx, ffmpeg.Path, compatFfmpegArgs(display, duration, tmp)...); err != nil {
+	info, err := renderClip(ctx, item, duration, tmp, ffmpeg.Path, enginePath)
+	if err != nil {
 		_ = os.Remove(tmp)
 		return res, err
 	}
@@ -771,9 +741,6 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 		_ = os.Remove(tmp)
 		return res, fmt.Errorf("probar el MP4 generado: %w", err)
 	}
-	// Se cortan los hijos antes del rename: nadie sigue escribiendo el tmp.
-	stopChild(engine)
-	stopChild(xvfb)
 	if err := os.Rename(tmp, videoPath); err != nil {
 		_ = os.Remove(tmp)
 		return res, fmt.Errorf("publicar %s: %w", videoPath, err)
@@ -796,11 +763,14 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 		Source:   src,
 		Engine:   engineVersion(enginePath),
 		Duration: meta.Duration,
-		FPS:      CompatFPS,
+		FPS:      fpsRedondeado(info.FPS),
 		Width:    meta.Width,
 		Height:   meta.Height,
 		Codec:    meta.Codec,
 		Created:  time.Now().UTC(),
+		Method:   info.Method,
+		Output:   info.Output,
+		Frames:   info.Frames,
 	}
 	if err := SaveCompatSidecar(item.ID, sc); err != nil {
 		return res, err
@@ -818,10 +788,82 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 	res.State = state
 	res.Duration = meta.Duration
 	res.Elapsed = time.Since(start).Seconds()
+	res.Method = info.Method
+	res.FPS = float64(fpsRedondeado(info.FPS))
+	res.Frames = info.Frames
 	if st, err := os.Stat(videoPath); err == nil {
 		res.Bytes = st.Size()
 	}
 	return res, nil
+}
+
+// renderClip elige el renderer: compositor headless propio, una sesión Wayland
+// headless ya viva y, si no hay nada, Xvfb.
+func renderClip(ctx context.Context, item Item, duration int, tmp, ffmpegPath, enginePath string) (renderInfo, error) {
+	if t, stop, ok := privateHeadless(ctx); ok {
+		defer stop()
+		return renderWayland(ctx, item, t, duration, tmp, ffmpegPath, enginePath)
+	}
+	if t, ok := pickHeadless(ctx); ok {
+		return renderWayland(ctx, item, t, duration, tmp, ffmpegPath, enginePath)
+	}
+	return renderXvfb(ctx, item, duration, tmp, ffmpegPath, enginePath)
+}
+
+// renderXvfb graba el root de una Xvfb con x11grab. Sin sesión headless es el
+// único camino, pero el motor no repinta en Xvfb y el clip sale casi quieto.
+func renderXvfb(ctx context.Context, item Item, duration int, tmp, ffmpegPath, enginePath string) (renderInfo, error) {
+	info := renderInfo{Method: MethodXvfb, Output: "screen", FPS: CompatFPS, Frames: duration * CompatFPS}
+	xvfbPath, err := exec.LookPath("Xvfb")
+	if err != nil {
+		return info, fmt.Errorf("no encontré Xvfb en el PATH: %w", err)
+	}
+	display, err := freeDisplay()
+	if err != nil {
+		return info, err
+	}
+	xvfbLog, err := compatLog(item.ID, "xvfb")
+	if err != nil {
+		return info, err
+	}
+	defer xvfbLog.Close()
+	xvfb := exec.Command(xvfbPath, xvfbArgs(display)...)
+	xvfb.Stdout = xvfbLog
+	xvfb.Stderr = xvfbLog
+	xvfb.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := xvfb.Start(); err != nil {
+		return info, fmt.Errorf("lanzar Xvfb %s: %w", display, err)
+	}
+	defer stopChild(xvfb)
+	if err := waitDisplay(display, 5*time.Second); err != nil {
+		return info, err
+	}
+
+	engineLog, err := compatLog(item.ID, "engine")
+	if err != nil {
+		return info, err
+	}
+	defer engineLog.Close()
+	engine := exec.Command(enginePath, compatEngineArgs(item.ID)...)
+	engine.Env = compatEnv(display)
+	engine.Stdout = engineLog
+	engine.Stderr = engineLog
+	engine.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := engine.Start(); err != nil {
+		return info, fmt.Errorf("lanzar %s: %w", EngineBin, err)
+	}
+	defer stopChild(engine)
+	// El motor tarda en crear el contexto: sin la espera el clip sale negro.
+	if err := waitRender(ctx, ffmpegPath, display, engine.Process.Pid, item.ID); err != nil {
+		return info, err
+	}
+	if err := Run(ctx, ffmpegPath, compatFfmpegArgs(display, duration, tmp)...); err != nil {
+		return info, err
+	}
+	// Se cortan los hijos antes del rename: nadie sigue escribiendo el tmp.
+	stopChild(engine)
+	stopChild(xvfb)
+	return info, nil
 }
 
 // compatArgs son puras para poder testearlas sin Xvfb ni motor.
@@ -832,9 +874,13 @@ func xvfbArgs(display string) []string {
 }
 
 // compatEngineArgs arma el argv del motor dentro de la Xvfb.
-func compatEngineArgs(id string) []string {
+func compatEngineArgs(id string) []string { return compatEngineArgsOn(id, "screen") }
+
+// compatEngineArgsOn arma el argv del motor sobre un output concreto: "screen"
+// en la Xvfb, HEADLESS-* en la sesión Wayland.
+func compatEngineArgsOn(id, output string) []string {
 	return []string{
-		"--screen-root", "screen",
+		"--screen-root", output,
 		"--bg", id,
 		"--fps", strconv.Itoa(CompatFPS),
 		"--silent", "--disable-mouse", "--disable-parallax", "--disable-particles",

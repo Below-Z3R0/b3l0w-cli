@@ -53,6 +53,9 @@ func estadoAislado(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("WE_STATE_DIR", dir)
+	// HOME aislado: el catálogo real del usuario no puede decidir el tipo de
+	// una escena en un test.
+	t.Setenv("HOME", filepath.Join(dir, "home"))
 	aislarBarrido(t)
 	return dir
 }
