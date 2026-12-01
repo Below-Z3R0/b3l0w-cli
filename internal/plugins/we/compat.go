@@ -37,8 +37,9 @@ const (
 	CompatWidth            = 1920
 	CompatHeight           = 1080
 	CompatFallbackDuration = 30
-	compatWarmup           = 1500 * time.Millisecond
 	compatFfmpegExtra      = 90 * time.Second
+	compatRenderTimeout    = 12 * time.Second
+	compatLumaMin          = 10.0
 )
 
 // compatClasificadores son los patrones del spike: un log con cualquiera de
@@ -51,7 +52,8 @@ var compatClasificadores = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)ScriptEngine`),
 	regexp.MustCompile(`(?i)createLayerScript failed`),
 	regexp.MustCompile(`(?i)SyntaxError`),
-	regexp.MustCompile(`(?i)#endif mismatched`),
+	regexp.MustCompile(`(?i)mismatched\s+#endif`),
+	regexp.MustCompile(`(?i)#endif\s+mismatched`),
 }
 
 // ClassifyLog clasifica el log del motor: partial si tiene un error conocido,
@@ -282,6 +284,10 @@ func SetCompat(id string, e CompatEntry) error {
 	idx := LoadCompatIndex(path)
 	if e.State == "" {
 		e.State = CompatUnknown
+	}
+	// Reclasificar no borra el MP4 ya convertido.
+	if cur, ok := idx.Entries[id]; ok && e.Video == "" {
+		e.Video = cur.Video
 	}
 	e.Updated = time.Now().Unix()
 	idx.Entries[id] = e
@@ -683,9 +689,8 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 	}
 	defer stopChild(engine)
 	// El motor tarda en crear el contexto: sin la espera el clip sale negro.
-	time.Sleep(compatWarmup)
-	if engine.Process != nil && !pidAlive(engine.Process.Pid) {
-		return res, fmt.Errorf("%s murió al arrancar: %s", EngineBin, lastLogLineFor(item.ID, "engine"))
+	if err := waitRender(ctx, ffmpeg.Path, display, engine.Process.Pid, item.ID); err != nil {
+		return res, err
 	}
 
 	tmp := videoPath + ".tmp"
@@ -782,6 +787,54 @@ func compatFfmpegArgs(display string, duration int, out string) []string {
 		"-f", "mp4",
 		out,
 	}
+}
+
+// compatProbeArgs pide un cuadro chico en gris para medir si el motor pintó.
+func compatProbeArgs(display string) []string {
+	return []string{
+		"-v", "error",
+		"-f", "x11grab",
+		"-video_size", fmt.Sprintf("%dx%d", CompatWidth, CompatHeight),
+		"-framerate", "1",
+		"-i", display + ".0",
+		"-frames:v", "1",
+		"-vf", "scale=96:54,format=gray",
+		"-f", "rawvideo",
+		"-",
+	}
+}
+
+// lumaMedia es el promedio de los bytes de un cuadro gris: sobre el negro da
+// ~0 y con la escena pintada sube (medido: 4,5 negro contra 47 escena).
+func lumaMedia(b []byte) float64 {
+	if len(b) == 0 {
+		return 0
+	}
+	var sum int
+	for _, v := range b {
+		sum += int(v)
+	}
+	return float64(sum) / float64(len(b))
+}
+
+// waitRender espera a que el root de la Xvfb tenga contenido. Un cuadro negro
+// es el motor todavía compilando el contexto; se graba igual al vencer el
+// plazo para no bloquear una escena oscura legítima.
+func waitRender(ctx context.Context, ffmpegPath, display string, pid int, id string) error {
+	deadline := time.Now().Add(compatRenderTimeout)
+	for time.Now().Before(deadline) {
+		if pid > 0 && !pidAlive(pid) {
+			return fmt.Errorf("%s murió al arrancar: %s", EngineBin, lastLogLineFor(id, "engine"))
+		}
+		probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		out, err := runCapture(probeCtx, ffmpegPath, compatProbeArgs(display)...)
+		cancel()
+		if err == nil && lumaMedia(out) >= compatLumaMin {
+			return nil
+		}
+		time.Sleep(400 * time.Millisecond)
+	}
+	return nil
 }
 
 // compatEnv arma el entorno del motor: X11 puro sobre la Xvfb, sin Wayland.
