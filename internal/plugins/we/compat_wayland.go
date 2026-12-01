@@ -218,8 +218,8 @@ func assembleArgs(fps float64, width, height int, pattern, out string) []string 
 	}
 	return append(args,
 		"-c:v", "libx264",
-		"-preset", "veryfast",
-		"-crf", "20",
+		"-preset", "medium",
+		"-crf", "18",
 		"-pix_fmt", "yuv420p",
 		"-r", strconv.Itoa(CompatFPS),
 		"-movflags", "+faststart",
@@ -393,8 +393,11 @@ func privateHeadless(ctx context.Context) (headlessTarget, func(), bool) {
 		stop()
 		return headlessTarget{}, nada, false
 	}
-	// El headless se queda en su modo nativo (720p): a 1080p en llvmpipe el
-	// compositor tarda ~0,5 s por captura y el clip sale a 2 fps.
+	// 1080p nativo: con PPM la captura no es el cuello; el motor baja a ~5 fps
+	// pero el clip conserva la resolución de la pantalla.
+	if wlr := mustWlr(); wlr != "" {
+		forceMode(ctx, wlr, &target)
+	}
 	return target, stop, true
 }
 

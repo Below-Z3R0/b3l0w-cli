@@ -736,6 +736,10 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 		_ = os.Remove(tmp)
 		return res, err
 	}
+	if info.Method != MethodXvfb {
+		// Sin crossfade el clip sigue siendo válido: se notaría el loop, no se rompe.
+		_ = loopCrossfade(ctx, ffmpeg.Path, tmp)
+	}
 	meta, err := Probe(ctx, tmp)
 	if err != nil {
 		_ = os.Remove(tmp)
@@ -795,6 +799,47 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 		res.Bytes = st.Size()
 	}
 	return res, nil
+}
+
+// Un loop de la duración del preview corta el movimiento en seco; un fundido
+// de 0.8 s entre el final y el inicio disimula el salto sin cambiar la duración.
+const compatLoopFade = 0.8
+
+// loopCrossfade reemplaza el final del clip por una mezcla con su inicio.
+func loopCrossfade(ctx context.Context, ffmpegPath, path string) error {
+	meta, err := Probe(ctx, path)
+	if err != nil {
+		return err
+	}
+	if meta.Duration <= compatLoopFade*2 {
+		return nil
+	}
+	out := path + ".loop"
+	if err := Run(ctx, ffmpegPath, loopCrossfadeArgs(path, out, meta.Duration)...); err != nil {
+		_ = os.Remove(out)
+		return err
+	}
+	return os.Rename(out, path)
+}
+
+// loopCrossfadeArgs mezcla los primeros 0.8 s sobre el final del mismo clip.
+func loopCrossfadeArgs(in, out string, duration float64) []string {
+	offset := duration - compatLoopFade
+	fc := fmt.Sprintf("[0:v]split=2[a][b];[a]trim=0:%g,setpts=PTS-STARTPTS[h];[b]setpts=PTS-STARTPTS[v];[v][h]xfade=transition=fade:duration=%g:offset=%g[out]",
+		compatLoopFade, compatLoopFade, offset)
+	return []string{
+		"-y", "-nostdin",
+		"-i", in,
+		"-filter_complex", fc,
+		"-map", "[out]",
+		"-c:v", "libx264",
+		"-preset", "medium",
+		"-crf", "18",
+		"-pix_fmt", "yuv420p",
+		"-movflags", "+faststart",
+		"-f", "mp4",
+		out,
+	}
 }
 
 // renderClip elige el renderer: compositor headless propio, una sesión Wayland

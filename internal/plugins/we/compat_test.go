@@ -290,6 +290,20 @@ func TestCompatEnvFuerzaX11(t *testing.T) {
 	}
 }
 
+func TestLoopCrossfadeArgs(t *testing.T) {
+	args := strings.Join(loopCrossfadeArgs("/v/1.mp4", "/v/1.loop.mp4", 4), " ")
+	for _, quiero := range []string{
+		"xfade=transition=fade:duration=0.8:offset=3.2",
+		"-map [out]",
+		"-crf 18",
+		"-f mp4 /v/1.loop.mp4",
+	} {
+		if !strings.Contains(args, quiero) {
+			t.Errorf("crossfade sin %q: %q", quiero, args)
+		}
+	}
+}
+
 func TestLumaYProbeArgs(t *testing.T) {
 	if got := lumaMedia(nil); got != 0 {
 		t.Errorf("lumaMedia(nil) = %v", got)
