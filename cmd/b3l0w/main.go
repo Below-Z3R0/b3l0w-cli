@@ -137,8 +137,6 @@ b3l0w program, b3l0w system, b3l0w extensions.
   plugins                lista los plugins de Noctalia del registry
   plugins list           lo mismo (alias explícito)
   plugins build         regenera catalog.toml y plugins.json
-  plugins release       copia producción de dev a main (sin tests/)
-  plugins release --api=N  exige que los plugins no superen ese plugin_api
   plugins enable <id>   habilita un plugin en Noctalia
   plugins disable <id>  deshabilita un plugin en Noctalia
   plugins install|update [id]  instala/actualiza plugins
