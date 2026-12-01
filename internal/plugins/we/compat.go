@@ -570,6 +570,70 @@ func compatFresh(id string, videoPath string) bool {
 	return src.Size != 0 && sc.Source == src
 }
 
+// CompatVideoFresh devuelve el MP4 de compatibilidad de un id si existe y el
+// sidecar coincide con la fuente actual.
+func CompatVideoFresh(id string) (string, bool) {
+	path, err := CompatPath(id)
+	if err != nil {
+		return "", false
+	}
+	if !compatFresh(id, path) {
+		return "", false
+	}
+	return path, true
+}
+
+// CompatEnsure garantiza el MP4 de un id: usa la caché si está fresca y
+// convierte si no. Es sincrónico y toma el lock por id de Convert.
+func CompatEnsure(ctx context.Context, id string) (string, error) {
+	if path, ok := CompatVideoFresh(id); ok {
+		return path, nil
+	}
+	item, err := ItemForID(id)
+	if err != nil {
+		return "", fmt.Errorf("resolver la escena %s: %w", id, err)
+	}
+	res, err := Convert(ctx, item, ConvertOptions{})
+	if err != nil {
+		return "", err
+	}
+	if res.Video == "" {
+		return "", fmt.Errorf("la conversión de %s no devolvió un MP4", id)
+	}
+	return res.Video, nil
+}
+
+// compatEnsure es el seam de apply: los tests lo reemplazan para no lanzar
+// Xvfb ni el motor.
+var compatEnsure = CompatEnsure
+
+// resolveMpv decide si una escena va por mpvpaper. Con auto sólo entra si el
+// índice la marca partial/unsupported (apply automático); con force (--kind
+// mpv) convierte aunque el índice no la haya clasificado. Devuelve ok=false y
+// la nota del fallo para que apply caiga al motor.
+func resolveMpv(ctx context.Context, id string, force bool) (video, notice string, ok bool) {
+	if !validCompatID(id) {
+		return "", "", false
+	}
+	if !force {
+		e := CompatFor(id)
+		if e.State != CompatPartial && e.State != CompatUnsupported {
+			return "", "", false
+		}
+	}
+	if path, fresh := CompatVideoFresh(id); fresh {
+		return path, "", true
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	path, err := compatEnsure(ctx, id)
+	if err != nil {
+		return "", fmt.Sprintf("compat de %s: %v", id, err), false
+	}
+	return path, "", true
+}
+
 // ConvertOptions configura una conversión de compatibilidad.
 type ConvertOptions struct {
 	Duration int

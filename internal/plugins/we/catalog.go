@@ -274,6 +274,37 @@ func Find(items []Item, id string) (Item, error) {
 	return Item{}, fmt.Errorf("no existe el wallpaper %q en el catálogo", id)
 }
 
+// ItemForID arma un item sin recorrer el workshop entero: `apply` lo necesita
+// para convertir una escena suelta y no pagar el scan completo del catálogo.
+func ItemForID(id string) (Item, error) {
+	if !validCompatID(id) {
+		return Item{}, fmt.Errorf("id de workshop inválido: %q", id)
+	}
+	root, err := DefaultRoot()
+	if err != nil {
+		return Item{}, err
+	}
+	dir := filepath.Join(root, id)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return Item{}, fmt.Errorf("no existe el wallpaper %q en el workshop", id)
+	}
+	it := Item{ID: id, Dir: dir, Title: id, Type: "unknown"}
+	proj, err := LoadProject(dir)
+	if err != nil {
+		return it, err
+	}
+	if title := strings.TrimSpace(proj.Title); title != "" {
+		it.Title = title
+	}
+	it.Type = NormalizeType(proj.Type)
+	if proj.Preview != "" {
+		if preview, err := resolveInDir(dir, proj.Preview); err == nil {
+			it.Preview = preview
+		}
+	}
+	return it, nil
+}
+
 var slugDrops = regexp.MustCompile(`[^a-z0-9]+`)
 
 // transliteraciones son las letras acentuadas (y las que no son ASCII) con su
