@@ -776,6 +776,16 @@ type ApplyResult struct {
 	Notices []string `json:"notices,omitempty"`
 }
 
+// applyCatalogType es el seam de `apply`: resuelve el tipo del catálogo sin
+// pagar el scan completo y permite que los tests lo inyecten.
+var applyCatalogType = func(id string) string {
+	it, err := ItemForID(id)
+	if err != nil {
+		return ""
+	}
+	return it.Type
+}
+
 // Apply lanza el motor o mpvpaper para una salida, dejando su pidfile. Es
 // idempotente por salida: siempre baja lo que había antes de arrancar.
 func Apply(req ApplyRequest) (ApplyResult, error) {
@@ -812,11 +822,15 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 	}
 	res.ID = id
 
+	// Toda escena va por su MP4: el tipo del catálogo manda, no el log ni el
+	// índice. Si el catálogo falla o el tipo es video/web se sigue con el motor.
+	esEscena := kind == KindEngine && applyCatalogType(id) == "scene"
+
 	// Una escena partial/unsupported se sirve con su MP4; si el MP4 falta se
 	// convierte antes de lanzar y, si la conversión falla, se cae al motor.
 	var compat *CompatEntry
 	if kind != KindVideo {
-		video, notice, ok := resolveMpv(req.Ctx, id, kind == KindMpv)
+		video, notice, ok := resolveMpv(req.Ctx, id, kind == KindMpv || esEscena)
 		if ok {
 			kind, file = KindMpv, video
 			if e := CompatFor(id); e.State != CompatUnknown {

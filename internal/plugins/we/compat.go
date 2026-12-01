@@ -784,6 +784,11 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 	if state == CompatUnknown {
 		state = CompatFull
 	}
+	// Una escena servida por MP4 queda partial aunque el log esté limpio: el
+	// índice describe cómo se sirve, y el front pinta el borde con eso.
+	if item.Type == "scene" {
+		state = CompatPartial
+	}
 	sc := CompatSidecar{
 		Version:  CompatVersion,
 		ID:       item.ID,

@@ -185,20 +185,119 @@ func TestApplyConversionFallidaCaeAlMotor(t *testing.T) {
 	}
 }
 
-func TestApplyEscenaFullIgnoraElMp4(t *testing.T) {
+// TestApplyEscenaFullUsaMpv fija el contrato nuevo: aunque el índice diga full,
+// una escena del catálogo se sirve por su MP4 (el log no decide cómo se sirve).
+func TestApplyEscenaFullUsaMpv(t *testing.T) {
 	estadoAislado(t)
 	id := "3619810336"
 	video := escenaCompat(t, id, true)
 	SetCompat(id, CompatEntry{State: CompatFull, Video: video})
-	stubConDump(t, EngineBin, filepath.Join(t.TempDir(), "motor.txt"))
+	dump := filepath.Join(t.TempDir(), "argv.txt")
+	stubConDump(t, VideoBin, dump)
+	// Si el motor arranca, deja su marca: no puede pasar.
+	marca := filepath.Join(t.TempDir(), "motor.txt")
+	fakeScript(t, EngineBin, "#!/bin/sh\necho motor > "+marca+"\nsleep 30\n")
 
 	res, err := Apply(ApplyRequest{Kind: KindEngine, ID: id, Output: "DP-9", Wait: 120 * time.Millisecond})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	t.Cleanup(func() { matarGrupo(t, res.PID) })
+	if res.Kind != KindMpv {
+		t.Fatalf("una escena full tiene que ir por su MP4: %+v", res)
+	}
+	if _, err := os.Stat(marca); err == nil {
+		t.Fatal("apply no puede lanzar el motor para una escena")
+	}
+	b, err := os.ReadFile(dump)
+	if err != nil {
+		t.Fatalf("argv de mpvpaper: %v", err)
+	}
+	if !strings.HasSuffix(strings.TrimRight(string(b), "\n"), "\n"+video) {
+		t.Fatalf("mpvpaper no recibió el MP4:\\n%s", b)
+	}
+}
+
+// TestApplyEscenaDesconocidaUsaMpv cubre la escena que el índice nunca vio
+// (unknown): se convierte y se sirve por MP4.
+func TestApplyEscenaDesconocidaUsaMpv(t *testing.T) {
+	estadoAislado(t)
+	id := "3619810336"
+	video := escenaCompat(t, id, true)
+	dump := filepath.Join(t.TempDir(), "argv.txt")
+	stubConDump(t, VideoBin, dump)
+	marca := filepath.Join(t.TempDir(), "motor.txt")
+	fakeScript(t, EngineBin, "#!/bin/sh\necho motor > "+marca+"\nsleep 30\n")
+
+	res, err := Apply(ApplyRequest{Kind: KindEngine, ID: id, Output: "DP-9", Wait: 120 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	t.Cleanup(func() { matarGrupo(t, res.PID) })
+	if res.Kind != KindMpv {
+		t.Fatalf("una escena unknown tiene que ir por su MP4: %+v", res)
+	}
+	if _, err := os.Stat(marca); err == nil {
+		t.Fatal("apply no puede lanzar el motor para una escena")
+	}
+	b, err := os.ReadFile(dump)
+	if err != nil {
+		t.Fatalf("argv de mpvpaper: %v", err)
+	}
+	if !strings.HasSuffix(strings.TrimRight(string(b), "\n"), "\n"+video) {
+		t.Fatalf("mpvpaper no recibió el MP4:\n%s", b)
+	}
+}
+
+// TestApplyVideoYWebVanAlMotor: el tipo del catálogo manda; video y web no se
+// convierten y siguen por el engine.
+func TestApplyVideoYWebVanAlMotor(t *testing.T) {
+	for _, tipo := range []string{"video", "web"} {
+		t.Run(tipo, func(t *testing.T) {
+			estadoAislado(t)
+			id := "3619810336"
+			escenaCompat(t, id, false)
+			marca := filepath.Join(t.TempDir(), "motor.txt")
+			fakeScript(t, EngineBin, "#!/bin/sh\necho motor > "+marca+"\nsleep 30\n")
+			prev := applyCatalogType
+			t.Cleanup(func() { applyCatalogType = prev })
+			applyCatalogType = func(string) string { return tipo }
+
+			res, err := Apply(ApplyRequest{Kind: KindEngine, ID: id, Output: "DP-9", Wait: 120 * time.Millisecond})
+			if err != nil {
+				t.Fatalf("Apply: %v", err)
+			}
+			t.Cleanup(func() { matarGrupo(t, res.PID) })
+			if res.Kind != KindEngine {
+				t.Fatalf("tipo %s: kind = %q, quería engine", tipo, res.Kind)
+			}
+			if _, err := os.Stat(marca); err != nil {
+				t.Fatalf("el motor no arrancó para el tipo %s", tipo)
+			}
+		})
+	}
+}
+
+// TestApplySinCatalogoVaAlMotor: si el catálogo no responde (id fuera del
+// workshop) no hay tipo que consultar y se sigue con el engine.
+func TestApplySinCatalogoVaAlMotor(t *testing.T) {
+	estadoAislado(t)
+	prev := applyCatalogType
+	t.Cleanup(func() { applyCatalogType = prev })
+	applyCatalogType = func(string) string { return "" }
+	marca := filepath.Join(t.TempDir(), "motor.txt")
+	fakeScript(t, EngineBin, "#!/bin/sh\necho motor > "+marca+"\nsleep 30\n")
+
+	res, err := Apply(ApplyRequest{Kind: KindEngine, ID: "3619810336", Output: "DP-9", Wait: 120 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	t.Cleanup(func() { matarGrupo(t, res.PID) })
 	if res.Kind != KindEngine {
-		t.Fatalf("una escena full no puede ir por mpv: %+v", res)
+		t.Fatalf("sin catálogo tiene que ir al motor: %+v", res)
+	}
+	if _, err := os.Stat(marca); err != nil {
+		t.Fatal("el motor no arrancó sin catálogo")
 	}
 }
 
