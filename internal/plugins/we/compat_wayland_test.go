@@ -80,7 +80,7 @@ func TestWaylandArgs(t *testing.T) {
 		}
 	}
 	asm := compatWaylandArgsAssemble(assembleArgs(12.5, 1280, 720, "/f/frame-%05d.png", "/v/1.mp4.tmp"))
-	for _, quiero := range []string{"-framerate 12.500", "-i /f/frame-%05d.png", "-vf scale=1920:1080", "-r 30", "-crf 20", "-pix_fmt yuv420p", "-movflags +faststart", "-f mp4 /v/1.mp4.tmp"} {
+	for _, quiero := range []string{"-framerate 12.500", "-i /f/frame-%05d.png", "-vf scale=1920:1080", "-r 30", "-preset medium", "-crf 18", "-pix_fmt yuv420p", "-movflags +faststart", "-f mp4 /v/1.mp4.tmp"} {
 		if !strings.Contains(asm, quiero) {
 			t.Errorf("assembleArgs sin %q: %q", quiero, asm)
 		}
