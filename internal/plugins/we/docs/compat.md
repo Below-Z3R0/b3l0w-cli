@@ -139,9 +139,11 @@ que empieza con `-` es error de uso, no un número negativo aceptado.
    cuando la luma media supera 10 (medido: 4,5 con el root negro, 47 con la escena). Con
    llvmpipe el motor tarda ~5 s en compilar el contexto; una espera fija grababa negro. El
    plazo es 12 s: una escena oscura legítima no bloquea, se graba igual.
-8. `ffmpeg -f x11grab -video_size 1920x1080 -framerate 30 -i :N.0 -t <dur> -c:v libx264
+8. `ffmpeg -f x11grab -video_size 1920x1080 -framerate 30 -i :N.0 -t <dur> -r 30 -c:v libx264
    -preset veryfast -crf 20 -pix_fmt yuv420p -movflags +faststart -f mp4 <id>.mp4.tmp`.
-   El `-f mp4` es obligatorio: la extensión `.tmp` no identifica el formato.
+   El `-f mp4` es obligatorio: la extensión `.tmp` no identifica el formato. El `-r 30`
+   fuerza CFR: x11grab entrega timestamps variables y llvmpipe no llega a 30 fps, así que sin
+   él el MP4 sale a ~10 fps y el loop se ve a saltos (repite cuadros, que es lo aceptado).
 9. `ffprobe` del `.tmp`; si no es un video válido, se borra y no se publica nada.
 10. `rename` del `.tmp` a `<id>.mp4` (nunca queda un MP4 a medias), sidecar y fila del índice.
 11. `defer` que baja **sólo los PIDs hijos** de esta conversión: `SIGTERM` al grupo
