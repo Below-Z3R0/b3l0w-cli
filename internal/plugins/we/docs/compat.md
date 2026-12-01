@@ -3,8 +3,8 @@
 Una escena de Wallpaper Engine que el motor no renderiza bien (shaders o scripts que no
 compilan) o que satura la iGPU se puede seguir usando como wallpaper: se convierte **una
 vez** a un MP4 loop en una carpeta de compatibilidad y se reproduce con `mpvpaper`. Este
-módulo es la parte de backend: detecta, convierte, cachea y expone el estado; **no** aplica
-el MP4 ni dibuja la tarjeta (eso queda en el plugin de Noctalia).
+módulo cubre el backend completo: detecta, convierte, cachea, reproduce el MP4 y bajan
+`apply`/`stop`; la tarjeta y el borde warn quedan en el plugin de Noctalia.
 
 El pipeline es el validado en el spike C0 (`docs/plans/compat-spike.md` del proyecto
 wallpaper): Xvfb + motor en X11 por software + `ffmpeg -f x11grab`. No se usa el conversor
@@ -117,6 +117,42 @@ que empieza con `-` es error de uso, no un número negativo aceptado.
 `clean` sin `--id` ni `--orphans` es error: nada se borra solo. Un id ausente devuelve
 `removed: []` y sale 0 (idempotente).
 
+## Reproducción: `apply` con MP4
+
+`we apply --id <id> --output <out>` resuelve el modo **antes** de lanzar nada:
+
+1. Si el id no está en el índice como `partial`/`unsupported`, sigue con el motor (una escena
+   `full` no se degrada a MP4 aunque el archivo exista).
+2. Si está marcada, busca el MP4 en la carpeta de compatibilidad con el sidecar fresco
+   (`CompatVideoFresh`, misma comparación size+mtime contra `scene.pkg`).
+3. Si el MP4 falta o quedó viejo, llama a `CompatEnsure`: conversión **sincrónica** con el lock
+   por id de `Convert`. El `apply` espera; dos `apply` simultáneos no convierten dos veces.
+4. Si la conversión falla, **no se rompe el apply**: lanza el motor, escribe
+   `b3l0w we: compat de <id>: <motivo>` como primera línea del log de la salida y devuelve el
+   motivo en `notices` (`stderr` en el CLI). Una escena que arranca es mejor que un escritorio
+   sin wallpaper.
+
+El proceso del MP4 se lanza con `setsid` y el argv validado de mpvpaper 1.9:
+
+```bash
+mpvpaper -vs -p -a FULL -o "no-audio loop" <output> <mp4>
+```
+
+`-vs` es verbose + auto-stop (mpv se detiene cuando el wallpaper no se ve), `-p` auto-pausa y
+`-a FULL` extiende la pausa a pantalla completa. El pidfile queda con `kind:"mpv"`, el `id` de
+la escena y la foto del índice en `compat`; el log es el mismo
+`/run/user/<uid>/b3l0w-we/<output>-<hash>.log` del estado.
+
+`--kind mpv` fuerza el modo sin mirar el índice (útil para probar un MP4 recién convertido) y
+falla si el MP4 no se puede generar: pedirlo explícitamente no cae al motor.
+
+**Contrato de `stop`/`status`.** `stop` baja por el PID del pidfile con la verificación de
+`starttime` + `cmdline` (binario y salida), así que sirve igual para el motor y para mpvpaper;
+nunca usa `pkill`/`killall`. `status --json` devuelve el `kind` del pidfile (`engine`/`video`/
+`mpv`) y el `compat` del índice, y `list --json` expone el `compat` de cada item. Un `mpv` de
+escena muestra `compat.state` real (no `unknown`: eso queda para los `--kind video` cuyo id es
+la ruta).
+
 ## Pipeline de conversión
 
 `Convert(ctx, item, opts)`:
@@ -166,7 +202,11 @@ El timeout total es `duración + 90 s`. Los logs de la Xvfb y del motor quedan e
 
 `compat_test.go` cubre la clasificación, `ProbeDuration`, rutas, índice (merge y JSON
 corrupto), lock stale/vivo, sidecar, argv de Xvfb/motor/ffmpeg, el entorno X11, el umbral de
-luma, `clean` por id y huérfanos. `cli/compat_test.go` cubre los comandos y el campo
-`compat` en `list --json`. `compat_integration_test.go` convierte la escena de prueba con
-`--duration 2`, la verifica con `ffprobe`, comprueba la caché y que no queden hijos vivos; se
-saltea si falta Xvfb, el motor, ffmpeg o la escena, y corre con `-short` apagado.
+luma, `clean` por id y huérfanos. `apply_mpv_test.go` cubre el modo mpv: argv exacto de
+`mpvpaper` sin lanzar el motor, conversión con el seam `compatEnsure`, la caída al motor con
+el motivo en el log y `stop`/`status` sobre el proceso mpv. `cli/compat_test.go` cubre los
+comandos y el campo `compat` en `list --json`; `cli/apply_compat_test.go` cubre el `apply` con
+MP4 de punta a punta desde el CLI (incluida la caída al motor sin herramientas).
+`compat_integration_test.go` convierte la escena de prueba con `--duration 2`, la verifica con
+`ffprobe`, comprueba la caché y que no queden hijos vivos; se saltea si falta Xvfb, el motor,
+ffmpeg o la escena, y corre con `-short` apagado.

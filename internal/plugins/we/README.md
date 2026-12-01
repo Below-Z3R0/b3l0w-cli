@@ -68,6 +68,7 @@ Acá vive el manejo de procesos que antes estaba en Luau dentro del plugin: el m
 ```bash
 b3l0w we apply --id 123 --output eDP-1 --opts '{"fps":30,"silent":true}' --json
 b3l0w we apply --kind video --file ~/videos/a.mp4 --output eDP-1 --no-video-loop
+b3l0w we apply --kind mpv --id 3619810336 --output eDP-1
 b3l0w we status --json
 b3l0w we stop --output eDP-1
 ```
@@ -89,6 +90,14 @@ descartadas vuelven en `warnings`, porque un typo en el panel no puede dejar el 
 wallpaper. Un `--kind video` sin `--id` usa la ruta del archivo como id: un video local no
 tiene id de workshop.
 
+**Modo `mpv` (escenas parciales).** Si el id es de workshop y el índice lo marca
+`partial`/`unsupported`, `apply` resuelve solo el MP4 de compatibilidad: lo lanza con
+`mpvpaper -vs -p -a FULL -o "no-audio loop" <out> <mp4>` y registra el proceso con `kind:"mpv"`.
+Si el MP4 falta o el sidecar quedó viejo, convierte antes de lanzar (sincrónico, con el lock por
+id de `compat ensure`). Si la conversión falla, **no rompe el apply**: cae al motor, deja el
+motivo al principio del log de la salida y lo devuelve en `notices`. `--kind mpv` fuerza el modo
+sin mirar el índice (y falla si el MP4 no se puede generar). Una escena `full` nunca va por acá.
+
 **Estado en disco.** El directorio se resuelve en este orden: `$WE_STATE_DIR`,
 `$XDG_RUNTIME_DIR/b3l0w-we`, `~/.local/state/b3l0w-we` y `/tmp/b3l0w-we-<uid>`. Se crea con
 `0700` (si ya existía con permisos abiertos se ajusta) y se rechaza si no es un directorio del uid
@@ -96,7 +105,7 @@ actual. Adentro:
 
 | Archivo | Qué es |
 |---|---|
-| `<output>-<hash>.json` | pidfile: `pid`, `id`, `output`, `kind`, `started`, `binary`, `starttime`. Se escribe a un temporal y se renombra, así un corte no deja un JSON a medias. El `hash` (djb2 de la salida, 8 hex) evita que `eDP/1` y `eDP_1` compartan archivo; el `output` real va en el JSON |
+| `<output>-<hash>.json` | pidfile: `pid`, `id`, `output`, `kind` (`engine`/`video`/`mpv`), `started`, `binary`, `starttime` y, en el modo `mpv`, la foto del índice en `compat`. Se escribe a un temporal y se renombra, así un corte no deja un JSON a medias. El `hash` (djb2 de la salida, 8 hex) evita que `eDP/1` y `eDP_1` compartan archivo; el `output` real va en el JSON |
 | `<output>-<hash>.log` | stdout+stderr del proceso; se trunca en cada `apply` y se abre con `O_NOFOLLOW` (un symlink en su lugar no hace que el motor escriba un archivo ajeno) |
 | `lock` | `flock` exclusivo alrededor de `apply`/`stop`/`sweep`, **con deadline de 2 s**: dos invocaciones simultáneas no pueden intercalar "bajar el viejo" y "lanzar el nuevo", y una que se cuelga no cuelga a la otra (`otra operación en curso en <dir>`, exit 1) |
 
@@ -162,14 +171,19 @@ b3l0w we compat clean --id 3619810336
 b3l0w we compat clean --orphans
 ```
 
-**Detección.** `apply` clasifica el log del motor al aplicarlo: `partial` si tiene un error
-conocido (`GLSL`, `compilation error`, `Parsing Failed`, `Failed to setup object`,
+**Detección y reproducción.** `apply` clasifica el log del motor al aplicarlo: `partial` si
+tiene un error conocido (`GLSL`, `compilation error`, `Parsing Failed`, `Failed to setup object`,
 `ScriptEngine`, `createLayerScript failed`, `SyntaxError`, `mismatched #endif`), `full` si
 está limpio y `unknown` si no hay texto. El estado vive en el índice
 `~/.local/state/b3l0w/we/compat.json` (escritura atómica, tolerante a JSON corrupto), y
 `list --json` / `status --json` lo exponen como `compat: {state, video}` — `unknown` cuando
 el id no está clasificado. Un video aplicado con `mpvpaper` tiene el id igual a su ruta, así
 que también reporta `unknown`.
+
+Un id `partial`/`unsupported` se **reproduce con su MP4**: `apply` lo resuelve solo (o convierte
+si falta) y registra `kind:"mpv"` en el pidfile, así `status --json` y `list --json` muestran el
+modo y el `compat` real. Un `apply` posterior a una conversión fallida sigue por el motor con el
+motivo en `notices` y en el log: nunca deja el escritorio sin wallpaper por compatibilidad.
 
 **Conversión.** `ensure` no reconvierte si el MP4 existe y el sidecar coincide con el
 `scene.pkg` (size+mtime); `--force` lo ignora. La duración sale del `preview.gif` redondeada
@@ -407,14 +421,14 @@ el plugin, en la raíz del repo).
 | Archivo | Qué hace |
 |---|---|
 | `doc.go` | documentación del paquete y sus invariantes |
-| `catalog.go` | `DefaultRoot`, `NormalizeType`, `LoadProject`, `Scan`, `Filter`, `Find`, `Slug`, `OutputName` |
-| `compat.go` | `ClassifyLog`, `CompatEntry`, `CompatStatus`, `Convert`, `Lock`, `ProbeDuration`, `CompatDir`, `CleanCompat`: escenas a MP4 |
+| `catalog.go` | `DefaultRoot`, `NormalizeType`, `LoadProject`, `Scan`, `Filter`, `Find`, `ItemForID`, `Slug`, `OutputName` |
+| `compat.go` | `ClassifyLog`, `CompatEntry`, `CompatStatus`, `Convert`, `CompatEnsure`, `CompatVideoFresh`, `Lock`, `ProbeDuration`, `CompatDir`, `CleanCompat`: escenas a MP4 y su reproducción |
 | `deps.go` | `Deps`, `CheckDeps`, `MissingDeps`, `Summary`, `ToolOK`, `WorkshopOK`, `RecordOK` |
 | `extract.go` | `Extract`, `ExtractOptions`, `Result`: copia o recodifica el video |
 | `ffmpeg.go` | `Locate`, `LocateProbe`, `Run`, `Probe`: localización y ejecución de ffmpeg |
 | `manifest.go` | `Manifest`, `Entry`, `LoadManifest`, `SaveManifest`, `Upsert` |
 | `poster.go` | `Poster`, `Posters`: PNG por wallpaper vía `--screenshot` del motor |
-| `process.go` | `EngineFields`, `OptionsArgv`, `PropertiesArgv`, `VideoArgv`, `StateDir`, `ApplyWaitDefault`, `Apply`, `Stop`, `Sweep`, `Status`: procesos del motor y de mpvpaper |
+| `process.go` | `EngineFields`, `OptionsArgv`, `PropertiesArgv`, `VideoArgv`, `CompatMpvArgv`, `StateDir`, `ApplyWaitDefault`, `Apply`, `Stop`, `Sweep`, `Status`: procesos del motor, de mpvpaper y del MP4 de compatibilidad |
 | `wallhaven.go` | `WallhavenOptions`, `WallhavenItem`, `WallhavenResult` (con `Seed`), `HTTPDoer`, `BuildWallhavenURL`, `SearchWallhaven`, `ValidWallhavenSeed`: cliente de la API de Wallhaven |
 | `cli/root.go` | dispatch, help y códigos de salida |
 | `cli/list.go` | `we list` y `we info` |
