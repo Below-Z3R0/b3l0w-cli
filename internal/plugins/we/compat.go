@@ -5,9 +5,12 @@ package we
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -953,15 +956,32 @@ func stopChild(cmd *exec.Cmd) {
 	}
 }
 
-// engineVersion devuelve la versión reportada por el motor (best effort).
+// engineVersion identifica al motor. El binario no reporta versión (cualquier
+// flag termina en "At least one background ID"), así que se usa la huella del
+// archivo: el sidecar sirve para saber con qué binario se grabó.
 func engineVersion(path string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	out, err := runCapture(ctx, path, "--version")
+	if out, err := runCapture(ctx, path, "--version"); err == nil {
+		if v := strings.TrimSpace(tailLines(string(out), 1)); v != "" {
+			return v
+		}
+	}
+	return fileFingerprint(path)
+}
+
+// fileFingerprint es el sha256 del binario en 12 hex, con prefijo.
+func fileFingerprint(path string) string {
+	f, err := os.Open(path)
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(tailLines(string(out), 1))
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))[:12]
 }
 
 // CleanCompat borra el MP4 y el sidecar de un id y lo saca del índice.

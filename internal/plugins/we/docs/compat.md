@@ -75,7 +75,7 @@ El sidecar guarda la procedencia:
   "id": "3619810336",
   "title": "Crimson Silence",
   "source": {"file": "scene.pkg", "size": 12345678, "mtime": 1796000000},
-  "engine": "r643.a0ddce58",
+  "engine": "sha256:a0ddce58a0dd",
   "duration": 4.0,
   "fps": 30,
   "width": 1920,
@@ -85,7 +85,10 @@ El sidecar guarda la procedencia:
 }
 ```
 
-La fuente es `scene.pkg` (size+mtime), con `project.json` como respaldo. `ensure` no
+La fuente es `scene.pkg` (size+mtime), con `project.json` como respaldo. `engine` es la
+versión que reporte el binario o, cuando no reporta ninguna (el binario del motor termina
+en "At least one background ID"), el `sha256` de los primeros 12 hex del binario: sirve para
+saber con qué motor se grabó. `ensure` no
 reconvierte si el MP4 existe, no está vacío y el sidecar coincide con la fuente actual.
 `--force` ignora esa comparación; el sidecar no detecta cambios del **motor**, así que si
 el engine arregla la escena upstream el MP4 viejo se sigue usando hasta `clean` o

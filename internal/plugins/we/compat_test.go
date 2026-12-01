@@ -315,6 +315,21 @@ func TestLumaYProbeArgs(t *testing.T) {
 	}
 }
 
+func TestFileFingerprint(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "motor")
+	if err := os.WriteFile(path, []byte("abc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// sha256("abc") = ba7816bf8f01cfea…
+	if got := fileFingerprint(path); got != "sha256:ba7816bf8f01" {
+		t.Errorf("fileFingerprint = %q", got)
+	}
+	if got := fileFingerprint(filepath.Join(dir, "nada")); got != "" {
+		t.Errorf("sin archivo = %q", got)
+	}
+}
+
 func TestSidecarRoundtrip(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("WE_COMPAT_DIR", dir)
