@@ -781,7 +781,9 @@ func compatFfmpegArgs(display string, duration int, out string) []string {
 		"-video_size", fmt.Sprintf("%dx%d", CompatWidth, CompatHeight),
 		"-framerate", strconv.Itoa(CompatFPS),
 		"-i", display + ".0",
-		"-t", strconv.Itoa(duration),
+		// Frames fijos en vez de -t: x11grab pierde frames al arrancar y el
+		// clip salía más corto que la duración pedida.
+		"-frames:v", strconv.Itoa(duration * CompatFPS),
 		// CFR: x11grab entrega timestamps variables y llvmpipe no llega a 30
 		// fps; sin -r el MP4 sale a ~10 fps y el loop se ve a saltos.
 		"-r", strconv.Itoa(CompatFPS),
