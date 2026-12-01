@@ -261,7 +261,7 @@ func TestCompatArgv(t *testing.T) {
 		t.Errorf("ffmpeg no pisa el tmp: %v", ff)
 	}
 	joined := strings.Join(ff, " ")
-	for _, quiero := range []string{"-f x11grab", "-video_size 1920x1080", "-framerate 30", "-i :97.0", "-t 4", "-r 30",
+	for _, quiero := range []string{"-f x11grab", "-video_size 1920x1080", "-framerate 30", "-i :97.0", "-frames:v 120", "-r 30",
 		"-c:v libx264", "-crf 20", "-pix_fmt yuv420p", "-movflags +faststart", "-f mp4 /v/1.mp4.tmp"} {
 		if !strings.Contains(joined, quiero) {
 			t.Errorf("ffmpeg sin %q: %q", quiero, joined)
