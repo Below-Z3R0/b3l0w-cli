@@ -41,6 +41,7 @@ Todos aceptan `--help`. Los que emiten JSON lo hacen **una sola vez** y completo
 | `we apply --output O --id ID` | aplica un wallpaper o un video en una salida | `process.go` + `cli/apply.go` | pidfile y log en el estado |
 | `we stop [--output O]` | baja los procesos aplicados | `process.go` + `cli/stop.go` | borra pidfiles |
 | `we status [--output O]` | qué hay aplicado y si sigue vivo | `process.go` + `cli/status.go` | nada |
+| `we compat status\|ensure\|clean` | escenas no soportadas: estado y conversión one-time a MP4 | `compat.go` + `cli/compat.go` | `<id>.mp4` y `<id>.json` en `~/Videos/wallpaper-compat` + índice |
 | `we wallhaven search` | búsqueda en la API pública de Wallhaven (tabla o JSON) | `wallhaven.go` + `cli/wallhaven.go` | nada |
 
 ## Topes de seguridad
@@ -145,6 +146,42 @@ binario no arrancó: eso era lo que hacía el `runAsync` del plugin con un coman
 
 Lo medido con el motor real y el argv del plugin está en
 [`docs/performance.md`](docs/performance.md).
+
+## Compatibilidad de escenas (`we compat`)
+
+Una escena que el motor no renderiza bien se convierte **una vez** a un MP4 loop en
+`~/Videos/wallpaper-compat/<id>.mp4` (con sidecar `<id>.json`). El pipeline es Xvfb +
+motor forzado a X11 por software + `ffmpeg -f x11grab`, el del spike C0; no se usa el
+conversor de terceros. El MP4 graba lo que el engine puede renderizar: no recupera los
+shaders rotos, sólo mejora rendimiento y continuidad.
+
+```bash
+b3l0w we compat status 3619810336 --json
+b3l0w we compat ensure 3619810336 --duration 4
+b3l0w we compat clean --id 3619810336
+b3l0w we compat clean --orphans
+```
+
+**Detección.** `apply` clasifica el log del motor al aplicarlo: `partial` si tiene un error
+conocido (`GLSL`, `compilation error`, `Parsing Failed`, `Failed to setup object`,
+`ScriptEngine`, `createLayerScript failed`, `SyntaxError`, `mismatched #endif`), `full` si
+está limpio y `unknown` si no hay texto. El estado vive en el índice
+`~/.local/state/b3l0w/we/compat.json` (escritura atómica, tolerante a JSON corrupto), y
+`list --json` / `status --json` lo exponen como `compat: {state, video}` — `unknown` cuando
+el id no está clasificado. Un video aplicado con `mpvpaper` tiene el id igual a su ruta, así
+que también reporta `unknown`.
+
+**Conversión.** `ensure` no reconvierte si el MP4 existe y el sidecar coincide con el
+`scene.pkg` (size+mtime); `--force` lo ignora. La duración sale del `preview.gif` redondeada
+hacia arriba (sin preview, 30 s) y se puede fijar con `--duration` (1–600). El render usa el
+primer display libre entre `:90` y `:99` con `Xvfb`, el motor en X11 puro
+(`XDG_SESSION_TYPE=x11`, `LIBGL_ALWAYS_SOFTWARE=1`, sin `WAYLAND_DISPLAY`) y espera a que el
+root deje de estar negro antes de grabar: con llvmpipe el contexto tarda ~5 s y una espera
+fija producía un clip negro. Escribe a `<id>.mp4.tmp`, valida con `ffprobe` y publica con
+`rename`. Un lock por id (`O_CREATE|O_EXCL` con pid y stale por pid muerto) impide dos
+conversiones simultáneas, y los hijos (Xvfb y motor) se bajan por grupo al terminar, nunca
+por patrón. El contrato completo, el índice y el sidecar están en
+[`docs/compat.md`](docs/compat.md).
 
 ## El wallpaper sólido (`we solid`)
 
@@ -371,6 +408,7 @@ el plugin, en la raíz del repo).
 |---|---|
 | `doc.go` | documentación del paquete y sus invariantes |
 | `catalog.go` | `DefaultRoot`, `NormalizeType`, `LoadProject`, `Scan`, `Filter`, `Find`, `Slug`, `OutputName` |
+| `compat.go` | `ClassifyLog`, `CompatEntry`, `CompatStatus`, `Convert`, `Lock`, `ProbeDuration`, `CompatDir`, `CleanCompat`: escenas a MP4 |
 | `deps.go` | `Deps`, `CheckDeps`, `MissingDeps`, `Summary`, `ToolOK`, `WorkshopOK`, `RecordOK` |
 | `extract.go` | `Extract`, `ExtractOptions`, `Result`: copia o recodifica el video |
 | `ffmpeg.go` | `Locate`, `LocateProbe`, `Run`, `Probe`: localización y ejecución de ffmpeg |
@@ -390,8 +428,10 @@ el plugin, en la raíz del repo).
 | `cli/apply.go` | `we apply`: valida flags, arma el request y lanza el proceso |
 | `cli/stop.go` | `we stop`: baja por salida o todo, con `stopped: []` |
 | `cli/status.go` | `we status`: fila por proceso con `alive` y ruta del log |
+| `cli/compat.go` | `we compat status\|ensure\|clean`: flags, conversión y limpieza |
 | `cli/wallhaven.go` | `we wallhaven search`: flags, validación y tabla/JSON |
 | `cli/*_test.go` | suite del subpaquete de comandos: parseo de flags, salida y códigos de exit |
 | `cli/tests.md` | qué prueba cada test del subpaquete `wecli` |
 | `cli/bugs.md` | bugs del subpaquete `wecli` y sus arreglos |
 | `docs/performance.md` | medición del motor (CPU, RSS, frecuencia GT, vivo a 20 s) con el argv del plugin y su conclusión |
+| `docs/compat.md` | compatibilidad de escenas: estados, índice, sidecar, carpeta, comandos y pipeline de conversión |
