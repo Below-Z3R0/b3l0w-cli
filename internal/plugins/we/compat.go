@@ -764,20 +764,22 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 	if err != nil {
 		return res, fmt.Errorf("no encontré %s en el PATH: %w", EngineBin, err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(duration)*time.Second+compatFfmpegExtra)
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(duration+int(math.Ceil(compatLoopFade)))*time.Second+compatFfmpegExtra)
 	defer cancel()
 
 	// Render: Wayland headless si hay sesión con salida HEADLESS-*; si no, Xvfb.
 	tmp := videoPath + ".tmp"
 	_ = os.Remove(tmp)
-	info, err := renderClip(ctx, item, duration, tmp, ffmpeg.Path, enginePath)
+	// Se graba un segundo demás: el loop empieza ahí, ya asentado, y el
+	// fundido del final cae sobre esos frames propios (patrón de wp2video).
+	info, err := renderClip(ctx, item, duration+int(math.Ceil(compatLoopFade)), tmp, ffmpeg.Path, enginePath)
 	if err != nil {
 		_ = os.Remove(tmp)
 		return res, err
 	}
 	if info.Method != MethodXvfb {
 		// Sin crossfade el clip sigue siendo válido: se notaría el loop, no se rompe.
-		_ = loopCrossfade(ctx, ffmpeg.Path, tmp)
+		_ = loopCrossfade(ctx, ffmpeg.Path, tmp, float64(duration))
 	}
 	meta, err := Probe(ctx, tmp)
 	if err != nil {
@@ -851,28 +853,30 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 // de 0.8 s entre el final y el inicio disimula el salto sin cambiar la duración.
 const compatLoopFade = 0.8
 
-// loopCrossfade reemplaza el final del clip por una mezcla con su inicio.
-func loopCrossfade(ctx context.Context, ffmpegPath, path string) error {
+// loopCrossfade deja un clip de `duration` segundos que empieza tras el fundido
+// (material ya asentado) y termina en el mismo frame con el que empieza.
+func loopCrossfade(ctx context.Context, ffmpegPath, path string, duration float64) error {
 	meta, err := Probe(ctx, path)
 	if err != nil {
 		return err
 	}
-	if meta.Duration <= compatLoopFade*2 {
+	if meta.Duration < duration+compatLoopFade {
 		return nil
 	}
 	out := path + ".loop"
-	if err := RunGuarded(ctx, ffmpegPath, loopCrossfadeArgs(path, out, meta.Duration)...); err != nil {
+	if err := RunGuarded(ctx, ffmpegPath, loopCrossfadeArgs(path, out, duration)...); err != nil {
 		_ = os.Remove(out)
 		return err
 	}
 	return os.Rename(out, path)
 }
 
-// loopCrossfadeArgs mezcla los primeros 0.8 s sobre el final del mismo clip.
+// loopCrossfadeArgs funde el final con los 0.8 s previos al arranque: el último
+// frame queda pegado al primero y el loop no tiene salto.
 func loopCrossfadeArgs(in, out string, duration float64) []string {
 	offset := duration - compatLoopFade
-	fc := fmt.Sprintf("[0:v]split=2[a][b];[a]trim=0:%g,setpts=PTS-STARTPTS[h];[b]setpts=PTS-STARTPTS[v];[v][h]xfade=transition=fade:duration=%g:offset=%g[out]",
-		compatLoopFade, compatLoopFade, offset)
+	fc := fmt.Sprintf("[0:v]split=2[a][b];[a]trim=start=%g:duration=%g,setpts=PTS-STARTPTS[m];[b]trim=start=0:duration=%g,setpts=PTS-STARTPTS[h];[m][h]xfade=transition=fade:duration=%g:offset=%g[out]",
+		compatLoopFade, duration, compatLoopFade, compatLoopFade, offset)
 	return []string{
 		"-y", "-nostdin",
 		"-i", in,

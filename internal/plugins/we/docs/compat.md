@@ -205,11 +205,15 @@ la ruta).
 7. **Espera a que pinte**: sondea un cuadro de 96×54 con `grim` cada 400 ms y sigue cuando la
    luma media supera 10. El plazo es 12 s: una escena oscura legítima no bloquea.
 8. Captura: `wf-recorder -o <output> -r 30` si está; si no, `grim -o <output>` en bucle
-   durante la duración, midiendo el tiempo real y el número de capturas.
+   durante la duración **+1 s** (el segundo extra alimenta el fundido del loop), midiendo el
+   tiempo real y el número de capturas.
 9. Ensambla con `ffmpeg -framerate <fps medido> -i frame-%05d.png -c:v libx264 -preset
    veryfast -crf 20 -pix_fmt yuv420p -movflags +faststart -f mp4 <id>.mp4.tmp`. El fps del
    contenedor es el medido, no 30 fijos. El `-f mp4` es obligatorio (`.tmp` no identifica el
    formato).
+9b. **Loop**: si el método no es Xvfb, `loopCrossfade` recorta desde 0.8 s (el motor ya está
+   asentado) y funde el final con esos 0.8 s previos al arranque, así el último frame queda
+   pegado al primero. El clip final dura lo pedido.
 10. `ffprobe` del `.tmp`; si no es un video válido, se borra y no se publica nada.
 11. `rename` del `.tmp` a `<id>.mp4` (nunca queda un MP4 a medias), sidecar (`method`, `fps`
     y `frames` reales) y fila del índice.
@@ -233,7 +237,10 @@ recurso. El timeout total es `duración + 90 s`. Los logs del compositor y del m
 - `mpvpaper` va con `hwdec=auto-safe` (VAAPI): sin él, el clip 1080p consume ~57% de un core;
   con la VAAPI, ~3%. Si la VAAPI no está, mpv cae a software sin romper.
 - Sin audio (el motor corre `--silent`).
-- El loop puede tener un corte visible según la escena.
+- El loop se suaviza con un crossfade de 0.8 s sobre un segundo extra grabado (patrón de
+  wp2video). Validado a ojo en la escena de prueba: el frame final y el inicial muestran la
+  misma imagen. No es un loop matemáticamente exacto: el último frame de `xfade` siempre queda
+  a ~1/fps del 100% del fundido.
 - Espacio en disco: ~2–10 MB por escena en `~/Videos`; nada se borra solo.
 
 ## Tests
