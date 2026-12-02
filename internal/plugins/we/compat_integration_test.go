@@ -148,8 +148,8 @@ func TestConvertIntegracionFramesUnicos(t *testing.T) {
 	}
 	if sc, err := LoadCompatSidecar(item.ID); err != nil || sc.Method == "" {
 		t.Errorf("el sidecar no anota el método: %+v, %v", sc, err)
-	} else if sc.FramesUnique != unicos {
-		t.Errorf("sidecar frames_unicos=%d, medido=%d", sc.FramesUnique, unicos)
+	} else if sc.FramesUnique != unicos || sc.VideoFrames < unicos {
+		t.Errorf("sidecar frames_unicos=%d video_frames=%d, medido=%d", sc.FramesUnique, sc.VideoFrames, unicos)
 	}
 }
 
@@ -158,11 +158,11 @@ func framesUnicos(t *testing.T, video string) int {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	n, err := CountUniqueFrames(ctx, "ffmpeg", video)
+	_, uniq, err := frameStats(ctx, "ffmpeg", video)
 	if err != nil {
 		t.Fatalf("framemd5: %v", err)
 	}
-	return n
+	return uniq
 }
 
 // procesosVivos es el conjunto de pids de /proc en este momento.

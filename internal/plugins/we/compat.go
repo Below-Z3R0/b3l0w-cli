@@ -115,6 +115,8 @@ type CompatSidecar struct {
 	// FramesUnique cuenta hashes distintos (framemd5): frames capturados que
 	// repiten el mismo cuadro no son animación.
 	FramesUnique int `json:"frames_unicos,omitempty"`
+	// VideoFrames es el total de frames del MP4 publicado (no las capturas).
+	VideoFrames int `json:"video_frames,omitempty"`
 }
 
 // CompatStatus es la respuesta de `we compat status`.
@@ -679,6 +681,7 @@ type ConvertResult struct {
 	FPS          float64 `json:"fps,omitempty"`
 	Frames       int     `json:"frames,omitempty"`
 	FramesUnique int     `json:"frames_unicos,omitempty"`
+	VideoFrames  int     `json:"video_frames,omitempty"`
 }
 
 // Convert renderiza la escena en Xvfb y la graba a MP4. Escribe a .tmp y
@@ -787,7 +790,7 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 	}
 	// Los frames capturados pueden repetir el mismo cuadro: se cuentan los
 	// hashes distintos con framemd5 para no vender 121 frames de una imagen.
-	uniq, _ := CountUniqueFrames(ctx, ffmpeg.Path, videoPath)
+	videoFrames, uniq, _ := frameStats(ctx, ffmpeg.Path, videoPath)
 
 	src := compatSource(item.Dir)
 	state := ClassifyLog(readFileString(filepath.Join(mustStateDir(), "compat-"+item.ID+".engine.log")))
@@ -815,6 +818,7 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 		Output:       info.Output,
 		Frames:       info.Frames,
 		FramesUnique: uniq,
+		VideoFrames:  videoFrames,
 	}
 	if err := SaveCompatSidecar(item.ID, sc); err != nil {
 		return res, err
@@ -836,6 +840,7 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 	res.FPS = float64(fpsRedondeado(info.FPS))
 	res.Frames = info.Frames
 	res.FramesUnique = uniq
+	res.VideoFrames = videoFrames
 	if st, err := os.Stat(videoPath); err == nil {
 		res.Bytes = st.Size()
 	}
@@ -1257,21 +1262,23 @@ func CleanCompatOrphans(keep map[string]bool) ([]string, error) {
 	return removed, nil
 }
 
-// CountUniqueFrames cuenta los hashes distintos del clip con framemd5: dos
-// frames capturados iguales no son animación.
-func CountUniqueFrames(ctx context.Context, ffmpegPath, path string) (int, error) {
+// frameStats cuenta los frames totales y los hashes distintos del clip con
+// framemd5: dos frames capturados iguales no son animación.
+func frameStats(ctx context.Context, ffmpegPath, path string) (int, int, error) {
 	cmd := exec.CommandContext(ctx, ffmpegPath, "-v", "error", "-i", path, "-f", "framemd5", "-")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return 0, fmt.Errorf("framemd5: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return 0, 0, fmt.Errorf("framemd5: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	return parseFramemd5(out), nil
+	total, unicos := parseFramemd5(out)
+	return total, unicos, nil
 }
 
-// parseFramemd5 lee la salida de framemd5 y devuelve cuántos hashes distintos hay.
-func parseFramemd5(out []byte) int {
+// parseFramemd5 lee la salida de framemd5 y devuelve (total, hashes distintos).
+func parseFramemd5(out []byte) (int, int) {
+	total := 0
 	seen := make(map[string]struct{})
 	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
@@ -1282,7 +1289,8 @@ func parseFramemd5(out []byte) int {
 		if len(fields) < 2 {
 			continue
 		}
+		total++
 		seen[strings.TrimSpace(fields[len(fields)-1])] = struct{}{}
 	}
-	return len(seen)
+	return total, len(seen)
 }
