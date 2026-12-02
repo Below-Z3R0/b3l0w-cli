@@ -141,17 +141,6 @@ func LoadSession(dataDir, id string) (Session, error) {
 	return session, nil
 }
 
-// NextResult es lo que devuelve `next`: la canción siguiente y el estado de la
-// cola después de avanzar.
-type NextResult struct {
-	Session      string `json:"session"`
-	Song         Song   `json:"song"`
-	Cursor       int    `json:"cursor"`
-	QueueLength  int    `json:"queueLength"`
-	FetchedMore  bool   `json:"fetchedMore"`
-	Continuation string `json:"continuation,omitempty"`
-}
-
 // Next avanza la cola de una sesión. Cuando se acaba lo ya traído pide la
 // siguiente tanda de la MISMA radio (automix); si esa radio se agotó, siembra
 // una nueva desde la última canción — así "siguiente" nunca se queda sin nada.
@@ -312,15 +301,6 @@ func Enqueue(dataDir, id string, song Song) (Session, error) {
 		return Session{}, err
 	}
 	return session, nil
-}
-
-// QueueView es la cola tal como la muestra el panel.
-type QueueView struct {
-	Session string `json:"session"`
-	Seed    string `json:"seed"`
-	Items   []Song `json:"items"`
-	Cursor  int    `json:"cursor"`
-	Updated int64  `json:"updated"`
 }
 
 func Queue(dataDir, id string) (QueueView, error) {
