@@ -1,6 +1,6 @@
 # Tests de `internal/plugins/ytmusic`
 
-18 archivos de test: 16 en el paquete `ytmusic` y 2 en `ytmusic/cli`.
+19 archivos de test: 16 en el paquete `ytmusic` y 3 en `ytmusic/cli`.
 
 ```bash
 go test ./internal/plugins/ytmusic/...
@@ -33,6 +33,7 @@ hay un **socket unix falso** que habla el protocolo IPC. Para `yt-dlp` hay un
 | `coverage_test.go` | Y19: la cobertura que declara el README es la real |
 | `cli/root_test.go` | El parseo de flags del CLI (banderas en cualquier posición, `--x=y`, `--x y`), `flags.value`, `flags.number`, el reloj y el despacho de comandos |
 | `cli/resto_test.go` | Los hallazgos Y14–Y17 del CLI |
+| `cli/app_test.go` | El `App` con buffers: sin argumentos (el uso en `out`), comando desconocido (el aviso en `err`), `status --json` (el JSON en `out`, `err` vacío) y un error con `--json` (el JSON del error en `out` y el texto en `err`) |
 
 ## Tests por contrato
 
