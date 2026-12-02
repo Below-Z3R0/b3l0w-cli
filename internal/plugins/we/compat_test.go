@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClassifyLog(t *testing.T) {
@@ -457,5 +458,36 @@ func TestRecordCompatClasificaElLog(t *testing.T) {
 	}
 	if e.State != CompatPartial {
 		t.Errorf("un log vacío pisó el estado: %q", e.State)
+	}
+}
+
+func TestParseFramemd5(t *testing.T) {
+	out := []byte("#format: frame checksums\n#version: 2\n#hash: MD5\n" +
+		"0, 0, 0, 1, 124416, 2f0b8c1f\n0, 1, 1, 1, 124416, 2f0b8c1f\n0, 2, 2, 1, 124416, 9a3c4e7d\n")
+	if got := parseFramemd5(out); got != 2 {
+		t.Fatalf("parseFramemd5 = %d, quería 2", got)
+	}
+	if got := parseFramemd5([]byte("# solo cabecera\n")); got != 0 {
+		t.Fatalf("vacío = %d, quería 0", got)
+	}
+}
+
+func TestCountUniqueFrames(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("sin ffmpeg")
+	}
+	out := filepath.Join(t.TempDir(), "test.mp4")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := Run(ctx, "ffmpeg", "-y", "-nostdin", "-v", "error", "-f", "lavfi",
+		"-i", "testsrc=duration=1:size=64x64:rate=10", "-pix_fmt", "yuv420p", out); err != nil {
+		t.Fatalf("generar el clip: %v", err)
+	}
+	n, err := CountUniqueFrames(ctx, "ffmpeg", out)
+	if err != nil {
+		t.Fatalf("framemd5: %v", err)
+	}
+	if n != 10 {
+		t.Fatalf("frames únicos = %d, quería 10", n)
 	}
 }

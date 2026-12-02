@@ -83,9 +83,16 @@ El sidecar guarda la procedencia:
   "width": 1920,
   "height": 1080,
   "codec": "h264",
+  "method": "wayland-grim",
+  "output": "HEADLESS-1",
+  "frames": 121,
+  "frames_unicos": 121,
   "created": "2026-11-30T20:00:00Z"
 }
 ```
+
+`frames` son las capturas hechas y `frames_unicos` los hashes distintos (framemd5): si no
+coinciden, el clip está repitiendo cuadros aunque tenga muchos frames.
 
 La fuente es `scene.pkg` (size+mtime), con `project.json` como respaldo. `engine` es la
 versión que reporte el binario o, cuando no reporta ninguna (el binario del motor termina

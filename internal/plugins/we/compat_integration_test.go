@@ -148,25 +148,21 @@ func TestConvertIntegracionFramesUnicos(t *testing.T) {
 	}
 	if sc, err := LoadCompatSidecar(item.ID); err != nil || sc.Method == "" {
 		t.Errorf("el sidecar no anota el método: %+v, %v", sc, err)
+	} else if sc.FramesUnique != unicos {
+		t.Errorf("sidecar frames_unicos=%d, medido=%d", sc.FramesUnique, unicos)
 	}
 }
 
-// framesUnicos cuenta los frames que sobreviven a mpdecimate.
+// framesUnicos cuenta los frames distintos del clip con framemd5.
 func framesUnicos(t *testing.T, video string) int {
 	t.Helper()
-	dir := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	args := []string{"-y", "-nostdin", "-v", "error", "-i", video,
-		"-vf", "mpdecimate", "-fps_mode", "passthrough", filepath.Join(dir, "u-%05d.png")}
-	if err := Run(ctx, "ffmpeg", args...); err != nil {
-		t.Fatalf("mpdecimate: %v", err)
-	}
-	entries, err := os.ReadDir(dir)
+	n, err := CountUniqueFrames(ctx, "ffmpeg", video)
 	if err != nil {
-		t.Fatalf("leer los frames únicos: %v", err)
+		t.Fatalf("framemd5: %v", err)
 	}
-	return len(entries)
+	return n
 }
 
 // procesosVivos es el conjunto de pids de /proc en este momento.
