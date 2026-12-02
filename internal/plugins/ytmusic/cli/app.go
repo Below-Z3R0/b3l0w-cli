@@ -10,32 +10,32 @@ import (
 	"os"
 )
 
-// App es el contexto del CLI: los dos streams de salida y el despacho.
+// app es el contexto del CLI: los dos streams de salida y el despacho.
 //
 // `out` y `err` son interfaces, no los globals: con `fmt.Printf` directo los
 // tests sólo pueden mirar el error, no lo que el usuario ve.
-type App struct {
+type app struct {
 	out io.Writer
 	err io.Writer
 }
 
-// New arma la aplicación sobre los dos streams.
-func New(out, err io.Writer) *App {
-	return &App{out: out, err: err}
+// newApp arma la aplicación sobre los dos streams.
+func newApp(out, err io.Writer) *app {
+	return &app{out: out, err: err}
 }
 
 // Run despacha un subcomando y devuelve el código de salida.
 //
-// El App se arma EN CADA llamada, leyendo `os.Stdout`/`os.Stderr` en ese
+// La app se arma EN CADA llamada, leyendo `os.Stdout`/`os.Stderr` en ese
 // momento: los tests reemplazan los globals y después llaman a Run, así que
 // capturarlos al inicializar el paquete los rompería.
 func Run(args []string) int {
-	app := New(os.Stdout, os.Stderr)
+	app := newApp(os.Stdout, os.Stderr)
 	return app.run(args)
 }
 
 // run es el despacho de los subcomandos.
-func (app *App) run(args []string) int {
+func (app *app) run(args []string) int {
 	if len(args) == 0 {
 		fmt.Fprint(app.out, usage)
 		return 2
@@ -83,7 +83,7 @@ func (app *App) run(args []string) int {
 
 // emit escribe el resultado: JSON si el comando lo pide, si no la versión
 // legible que le pasa el handler.
-func (app *App) emit(value any, asJSON bool, human func()) int {
+func (app *app) emit(value any, asJSON bool, human func()) int {
 	if !asJSON {
 		human()
 		return 0
@@ -99,7 +99,7 @@ func (app *App) emit(value any, asJSON bool, human func()) int {
 
 // fail informa el error: JSON en stdout si el comando lo pide, y el texto
 // siempre en stderr.
-func (app *App) fail(err error, asJSON bool) int {
+func (app *app) fail(err error, asJSON bool) int {
 	if asJSON {
 		encoder := json.NewEncoder(app.out)
 		encoder.SetEscapeHTML(false)

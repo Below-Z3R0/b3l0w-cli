@@ -7,18 +7,18 @@ import (
 	"testing"
 )
 
-// Tests del `App`: los dos streams son buffers, así que el test mira lo que
+// Tests de la app: los dos streams son buffers, así que el test mira lo que
 // el usuario ve y no sólo el código de salida.
 //
-// El `App` se arma con `New` y se despacha por `run`: `Run` (la función que
-// llama el binario) arma el App leyendo `os.Stdout`/`os.Stderr` en cada
+// La app se arma con `newApp` y se despacha por `run`: `Run` (la función que
+// llama el binario) arma la app leyendo `os.Stdout`/`os.Stderr` en cada
 // llamada, y ese camino ya lo fijan los tests de `root_test.go`.
 
-// appDePrueba arma un App con un buffer por stream.
-func appDePrueba() (*App, *bytes.Buffer, *bytes.Buffer) {
+// appDePrueba arma una app con un buffer por stream.
+func appDePrueba() (*app, *bytes.Buffer, *bytes.Buffer) {
 	out := &bytes.Buffer{}
 	err := &bytes.Buffer{}
-	return New(out, err), out, err
+	return newApp(out, err), out, err
 }
 
 // TestAppSinArgsMuestraElUsoEnOut: sin comando se imprime el uso y se sale

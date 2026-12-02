@@ -30,8 +30,8 @@ abiertos).
   comando `stop`.
 - No baja portadas por su cuenta: sin `--thumbs` la canción conserva la URL
   remota; el CLI baja la portada al directorio que le pasen.
-- No expone la cola fuera del CLI: `Enqueue` es interno del paquete y el
-  comando `enqueue` no existe en el binario.
+- No expone un comando `enqueue`: la función `Enqueue` del paquete es pública
+  y se usa desde Go, pero el binario no la expone como subcomando.
 - No es un reproductor general: sólo reproduce el stream de YouTube Music con
   `yt-dlp` y `mpv`.
 
@@ -143,17 +143,20 @@ El test `TestElREADMEDeclaraLaCoberturaReal` mide la cobertura de verdad en un
 subproceso y falla si el README deja de coincidir con ella.
 
 Los archivos: `fakeserver_test.go` es la infra (servidor innertube falso y
-fixtures); `durations_test.go` las duraciones; `parse_edge_test.go` los
-helpers de JSON y los feeders; `radio_test.go` la máquina de estados y el
+fixtures); `durations_test.go` las duraciones; `parse_test.go` el parseo de
+innertube sobre fixtures reales; `parse_edge_test.go` los helpers de JSON y
+los feeders; `radio_test.go` la máquina de estados y el
 cursor inválido; `charts_test.go` el ranking; `home_search_test.go` el
 fallback de home y la búsqueda; `client_test.go` los headers, los 4xx/5xx y
 el `playabilityStatus`; `thumbs_test.go` la descarga y la caché;
-`model_test.go` el `DataDir` y la persistencia; `player_ipc_test.go` el IPC
-de mpv; `player_stop_test.go` el `Stop`; `fixes_test.go` los hallazgos Y1–Y5;
+`model_test.go` el `DataDir` y la persistencia; `player_test.go` el parseo de
+segundos, el `shellQuote`, el `Status` sin player y el `alive`;
+`player_ipc_test.go` el IPC de mpv; `player_stop_test.go` el `Stop`;
+`fixes_test.go` los hallazgos Y1–Y5;
 `resto_test.go` los hallazgos Y6–Y14, Y18 y Y20; `coverage_test.go` la
 cobertura que declara el README; `cli/root_test.go` las flags;
-`cli/resto_test.go` los hallazgos Y14–Y17 del CLI; `cli/app_test.go` el `App`
-con buffers.
+`cli/resto_test.go` los hallazgos Y14–Y17 del CLI; `cli/app_test.go` el
+despacho con buffers.
 
 **Lo que NO se testea (y por qué).** `Play` y `resolveMetadata` lanzan `yt-dlp`
 y `mpv` reales contra la red: los tests los cubren con dobles en el PATH
@@ -216,7 +219,7 @@ Paquete `ytmusic` (el dominio), en el orden en que se lee:
 |---|---|---|---|---|
 | `model.go` | 80 | Los contratos del módulo: canción, feed, sesión, estado del player, resultado de `next` y vista de cola | `Song`, `Feed`, `Session`, `PlayerState`, `NextResult`, `QueueView` | — |
 | `store.go` | 107 | El `dataDir`, sus permisos y la persistencia atómica de la sesión y del estado del player | `DataDir`, `EnsureDir` | — |
-| `client.go` | 247 | El sobre de innertube: headers del cliente WEB_REMIX, reintentos, límite de cuerpo y traducción de `playabilityStatus` | `Client`, `NewClient`, `ClientVersion` | — |
+| `client.go` | 247 | El sobre de innertube: headers del cliente WEB_REMIX, reintentos, límite de cuerpo y traducción de `playabilityStatus` | `Client`, `NewClient`, `ClientVersion`, `Body`, `Post`, `PostRaw`, `Browse`, `BrowseContinuation`, `Search`, `Radio`, `RadioContinuation` | — |
 | `parse_json.go` | 126 | Los helpers de JSON sin esquema: leer mapas, listas y las tres formas de un texto, y buscar renderers en profundidad | — | — |
 | `parse_songs.go` | 297 | Del JSON a canciones: portadas, continuación, la canción de una estantería, la de la cola y el feed armado | — | — |
 | `home.go` | 106 | La página de inicio, con el fallback a la primera playlist cuando no trae canciones | `Home` | — |
@@ -238,7 +241,7 @@ el dominio anterior.
 
 | Archivo | Líneas | Qué hace | Expone | Depende de |
 |---|---|---|---|---|
-| `cli/app.go` | 110 | El `App` con sus dos streams, el despacho de los subcomandos y la salida (`emit`/`fail`) | `App`, `New`, `Run` | `internal/plugins/ytmusic` |
+| `cli/app.go` | 110 | La app con sus dos streams, el despacho de los subcomandos y la salida (`emit`/`fail`) | `Run` | — |
 | `cli/flags.go` | 69 | El parseo de banderas en cualquier posición y la lectura de valores | — | — |
 | `cli/usage.go` | 28 | El texto de uso del binario | — | — |
 | `cli/feed.go` | 53 | `home`, `charts` y `search`: las tres pantallas de canciones | — | `internal/plugins/ytmusic` |
@@ -324,6 +327,8 @@ el dominio anterior.
 
 ### Dependencias
 
-`yt-dlp` y `mpv` (ambos en `internal/systemdef/system.json`). `mpv` además
-necesita `--audio-client-name=b3l0w-ytmusic` para que YouTube no corte el
-stream.
+`yt-dlp` está en `internal/systemdef/system.json` (el instalador del sistema lo
+resuelve desde ahí). `mpv` no: se declara como dependencia del plugin de
+Noctalia en su `plugin.toml` (en `system.json` el token parecido es
+`mpvpaper`, un paquete distinto). `mpv` además necesita
+`--audio-client-name=b3l0w-ytmusic` para que YouTube no corte el stream.

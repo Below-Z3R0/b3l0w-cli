@@ -11,7 +11,7 @@ import (
 
 // runFeed implementa `home`, `charts` y `search`: las tres pantallas que
 // devuelven un feed de canciones.
-func (app *App) runFeed(args []string, kind string) int {
+func (app *app) runFeed(args []string, kind string) int {
 	f := parseArgs(args, "json")
 	limit := f.number("limit", 24)
 	thumbsDir := f.value("thumbs", "")

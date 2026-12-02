@@ -9,7 +9,7 @@ import (
 )
 
 // runRadio abre una radio de automix y crea la sesión.
-func (app *App) runRadio(args []string) int {
+func (app *app) runRadio(args []string) int {
 	f := parseArgs(args, "json")
 	if len(f.pos) == 0 {
 		return app.fail(fmt.Errorf("radio: falta el videoId"), f.bools["json"])
@@ -31,7 +31,7 @@ func (app *App) runRadio(args []string) int {
 }
 
 // runStep implementa `next` y `prev`: avanza o retrocede en la cola.
-func (app *App) runStep(args []string, direction string) int {
+func (app *app) runStep(args []string, direction string) int {
 	f := parseArgs(args, "json", "play")
 	dataDir := ytmusic.DataDir(f.value("data-dir", ""))
 	thumbsDir := f.value("thumbs", "")
@@ -80,7 +80,7 @@ func (app *App) runStep(args []string, direction string) int {
 }
 
 // runQueue devuelve la cola completa de la sesión.
-func (app *App) runQueue(args []string) int {
+func (app *app) runQueue(args []string) int {
 	f := parseArgs(args, "json")
 	dataDir := ytmusic.DataDir(f.value("data-dir", ""))
 	queue, err := ytmusic.Queue(dataDir, f.value("session", ""))
@@ -96,7 +96,7 @@ func (app *App) runQueue(args []string) int {
 }
 
 // runShuffle mezcla la cola ya traída y deja la actual primero.
-func (app *App) runShuffle(args []string) int {
+func (app *app) runShuffle(args []string) int {
 	f := parseArgs(args, "json")
 	dataDir := ytmusic.DataDir(f.value("data-dir", ""))
 	session, err := ytmusic.Shuffle(dataDir, f.value("session", ""))
