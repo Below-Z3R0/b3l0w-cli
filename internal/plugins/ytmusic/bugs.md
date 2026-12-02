@@ -1,5 +1,7 @@
 ## Arreglados
 
+> Referencias `archivo:línea` re-ancladas al refactor del 2026-12-01.
+
 Ola del 2026-11-19: los 5 hallazgos CRÍTICOS y ALTOS. Cada arreglo tiene un test
 que se verificó **revirtiéndolo**: con el código viejo falla con el mensaje del
 bug, no con un error de compilación. Los tests están en `fixes_test.go`.
@@ -22,7 +24,7 @@ limita a descartar el estado. Es el costo de no volver a matar un ajeno.
 `socketPath(dataDir)` en lugar de `state.Socket`. El campo sigue en el JSON como
 dato informativo, pero ya no decide sobre el filesystem.
 
-**Y3 — `parse.go`.** El orden de un map de Go es aleatorio; con más de un
+**Y3 — `parse_json.go`, `parse_songs.go`.** El orden de un map de Go es aleatorio; con más de un
 candidato, `continuationOf` devolvía tokens distintos para el mismo payload. Se
 ordenan las claves antes de bajar.
 
@@ -57,7 +59,7 @@ el mensaje del bug, no con un error de compilación.
 | Y19 | El README declara la cobertura real, por paquete, y un test la mide en un subproceso y falla si deja de coincidir | `TestElREADMEDeclaraLaCoberturaReal` |
 | Y20 | Lo que es de Unix (`setsid`, grupos de procesos, señales) vive en `player_unix.go` con build tag; `player_other.go` hace que el paquete compile en cualquier plataforma | `TestElPlayerCompilaFueraDeUnix` |
 
-**Y6 — `player.go`, `cli/root.go`.** `Play` ahora recibe un
+**Y6 — `player.go`, `cli/player.go`.** `Play` ahora recibe un
 `context.Context`. La metadata se pide con `exec.CommandContext` y un
 `WaitDelay` de 2 s: si el `yt-dlp` deja hijos con los pipes abiertos, el
 `Output()` se quedaba esperando el EOF de esos pipes. El CLI le pasa un
@@ -83,7 +85,7 @@ escapar del directorio) y `LoadSession`/`SaveSession` validan el id con
 `sessionIDValido` antes de tocar el disco. Un id con `../` es un error
 explícito, no una lectura de cualquier JSON del disco.
 
-**Y11 — `parse.go`.** `pickThumb` separa la mejor candidata (la más grande de
+**Y11 — `parse_songs.go`.** `pickThumb` separa la mejor candidata (la más grande de
 hasta 400 px) del respaldo (la más chica de las que pasan). Si no hay ninguna
 candidata chica, devuelve el respaldo: la fila deja de quedar sin imagen. La
 preferencia por la portada chica no cambió.
@@ -98,20 +100,20 @@ existe, "parado" con `exit 0`; si existe pero no se puede leer, es un error
 siguiente `status` no vuelva a leerlo. `Stop` también limpia el estado
 corrupto.
 
-**Y14 — `thumbs.go`, `durations.go`, `cli/root.go`.** `limit <= 0` significa
+**Y14 — `thumbs.go`, `durations.go`, `cli/flags.go`.** `limit <= 0` significa
 "ninguna" en las dos funciones. En el CLI, `flags.number` cae al default con
 un valor no positivo: `--limit -1` ya no significa "todas" en un comando y
 "ninguna" en el otro.
 
-**Y15 — `durations.go`, `cli/root.go`.** `clockOf` ahora delega en `Clock`,
+**Y15 — `durations.go`, `cli/player.go`.** `clockOf` ahora delega en `Clock`,
 que se exporta. El CLI usa `ytmusic.Clock`: los dos relojes son el mismo y una
 hora se muestra como `1:00:00`.
 
-**Y16 — `cli/root.go`.** `seek` parsea con `strconv.Atoi` y falla con un
+**Y16 — `cli/player.go`.** `seek` parsea con `strconv.Atoi` y falla con un
 error legible si el argumento no es un número. "12abc" también falla (antes
 se aceptaba como 12).
 
-**Y17 — `cli/root.go`.** La rama `if song.Title == "" { song.Title = "" }`
+**Y17 — `cli/player.go`, `cli/resto_test.go`.** La rama `if song.Title == "" { song.Title = "" }`
 era un esqueleto: la decisión ya está implícita en `Play`, que resuelve la
 metadata con yt-dlp cuando el título viene vacío. El arreglo no cambia el
 comportamiento, así que su test mira el código: la rama muerta no puede
@@ -160,7 +162,7 @@ contrato que ya no existe.
 que siga siendo nuestro:
 
 ```go
-// player.go:214-230
+// player_state.go:47-61
 if state.PID > 0 {
 	if err := syscall.Kill(-state.PID, syscall.SIGTERM); err != nil {
 		_ = syscall.Kill(state.PID, syscall.SIGTERM)
@@ -170,7 +172,7 @@ if state.PID > 0 {
 		if err := syscall.Kill(-state.PID, syscall.SIGKILL); err != nil {
 ```
 
-El PID es el de `/bin/sh` que hace de grupo (el `setsid` de `player.go:127`).
+El PID es el de `/bin/sh` que hace de grupo (el `setsid` de `player_unix.go:23`).
 Cuando ese proceso muere, el kernel **reutiliza** su PID para otro proceso
 del usuario. `player.json` sigue en disco con el PID viejo: el siguiente
 `play` llama a `Stop` (`player.go:95`) y mata al proceso que recicló ese
@@ -211,7 +213,7 @@ propio README acepta ese escenario como amenaza para el cursor de la sesión
 El campo `socket` de `player.json` se usa tal cual como ruta para borrar:
 
 ```go
-// player.go:232-233 (Stop) y player.go:256-257 (Status)
+// player.go:262-263 (Stop) y player.go:284-285 (Status)
 _ = os.Remove(state.Socket)
 _ = os.Remove(playerPath(dataDir))
 ```
@@ -237,7 +239,7 @@ Salida:
 P3 Status borró /tmp/.../importante.txt (ruta sacada de player.json)
 ```
 
-El mismo `os.Remove` se repite en `Stop` (`player.go:232`).
+El mismo `os.Remove` se repite en `Stop` (`player.go:262`).
 
 ## Y3 — `findRenderer` depende del orden aleatorio del map (ALTO)
 
@@ -246,7 +248,7 @@ orden de un map de Go no es estable" (`README.md:98-100`). Pero `findRenderer`
 no lo hace:
 
 ```go
-// parse.go:81-85
+// parse_json.go:94-99
 for _, value := range typed {
 	if found := findRenderer(value, key); found != nil {
 		return found
@@ -254,8 +256,8 @@ for _, value := range typed {
 }
 ```
 
-`findRenderer` es la base de `continuationOf` (`parse.go:178`), `bestThumb`
-(`parse.go:128,131`), `songFromResponsive` (`parse.go:212`), `chartsTitle`
+`findRenderer` es la base de `continuationOf` (`parse_songs.go:86`), `bestThumb`
+(`parse_songs.go:15,68`), `songFromResponsive` (`parse_songs.go:110`), `chartsTitle`
 (`charts.go:96,101`) y `shelfTitles` (`home.go:85`). Con dos subárboles que
 tienen la misma clave, el winner depende del orden de iteración del map: es
 aleatorio en Go y **cambia entre llamadas**.
@@ -328,7 +330,7 @@ que falla es Y5 (dos `next` a la vez), que está en el mismo archivo.
 El "atomic write" usa un temporal de **nombre fijo**:
 
 ```go
-// model.go:147-151
+// store.go:76-91
 tmp := path + ".tmp"
 if err := os.WriteFile(tmp, raw, 0o600); err != nil { return err }
 return os.Rename(tmp, path)
@@ -370,12 +372,13 @@ directory` y su avance del cursor no queda guardado.
 Ni `Play` ni `resolveMetadata` reciben contexto ni tienen deadline:
 
 ```go
-// player.go:51
+// player.go:32
 out, err := exec.Command("yt-dlp", args...).Output()
 ```
 
-`cli/root.go:244` y `cli/root.go:305` llaman a `Play` sin contexto (el
-`ctx` de 40 s de `runStep` no se le pasa), así que nada acota la espera. Un
+`cli/player.go:35` llama a `Play` con un `ctx` de 45 s; antes de Y6 los
+handlers de `cli/root.go` no le pasaban contexto (el `ctx` de 40 s de
+`runStep` quedaba sin usar), así que nada acota la espera. Un
 `yt-dlp` que se queda esperando la red deja el comando colgado indefinidamente
 —el panel nunca recibe respuesta.
 
@@ -394,7 +397,7 @@ El tiempo de `Play` es el del `yt-dlp` falso, sin techo. El README promete
 `Play` arranca el proceso **antes** de guardar el estado:
 
 ```go
-// player.go:131-150
+// player.go:141-165
 if err := cmd.Start(); err != nil { ... }
 ...
 if err := writeJSON(playerPath(dataDir), state); err != nil {
@@ -421,7 +424,7 @@ referenciarlo, así que `stop` no lo mata.
 ## Y8 — `EnsureDir` no ajusta los permisos de un directorio existente (MEDIO)
 
 ```go
-// model.go:90-95
+// store.go:34-45
 func EnsureDir(dir string) error {
 	if dir == "" { return fmt.Errorf("directorio de datos vacío") }
 	return os.MkdirAll(dir, 0o700)
@@ -447,7 +450,7 @@ P6 REPRODUCIDO: sigue 0755
 path := filepath.Join(dir, songs[index].VideoID+".jpg")
 ```
 
-El `videoId` sale del JSON de innertube (`parse.go:197` y `parse.go:213`) y no
+El `videoId` sale del JSON de innertube (`parse_songs.go:113` y `parse_songs.go:159`) y no
 se valida: si trae `../`, `filepath.Join` lo limpia y la escritura sale del
 directorio de portadas. Con `--thumbs` apuntando a un directorio del
 proyecto, el plugin puede escribir un `.jpg` donde le digan.
@@ -469,7 +472,7 @@ func sessionPath(dataDir, id string) string {
 }
 ```
 
-El `id` viene del flag `--session` (`cli/root.go:217`, `cli/root.go:258`) o
+El `id` viene del flag `--session` (`cli/radio.go:38`, `cli/radio.go:86`) o
 de `current.json`. Con `../` se lee o se escribe fuera de `sessions/`.
 
 Reproduction (probe `TestProbe9SessionPathTraversal`):
@@ -487,7 +490,7 @@ sistema de archivos sin sanear.
 `pickThumb` descarta todo lo que pase de 400 px y **no tiene fallback**:
 
 ```go
-// parse.go:149-166
+// parse_songs.go:58-83
 if width <= 400 && width >= chosenWidth {
 	chosen, chosenWidth = url, width
 }
@@ -507,7 +510,7 @@ P8 bestThumb con una sola portada de 544px -> ""
 ## Y12 — `durationToSeconds` desborda (MEDIO)
 
 ```go
-// model.go:125-135
+// durations.go:23-59
 n = n*10 + int(r-'0')
 ...
 total = total*60 + n
@@ -530,7 +533,7 @@ fila quede sin duración.
 ## Y13 — un `player.json` corrupto deja el `status` mudo para siempre (MEDIO)
 
 ```go
-// player.go:239-243
+// player.go:275-280
 state, err := loadPlayer(dataDir)
 if err != nil {
 	return PlayerState{Playing: false}, nil
@@ -539,7 +542,7 @@ if err != nil {
 
 Cualquier error de lectura —no sólo "no hay player"— se traduce en "parado"
 con `exit 0`. Y como el `os.Remove` de la limpieza está **después** de ese
-`return` (`player.go:256-257`), el archivo roto no se limpia nunca: cada
+`return` (`player.go:284-285`), el archivo roto no se limpia nunca: cada
 `status` posterior vuelve a leer el mismo JSON inválido y vuelve a decir
 "parado". El panel no puede distinguir "no suena nada" de "el estado está
 roto".
@@ -563,7 +566,7 @@ if limit <= 0 || limit > len(songs) { limit = len(songs) }   // <= 0 => TODAS
 if len(songs) == 0 || limit <= 0 { return songs }             // <= 0 => NINGUNA
 ```
 
-`cli/root.go:91-102` deja pasar un valor negativo (`--limit -1`): el fallback
+`cli/flags.go:58-67` deja pasar un valor negativo (`--limit -1`): el fallback
 solo corre cuando el número parseado es 0.
 
 Reproduction (probe `TestProbe10LimitesDistintos`):
@@ -578,7 +581,7 @@ ninguna duración.
 ## Y15 — el reloj del CLI no lleva horas (BAJO)
 
 ```go
-// cli/root.go:361-366
+// cli/player.go:102
 return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
 ```
 
@@ -595,7 +598,7 @@ P13 clock(3723) del CLI = "62:03"  (clockOf(3723) = "1:02:03")
 ## Y16 — `seek abc` salta a 0 en vez de fallar (BAJO)
 
 ```go
-// cli/root.go:329-330
+// cli/player.go:64
 if len(f.pos) > 0 {
 	fmt.Sscanf(f.pos[0], "%d", &seconds)   // el error se ignora
 }
@@ -618,15 +621,15 @@ O sea: `"abc"` → 0 silencioso, y `"12abc"` → 12 (aceptado sin quejarse).
 ## Y17 — código muerto en el comando `play` (BAJO)
 
 ```go
-// cli/root.go:302-304
+// cli/resto_test.go:126-132
 if song.Title == "" {
 	song.Title = ""
 }
 ```
 
-La rama no hace nada: el comentario que la acompaña (`cli/root.go:299-301`)
+La rama no hace nada: el comentario que la acompaña (`cli/resto_test.go:126-132`)
 explica que el título **no** debe rellenarse con el `videoId`, y la decisión
-ya está implícita en `Play` (`player.go:102`, que llama a `resolveMetadata`
+ya está implícita en `Play` (`player.go:104`, que llama a `resolveMetadata`
 cuando el título viene vacío). Quedó el esqueleto de una versión anterior.
 
 ## Y18 — el reintento espera 400 ms de más (BAJO)
@@ -713,26 +716,26 @@ están arriba; las que sí, acá:
 | Timeout de 25 s del cliente de innertube | `client.go:40` | se sostiene |
 | 12 s para la descarga de portadas | `thumbs.go:40` | se sostiene |
 | `net.DialTimeout` de 1,2 s al socket de mpv | `player.go:316` | se sostiene |
-| Deadline de 1,5 s en la conexión IPC | `player.go:321` | se sostiene, pero el error del `SetDeadline` se ignora (`player.go:321`) |
-| Contexto de 45 s para feeds y 40 s para radio/next | `cli/root.go:156,199,218` | se sostiene; `play` también tiene contexto (45 s) desde Y6 |
+| Deadline de 1,5 s en la conexión IPC | `mpv.go:20` | se sostiene, pero el error del `SetDeadline` se ignora (`mpv.go:20`) |
+| Contexto de 45 s para feeds y 40 s para radio/next | `cli/feed.go:19`, `cli/radio.go:19`, `cli/radio.go:39` | se sostiene; `play` también tiene contexto (45 s) desde Y6 |
 | Headers `X-YouTube-Client-Name: 67`, versión, Origin, Referer y User-Agent | `client.go:92-98` | se sostiene |
 | `post` mira `playabilityStatus` y lo traduce a error legible | `client.go:129-133`, `client.go:142-156` | se sostiene |
 | 2 intentos con 400 ms de espera entre ellos; 5xx y red se reintentan, 4xx no | `client.go:87-119` | se sostiene (Y18 lo arregló: después del último intento no espera) |
 | Cuerpo limitado a 32 MB | `client.go:106` | se sostiene |
 | Errores recortados a 160 caracteres | `client.go:166-175` | se sostiene |
-| `durationToSeconds("3:45")` → 225, tolera `"1:02:03"`, da 0 en las entradas raras | `model.go:115-138` | se sostiene (el caso `"5"` → 5 es intencional y está testeado en `durations_test.go:41`) |
+| `durationToSeconds("3:45")` → 225, tolera `"1:02:03"`, da 0 en las entradas raras | `durations.go:23` | se sostiene (el caso `"5"` → 5 es intencional y está testeado en `durations_test.go:41`) |
 | `clockOf(225)` → `"3:45"`, `""` para 0 o negativos, `"1:02:03"` con horas | `durations.go:75-85` | se sostiene (Y15: el CLI ahora usa el mismo `Clock`) |
 | `EnrichDurations` en paralelo, hasta 6 a la vez, corta en `limit` | `durations.go:26-47` | se sostiene |
-| `bestThumb` descarta las portadas de más de 400 px | `parse.go:161` | se sostiene (Y11 le agregó el fallback: si sólo hay grandes, usa la más chica) |
+| `bestThumb` descarta las portadas de más de 400 px | `parse_songs.go:68` | se sostiene (Y11 le agregó el fallback: si sólo hay grandes, usa la más chica) |
 | Charts prefiere Top 100 > Top 50 > Top > Trending, +10 "songs", +5 "global" | `charts.go:49-72` | se sostiene |
 | Un chart vacío es un error | `charts.go:44` | se sostiene |
 | Home tiene fallback a la primera playlist | `home.go:28-34`, `home.go:49-77` | se sostiene |
 | `search` manda el filtro de canciones | `client.go:194-196` | se sostiene |
-| El player es detachado (`setsid`) y se mata por grupo (`-pid`) | `player_unix.go`, `player.go:216` | se sostiene el mecanismo; **no valida el PID** (Y1) |
-| La posición sale de mpv; si no hay `time-pos` se informa `starting` con la duración de catálogo | `player.go:278-285` | se sostiene |
-| EOF es la señal de "pasa a la siguiente" y llega antes de que muera el proceso | `player.go:260-272` | se sostiene |
-| El estado se escribe de forma atómica (temporal + rename) | `model.go:142-152` | se sostiene, también contra otro escritor (Y5) |
-| `DataDir` con permisos 0700 | `model.go:90-95` | se sostiene (Y8: los permisos se ajustan aunque el directorio ya exista) |
+| El player es detachado (`setsid`) y se mata por grupo (`-pid`) | `player_unix.go`, `player_state.go:47` | se sostiene el mecanismo; **no valida el PID** (Y1) |
+| La posición sale de mpv; si no hay `time-pos` se informa `starting` con la duración de catálogo | `player.go:309` | se sostiene |
+| EOF es la señal de "pasa a la siguiente" y llega antes de que muera el proceso | `player.go:306` | se sostiene |
+| El estado se escribe de forma atómica (temporal + rename) | `store.go:71` | se sostiene, también contra otro escritor (Y5) |
+| `DataDir` con permisos 0700 | `store.go:34` | se sostiene (Y8: los permisos se ajustan aunque el directorio ya exista) |
 | `LoadSession` rechaza un cursor fuera de rango y cubre las cinco operaciones | `radio.go:96-100` | se sostiene |
 | `next` avanza el cursor, pide la tanda siguiente y siembra otra si se agotó | `radio.go:128-162` | se sostiene el flujo; el rebase deja la cola truncada si el guardado final falla (Y4) |
 | `prev` decrece y falla en la primera | `radio.go:182-185` | se sostiene |
@@ -744,19 +747,19 @@ están arriba; las que sí, acá:
 
 ## Revisado y limpio (lo que se buscó y no se encontró)
 
-- **Inyección de shell**: `shellQuote` (`player.go:382-384`) resiste un
+- **Inyección de shell**: `shellQuote` (`player.go:341`) resiste un
   `videoId` hostil. Probe `TestProbe20SinInyeccionShell`: con
   `abc'; touch /tmp/ytmusic-pwned; echo '` el script queda
   `'https://music.youtube.com/watch?v=abc'\''; touch /tmp/ytmusic-pwned; echo '\'''`
   y el `touch` **no** se ejecuta (no se creó el marcador). El `exec.Command`
-  de `resolveMetadata` (`player.go:51`) no usa shell, así que el `videoId` no
+  de `resolveMetadata` (`player.go:32`) no usa shell, así que el `videoId` no
   puede inyectar argumentos.
 - **Caracteres de control en la respuesta del servidor**: `snippet`
   (`client.go:166-175`) puede cortar un UTF-8 a la mitad en el byte 160; el
   `json.Encoder` de la CLI reemplaza el rune inválido, así que no rompe la
   salida. Anotado, no es un bug.
 - **`os.RemoveAll` / `os.Rename` con nombre de afuera**: no hay `RemoveAll` en
-  el módulo. Los `Rename` son los de `writeJSON` (`model.go:151`) y
+  el módulo. Los `Rename` son los de `writeJSON` (`store.go:91`) y
   `downloadThumb` (`thumbs.go:102`), ambos con nombre derivado (Y5, Y9).
 - **Comparaciones de versión como string**: no hay. `ClientVersion`
   (`client.go:16`) es una constante que se manda, no se compara.
@@ -774,16 +777,16 @@ están arriba; las que sí, acá:
 - **`Shuffle`**: Fisher-Yates correcto, la canción actual queda primera y el
   cursor en 0.
 - **Orden de `collectRenderers`**: el README tiene razón, las claves se
-  ordenan (`parse.go:106-110`); el problema está en `findRenderer` (Y3), que
+  ordenan (`parse_json.go:117`); el problema está en `findRenderer` (Y3), que
   es otra función.
 
 ## Hipótesis (no reproducidas)
 
-- **`player.go:216` con PID 1** → `syscall.Kill(-1, SIGTERM)` señaliza todos
+- **`player_state.go:47` con PID 1** → `syscall.Kill(-1, SIGTERM)` señaliza todos
   los procesos del usuario. No se ejecutó (mataría la sesión de pruebas).
   Lo que faltó: correrlo dentro de un namespace de PID propio
   (`unshare --pid --fork`) para limitar el alcance.
-- **`player.go:321`** (`_ = conn.SetDeadline(...)`): si el `SetDeadline`
+- **`mpv.go:20`** (`_ = conn.SetDeadline(...)`): si el `SetDeadline`
   fallara, la lectura del IPC se queda sin deadline y el comando de mpv
   cuelga el panel. No se pudo producir un `SetDeadline` fallido sobre un
   socket unix: no hay forma de forzarlo desde el paquete.
@@ -805,5 +808,5 @@ están arriba; las que sí, acá:
   probes usaron dobles en el `PATH`. El comportamiento con un `yt-dlp` de
   verdad (formato de salida, flags, versiones) no se comprobó.
 - **El comportamiento en el arranque en frío**: `Play` espera 2,5 s a que
-  aparezca el socket (`player.go:154-160`) y devuelve el estado aunque el
+  aparezca el socket (`player.go:170`) y devuelve el estado aunque el
   socket no haya aparecido; no se midió contra la red real.
