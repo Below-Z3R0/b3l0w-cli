@@ -92,7 +92,7 @@ func TestApplyEscenaParcialUsaMpvpaper(t *testing.T) {
 	}
 	// El argv capturado se deja en el log del test: es el contrato con mpvpaper.
 	t.Logf("argv capturado: %s", strings.ReplaceAll(strings.TrimRight(string(b), "\n"), "\n", " "))
-	quiero := "-vs\n-p\n-a\nFULL\n-o\nno-audio loop\nDP-9\n" + video
+	quiero := "-vs\n-p\n-a\nFULL\n-o\nno-audio loop hwdec=auto-safe\nDP-9\n" + video
 	if got := strings.TrimRight(string(b), "\n"); got != quiero {
 		t.Fatalf("argv =\n%s\nquería\n%s", got, quiero)
 	}

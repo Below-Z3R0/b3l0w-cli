@@ -321,8 +321,10 @@ func VideoArgv(output, file string, v VideoOptions) []string {
 // CompatMpvArgv arma el argv de mpvpaper para el MP4 de una escena parcial:
 // -vs (verbose + auto-stop), -p (auto-pause), -a FULL (también en fullscreen)
 // y las opciones de mpv en un solo argumento, como las espera el binario.
+// hwdec=auto-safe decodifica con VAAPI: sin él el clip de 1080p quemaba el
+// 57% de un core y con él el 8% (medido en esta máquina).
 func CompatMpvArgv(output, video string) []string {
-	return []string{"-vs", "-p", "-a", "FULL", "-o", "no-audio loop", output, video}
+	return []string{"-vs", "-p", "-a", "FULL", "-o", "no-audio loop hwdec=auto-safe", output, video}
 }
 
 // ProcState es el pidfile de una salida. StartTime (campo 22 de
