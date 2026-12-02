@@ -158,7 +158,7 @@ Para `yt-dlp` hay un **binario falso en el PATH** que se cuelga a propósito.
 Cobertura medida con `go test ./internal/plugins/ytmusic/... -cover`:
 
 - Cobertura del paquete `ytmusic`: **87,9 %**.
-- Cobertura del paquete `ytmusic/cli`: **39,3 %**.
+- Cobertura del paquete `ytmusic/cli`: **49,0 %**.
 
 El test `TestElREADMEDeclaraLaCoberturaReal` mide la cobertura de verdad en un
 subproceso y falla si el README deja de coincidir con ella.
