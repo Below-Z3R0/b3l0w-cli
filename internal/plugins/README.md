@@ -40,8 +40,10 @@ Cada entrada (`Entry`) lleva `id`, `name`, `repo`, `path`, `version`,
 `plugin_api` y, opcional, `sha256`. El `id` es `autor/nombre`
 (`b3l0w/anilist`) y el `path` es la carpeta en el repo: tiene que
 llamarse igual que el slug del id, porque Noctalia indexa por nombre
-de directorio. `plugin_api` es la API que el plugin necesita (el CLI
-acepta hasta `SupportedPluginAPI`, 43).
+de directorio. `plugin_api` es la API que el plugin necesita; el CLI declara
+`SupportedPluginAPI = 56` como techo esperado, pero el build **no rechaza**
+APIs más nuevas a propósito: el runtime (Noctalia) es el que decide si puede
+cargarlas.
 
 ## El catálogo: catalog.toml
 
