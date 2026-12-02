@@ -4,6 +4,7 @@ package we
 // índice de estado, sidecar, lock y conversión one-time a MP4 con Xvfb.
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -111,6 +112,9 @@ type CompatSidecar struct {
 	Method string `json:"method,omitempty"`
 	Output string `json:"output,omitempty"`
 	Frames int    `json:"frames,omitempty"`
+	// FramesUnique cuenta hashes distintos (framemd5): frames capturados que
+	// repiten el mismo cuadro no son animación.
+	FramesUnique int `json:"frames_unicos,omitempty"`
 }
 
 // CompatStatus es la respuesta de `we compat status`.
@@ -671,9 +675,10 @@ type ConvertResult struct {
 	Elapsed  float64 `json:"elapsed_s"`
 	Skipped  bool    `json:"skipped"`
 	// Método de captura y frames reales del clip (nuevos, no rompen el contrato).
-	Method string  `json:"method,omitempty"`
-	FPS    float64 `json:"fps,omitempty"`
-	Frames int     `json:"frames,omitempty"`
+	Method       string  `json:"method,omitempty"`
+	FPS          float64 `json:"fps,omitempty"`
+	Frames       int     `json:"frames,omitempty"`
+	FramesUnique int     `json:"frames_unicos,omitempty"`
 }
 
 // Convert renderiza la escena en Xvfb y la graba a MP4. Escribe a .tmp y
@@ -780,6 +785,9 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 		_ = os.Remove(tmp)
 		return res, fmt.Errorf("publicar %s: %w", videoPath, err)
 	}
+	// Los frames capturados pueden repetir el mismo cuadro: se cuentan los
+	// hashes distintos con framemd5 para no vender 121 frames de una imagen.
+	uniq, _ := CountUniqueFrames(ctx, ffmpeg.Path, videoPath)
 
 	src := compatSource(item.Dir)
 	state := ClassifyLog(readFileString(filepath.Join(mustStateDir(), "compat-"+item.ID+".engine.log")))
@@ -792,20 +800,21 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 		state = CompatPartial
 	}
 	sc := CompatSidecar{
-		Version:  CompatVersion,
-		ID:       item.ID,
-		Title:    item.Title,
-		Source:   src,
-		Engine:   engineVersion(enginePath),
-		Duration: meta.Duration,
-		FPS:      fpsRedondeado(info.FPS),
-		Width:    meta.Width,
-		Height:   meta.Height,
-		Codec:    meta.Codec,
-		Created:  time.Now().UTC(),
-		Method:   info.Method,
-		Output:   info.Output,
-		Frames:   info.Frames,
+		Version:      CompatVersion,
+		ID:           item.ID,
+		Title:        item.Title,
+		Source:       src,
+		Engine:       engineVersion(enginePath),
+		Duration:     meta.Duration,
+		FPS:          fpsRedondeado(info.FPS),
+		Width:        meta.Width,
+		Height:       meta.Height,
+		Codec:        meta.Codec,
+		Created:      time.Now().UTC(),
+		Method:       info.Method,
+		Output:       info.Output,
+		Frames:       info.Frames,
+		FramesUnique: uniq,
 	}
 	if err := SaveCompatSidecar(item.ID, sc); err != nil {
 		return res, err
@@ -826,6 +835,7 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 	res.Method = info.Method
 	res.FPS = float64(fpsRedondeado(info.FPS))
 	res.Frames = info.Frames
+	res.FramesUnique = uniq
 	if st, err := os.Stat(videoPath); err == nil {
 		res.Bytes = st.Size()
 	}
@@ -1245,4 +1255,34 @@ func CleanCompatOrphans(keep map[string]bool) ([]string, error) {
 		removed = append(removed, paths...)
 	}
 	return removed, nil
+}
+
+// CountUniqueFrames cuenta los hashes distintos del clip con framemd5: dos
+// frames capturados iguales no son animación.
+func CountUniqueFrames(ctx context.Context, ffmpegPath, path string) (int, error) {
+	cmd := exec.CommandContext(ctx, ffmpegPath, "-v", "error", "-i", path, "-f", "framemd5", "-")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return 0, fmt.Errorf("framemd5: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return parseFramemd5(out), nil
+}
+
+// parseFramemd5 lee la salida de framemd5 y devuelve cuántos hashes distintos hay.
+func parseFramemd5(out []byte) int {
+	seen := make(map[string]struct{})
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Split(line, ",")
+		if len(fields) < 2 {
+			continue
+		}
+		seen[strings.TrimSpace(fields[len(fields)-1])] = struct{}{}
+	}
+	return len(seen)
 }
