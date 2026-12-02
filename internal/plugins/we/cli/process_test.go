@@ -18,6 +18,8 @@ func estadoTemporal(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("WE_STATE_DIR", dir)
+	// HOME aislado: el catálogo real del usuario no decide el tipo en un test.
+	t.Setenv("HOME", filepath.Join(dir, "home"))
 	// El barrido no recorre el /proc del usuario: ve una lista vacía (RM5).
 	restore := we.SetProcScanForTests(func() []int { return nil })
 	t.Cleanup(restore)

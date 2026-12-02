@@ -41,6 +41,7 @@ Todos aceptan `--help`. Los que emiten JSON lo hacen **una sola vez** y completo
 | `we apply --output O --id ID` | aplica un wallpaper o un video en una salida | `process.go` + `cli/apply.go` | pidfile y log en el estado |
 | `we stop [--output O]` | baja los procesos aplicados | `process.go` + `cli/stop.go` | borra pidfiles |
 | `we status [--output O]` | qué hay aplicado y si sigue vivo | `process.go` + `cli/status.go` | nada |
+| `we compat status\|ensure\|clean` | escenas no soportadas: estado y conversión one-time a MP4 | `compat.go` + `cli/compat.go` | `<id>.mp4` y `<id>.json` en `~/Videos/wallpaper-compat` + índice |
 | `we wallhaven search` | búsqueda en la API pública de Wallhaven (tabla o JSON) | `wallhaven.go` + `cli/wallhaven.go` | nada |
 
 ## Topes de seguridad
@@ -67,6 +68,7 @@ Acá vive el manejo de procesos que antes estaba en Luau dentro del plugin: el m
 ```bash
 b3l0w we apply --id 123 --output eDP-1 --opts '{"fps":30,"silent":true}' --json
 b3l0w we apply --kind video --file ~/videos/a.mp4 --output eDP-1 --no-video-loop
+b3l0w we apply --kind mpv --id 3619810336 --output eDP-1
 b3l0w we status --json
 b3l0w we stop --output eDP-1
 ```
@@ -88,6 +90,14 @@ descartadas vuelven en `warnings`, porque un typo en el panel no puede dejar el 
 wallpaper. Un `--kind video` sin `--id` usa la ruta del archivo como id: un video local no
 tiene id de workshop.
 
+**Modo `mpv` (escenas parciales).** Si el id es de workshop y el índice lo marca
+`partial`/`unsupported`, `apply` resuelve solo el MP4 de compatibilidad: lo lanza con
+`mpvpaper -vs -p -a FULL -o "no-audio loop" <out> <mp4>` y registra el proceso con `kind:"mpv"`.
+Si el MP4 falta o el sidecar quedó viejo, convierte antes de lanzar (sincrónico, con el lock por
+id de `compat ensure`). Si la conversión falla, **no rompe el apply**: cae al motor, deja el
+motivo al principio del log de la salida y lo devuelve en `notices`. `--kind mpv` fuerza el modo
+sin mirar el índice (y falla si el MP4 no se puede generar). Una escena `full` nunca va por acá.
+
 **Estado en disco.** El directorio se resuelve en este orden: `$WE_STATE_DIR`,
 `$XDG_RUNTIME_DIR/b3l0w-we`, `~/.local/state/b3l0w-we` y `/tmp/b3l0w-we-<uid>`. Se crea con
 `0700` (si ya existía con permisos abiertos se ajusta) y se rechaza si no es un directorio del uid
@@ -95,7 +105,7 @@ actual. Adentro:
 
 | Archivo | Qué es |
 |---|---|
-| `<output>-<hash>.json` | pidfile: `pid`, `id`, `output`, `kind`, `started`, `binary`, `starttime`. Se escribe a un temporal y se renombra, así un corte no deja un JSON a medias. El `hash` (djb2 de la salida, 8 hex) evita que `eDP/1` y `eDP_1` compartan archivo; el `output` real va en el JSON |
+| `<output>-<hash>.json` | pidfile: `pid`, `id`, `output`, `kind` (`engine`/`video`/`mpv`), `started`, `binary`, `starttime` y, en el modo `mpv`, la foto del índice en `compat`. Se escribe a un temporal y se renombra, así un corte no deja un JSON a medias. El `hash` (djb2 de la salida, 8 hex) evita que `eDP/1` y `eDP_1` compartan archivo; el `output` real va en el JSON |
 | `<output>-<hash>.log` | stdout+stderr del proceso; se trunca en cada `apply` y se abre con `O_NOFOLLOW` (un symlink en su lugar no hace que el motor escriba un archivo ajeno) |
 | `lock` | `flock` exclusivo alrededor de `apply`/`stop`/`sweep`, **con deadline de 2 s**: dos invocaciones simultáneas no pueden intercalar "bajar el viejo" y "lanzar el nuevo", y una que se cuelga no cuelga a la otra (`otra operación en curso en <dir>`, exit 1) |
 
@@ -145,6 +155,47 @@ binario no arrancó: eso era lo que hacía el `runAsync` del plugin con un coman
 
 Lo medido con el motor real y el argv del plugin está en
 [`docs/performance.md`](docs/performance.md).
+
+## Compatibilidad de escenas (`we compat`)
+
+Una escena que el motor no renderiza bien se convierte **una vez** a un MP4 loop en
+`~/Videos/wallpaper-compat/<id>.mp4` (con sidecar `<id>.json`). El pipeline es Xvfb +
+motor forzado a X11 por software + `ffmpeg -f x11grab`, el del spike C0; no se usa el
+conversor de terceros. El MP4 graba lo que el engine puede renderizar: no recupera los
+shaders rotos, sólo mejora rendimiento y continuidad.
+
+```bash
+b3l0w we compat status 3619810336 --json
+b3l0w we compat ensure 3619810336 --duration 4
+b3l0w we compat clean --id 3619810336
+b3l0w we compat clean --orphans
+```
+
+**Detección y reproducción.** `apply` clasifica el log del motor al aplicarlo: `partial` si
+tiene un error conocido (`GLSL`, `compilation error`, `Parsing Failed`, `Failed to setup object`,
+`ScriptEngine`, `createLayerScript failed`, `SyntaxError`, `mismatched #endif`), `full` si
+está limpio y `unknown` si no hay texto. El estado vive en el índice
+`~/.local/state/b3l0w/we/compat.json` (escritura atómica, tolerante a JSON corrupto), y
+`list --json` / `status --json` lo exponen como `compat: {state, video}` — `unknown` cuando
+el id no está clasificado. Un video aplicado con `mpvpaper` tiene el id igual a su ruta, así
+que también reporta `unknown`.
+
+Un id `partial`/`unsupported` se **reproduce con su MP4**: `apply` lo resuelve solo (o convierte
+si falta) y registra `kind:"mpv"` en el pidfile, así `status --json` y `list --json` muestran el
+modo y el `compat` real. Un `apply` posterior a una conversión fallida sigue por el motor con el
+motivo en `notices` y en el log: nunca deja el escritorio sin wallpaper por compatibilidad.
+
+**Conversión.** `ensure` no reconvierte si el MP4 existe y el sidecar coincide con el
+`scene.pkg` (size+mtime); `--force` lo ignora. La duración sale del `preview.gif` redondeada
+hacia arriba (sin preview, 30 s) y se puede fijar con `--duration` (1–600). El render usa el
+primer display libre entre `:90` y `:99` con `Xvfb`, el motor en X11 puro
+(`XDG_SESSION_TYPE=x11`, `LIBGL_ALWAYS_SOFTWARE=1`, sin `WAYLAND_DISPLAY`) y espera a que el
+root deje de estar negro antes de grabar: con llvmpipe el contexto tarda ~5 s y una espera
+fija producía un clip negro. Escribe a `<id>.mp4.tmp`, valida con `ffprobe` y publica con
+`rename`. Un lock por id (`O_CREATE|O_EXCL` con pid y stale por pid muerto) impide dos
+conversiones simultáneas, y los hijos (Xvfb y motor) se bajan por grupo al terminar, nunca
+por patrón. El contrato completo, el índice y el sidecar están en
+[`docs/compat.md`](docs/compat.md).
 
 ## El wallpaper sólido (`we solid`)
 
@@ -370,13 +421,14 @@ el plugin, en la raíz del repo).
 | Archivo | Qué hace |
 |---|---|
 | `doc.go` | documentación del paquete y sus invariantes |
-| `catalog.go` | `DefaultRoot`, `NormalizeType`, `LoadProject`, `Scan`, `Filter`, `Find`, `Slug`, `OutputName` |
+| `catalog.go` | `DefaultRoot`, `NormalizeType`, `LoadProject`, `Scan`, `Filter`, `Find`, `ItemForID`, `Slug`, `OutputName` |
+| `compat.go` | `ClassifyLog`, `CompatEntry`, `CompatStatus`, `Convert`, `CompatEnsure`, `CompatVideoFresh`, `Lock`, `ProbeDuration`, `CompatDir`, `CleanCompat`: escenas a MP4 y su reproducción |
 | `deps.go` | `Deps`, `CheckDeps`, `MissingDeps`, `Summary`, `ToolOK`, `WorkshopOK`, `RecordOK` |
 | `extract.go` | `Extract`, `ExtractOptions`, `Result`: copia o recodifica el video |
 | `ffmpeg.go` | `Locate`, `LocateProbe`, `Run`, `Probe`: localización y ejecución de ffmpeg |
 | `manifest.go` | `Manifest`, `Entry`, `LoadManifest`, `SaveManifest`, `Upsert` |
 | `poster.go` | `Poster`, `Posters`: PNG por wallpaper vía `--screenshot` del motor |
-| `process.go` | `EngineFields`, `OptionsArgv`, `PropertiesArgv`, `VideoArgv`, `StateDir`, `ApplyWaitDefault`, `Apply`, `Stop`, `Sweep`, `Status`: procesos del motor y de mpvpaper |
+| `process.go` | `EngineFields`, `OptionsArgv`, `PropertiesArgv`, `VideoArgv`, `CompatMpvArgv`, `StateDir`, `ApplyWaitDefault`, `Apply`, `Stop`, `Sweep`, `Status`: procesos del motor, de mpvpaper y del MP4 de compatibilidad |
 | `wallhaven.go` | `WallhavenOptions`, `WallhavenItem`, `WallhavenResult` (con `Seed`), `HTTPDoer`, `BuildWallhavenURL`, `SearchWallhaven`, `ValidWallhavenSeed`: cliente de la API de Wallhaven |
 | `cli/root.go` | dispatch, help y códigos de salida |
 | `cli/list.go` | `we list` y `we info` |
@@ -390,8 +442,10 @@ el plugin, en la raíz del repo).
 | `cli/apply.go` | `we apply`: valida flags, arma el request y lanza el proceso |
 | `cli/stop.go` | `we stop`: baja por salida o todo, con `stopped: []` |
 | `cli/status.go` | `we status`: fila por proceso con `alive` y ruta del log |
+| `cli/compat.go` | `we compat status\|ensure\|clean`: flags, conversión y limpieza |
 | `cli/wallhaven.go` | `we wallhaven search`: flags, validación y tabla/JSON |
 | `cli/*_test.go` | suite del subpaquete de comandos: parseo de flags, salida y códigos de exit |
 | `cli/tests.md` | qué prueba cada test del subpaquete `wecli` |
 | `cli/bugs.md` | bugs del subpaquete `wecli` y sus arreglos |
 | `docs/performance.md` | medición del motor (CPU, RSS, frecuencia GT, vivo a 20 s) con el argv del plugin y su conclusión |
+| `docs/compat.md` | compatibilidad de escenas: estados, índice, sidecar, carpeta, comandos y pipeline de conversión |

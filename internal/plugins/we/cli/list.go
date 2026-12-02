@@ -64,6 +64,8 @@ func cmdList(args []string) int {
 	// tamaño del catálogo, no el de la selección.
 	total := len(items)
 	items = we.Filter(items, typ, query)
+	// compat viene del índice: unknown cuando el id no está clasificado.
+	items = we.AttachCompat(items)
 
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)

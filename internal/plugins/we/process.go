@@ -6,6 +6,7 @@ package we
 // al llamador.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,12 +21,14 @@ import (
 	"time"
 )
 
-// Nombres de los binarios externos y de los dos modos de `we apply`.
+// Nombres de los binarios externos y de los modos de `we apply`.
 const (
 	EngineBin  = "linux-wallpaperengine"
 	VideoBin   = "mpvpaper"
 	KindEngine = "engine"
 	KindVideo  = "video"
+	// KindMpv es una escena parcial servida por su MP4 de compatibilidad.
+	KindMpv = "mpv"
 )
 
 // ApplyWaitDefault es la espera por defecto de `we apply` después de lanzar
@@ -315,6 +318,15 @@ func VideoArgv(output, file string, v VideoOptions) []string {
 	return []string{"-l", "background", "-o", strings.Join(opts, " "), output, file}
 }
 
+// CompatMpvArgv arma el argv de mpvpaper para el MP4 de una escena parcial:
+// -vs (verbose + auto-stop), -p (auto-pause), -a FULL (también en fullscreen)
+// y las opciones de mpv en un solo argumento, como las espera el binario.
+// hwdec=auto-safe decodifica con VAAPI: sin él el clip de 1080p quemaba el
+// 57% de un core y con él el 8% (medido en esta máquina).
+func CompatMpvArgv(output, video string) []string {
+	return []string{"-vs", "-p", "-a", "FULL", "-o", "no-audio loop hwdec=auto-safe", output, video}
+}
+
 // ProcState es el pidfile de una salida. StartTime (campo 22 de
 // /proc/<pid>/stat) ata el pidfile al proceso concreto: un pid reciclado no se
 // adopta como el wallpaper anterior.
@@ -326,6 +338,8 @@ type ProcState struct {
 	Started   int64  `json:"started"`
 	Binary    string `json:"binary"`
 	StartTime uint64 `json:"starttime"`
+	// Compat es la foto del índice al aplicar, para auditoría del modo mpv.
+	Compat *CompatEntry `json:"compat,omitempty"`
 }
 
 // Stopped es una baja efectiva, la forma que espera el JSON de `we stop`.
@@ -344,6 +358,8 @@ type ProcStatus struct {
 	Alive   bool   `json:"alive"`
 	Started int64  `json:"started"`
 	Log     string `json:"log"`
+	// Compat es el estado del índice para el id de la fila.
+	Compat *CompatEntry `json:"compat,omitempty"`
 }
 
 // StateDir resuelve el directorio de estado: WE_STATE_DIR, XDG_RUNTIME_DIR,
@@ -746,6 +762,8 @@ type ApplyRequest struct {
 	// Wait es la espera para detectar que el binario murió. Cero usa
 	// ApplyWaitDefault: el motor puede arrancar y morir a los segundos.
 	Wait time.Duration
+	// Ctx acota la conversión de compatibilidad; nil usa context.Background.
+	Ctx context.Context
 }
 
 // ApplyResult es la respuesta de `we apply`.
@@ -756,6 +774,18 @@ type ApplyResult struct {
 	Output   string   `json:"output"`
 	PID      int      `json:"pid"`
 	Warnings []string `json:"warnings"`
+	// Notices son avisos no fatales: hoy, la conversión que falló y cayó al motor.
+	Notices []string `json:"notices,omitempty"`
+}
+
+// applyCatalogType es el seam de `apply`: resuelve el tipo del catálogo sin
+// pagar el scan completo y permite que los tests lo inyecten.
+var applyCatalogType = func(id string) string {
+	it, err := ItemForID(id)
+	if err != nil {
+		return ""
+	}
+	return it.Type
 }
 
 // Apply lanza el motor o mpvpaper para una salida, dejando su pidfile. Es
@@ -766,8 +796,10 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 	if kind == "" {
 		kind = KindEngine
 	}
-	if kind != KindEngine && kind != KindVideo {
-		return res, fmt.Errorf("kind inválido: %s (engine|video)", req.Kind)
+	switch kind {
+	case KindEngine, KindVideo, KindMpv:
+	default:
+		return res, fmt.Errorf("kind inválido: %s (engine|video|mpv)", req.Kind)
 	}
 	res.Kind = kind
 	output := strings.TrimSpace(req.Output)
@@ -778,11 +810,7 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 
 	id := strings.TrimSpace(req.ID)
 	file := strings.TrimSpace(req.File)
-	if kind == KindEngine {
-		if id == "" {
-			return res, errors.New("falta --id (el motor necesita un wallpaper)")
-		}
-	} else {
+	if kind == KindVideo {
 		if file == "" {
 			return res, errors.New("falta --file (el video necesita un archivo)")
 		}
@@ -791,11 +819,35 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 			// igual que en el plugin.
 			id = file
 		}
+	} else if id == "" {
+		return res, errors.New("falta --id (el motor necesita un wallpaper)")
 	}
 	res.ID = id
 
+	// Toda escena va por su MP4: el tipo del catálogo manda, no el log ni el
+	// índice. Si el catálogo falla o el tipo es video/web se sigue con el motor.
+	esEscena := kind == KindEngine && applyCatalogType(id) == "scene"
+
+	// Una escena partial/unsupported se sirve con su MP4; si el MP4 falta se
+	// convierte antes de lanzar y, si la conversión falla, se cae al motor.
+	var compat *CompatEntry
+	if kind != KindVideo {
+		video, notice, ok := resolveMpv(req.Ctx, id, kind == KindMpv || esEscena)
+		if ok {
+			kind, file = KindMpv, video
+			if e := CompatFor(id); e.State != CompatUnknown {
+				compat = &e
+			}
+		} else if notice != "" {
+			res.Notices = append(res.Notices, notice)
+		} else if kind == KindMpv {
+			return res, fmt.Errorf("no hay MP4 de compatibilidad para %s (--kind mpv)", id)
+		}
+	}
+	res.Kind = kind
+
 	binary := EngineBin
-	if kind == KindVideo {
+	if kind == KindVideo || kind == KindMpv {
 		binary = VideoBin
 	}
 	path, err := exec.LookPath(binary)
@@ -804,12 +856,16 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 	}
 
 	argv := make([]string, 0, 8)
-	if kind == KindEngine {
+	switch kind {
+	case KindEngine:
 		args, warnings := EngineArgv(output, id, req.Opts, req.Props)
 		argv = args
 		res.Warnings = append(res.Warnings, warnings...)
-	} else {
+	case KindVideo:
 		argv = VideoArgv(output, file, req.Video)
+	default:
+		// El MP4 de compatibilidad ya trae loop y sin audio en las opciones.
+		argv = CompatMpvArgv(output, file)
 	}
 
 	dir, err := StateDir()
@@ -835,6 +891,11 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 	if err != nil {
 		return res, fmt.Errorf("abrir el log %s: %w", log, err)
 	}
+	// El aviso de compatibilidad queda al principio del log: es el motivo por
+	// el que la escena se sirve con el motor.
+	for _, n := range res.Notices {
+		_, _ = fmt.Fprintf(lf, "b3l0w we: %s\n", n)
+	}
 
 	cmd := exec.Command(path, argv...)
 	cmd.Stdout = lf
@@ -859,6 +920,7 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 		Started:   time.Now().Unix(),
 		Binary:    binary,
 		StartTime: procStartTime(pid),
+		Compat:    compat,
 	}
 	if err := writeState(dir, st); err != nil {
 		_ = syscall.Kill(-pid, syscall.SIGKILL)

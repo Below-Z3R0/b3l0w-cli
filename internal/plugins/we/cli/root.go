@@ -29,6 +29,7 @@
 //	apply.go   `we apply` (lanza el motor o mpvpaper y deja el pidfile)
 //	stop.go    `we stop` (baja los procesos por salida)
 //	status.go  `we status` (qué hay corriendo y si sigue vivo)
+//	compat.go  `we compat status|ensure|clean` (escenas a MP4)
 //	wallhaven.go `we wallhaven search` (búsqueda en la API de Wallhaven)
 package wecli
 
@@ -56,6 +57,7 @@ uso: b3l0w we <comando> [opciones]
   apply --output O ...     aplica un wallpaper o un video en una salida
   stop [--output O]...     baja lo que está corriendo
   status [--output O]      qué hay aplicado y si el proceso sigue vivo
+  compat status|ensure|clean  escenas no soportadas: estado y conversión a MP4
   wallhaven search ...     busca en la API de Wallhaven (--json: {items,page,last_page})
 
 Opciones de wallhaven search:
@@ -126,6 +128,8 @@ func Run(args []string) int {
 		return cmdStop(rest)
 	case "status":
 		return cmdStatus(rest)
+	case "compat":
+		return cmdCompat(rest)
 	case "wallhaven":
 		return cmdWallhaven(rest)
 	}

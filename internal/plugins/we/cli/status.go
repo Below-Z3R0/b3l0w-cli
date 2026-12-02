@@ -65,6 +65,8 @@ func cmdStatus(args []string) int {
 	if items == nil {
 		items = make([]we.ProcStatus, 0)
 	}
+	// compat:{state,video} por fila, desde el mismo índice que list.
+	items = we.AttachCompatStatus(items)
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		if err := enc.Encode(statusResponse{OK: true, Items: items}); err != nil {

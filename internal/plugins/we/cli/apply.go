@@ -1,6 +1,7 @@
 package wecli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -11,13 +12,16 @@ import (
 	"github.com/Below-Z3R0/b3l0w-cli/internal/plugins/we"
 )
 
-// cmdApply lanza el motor o mpvpaper para una salida y deja su pidfile.
+// cmdApply lanza el motor o mpvpaper para una salida y deja su pidfile. Una
+// escena partial/unsupported se resuelve sola al MP4 de compatibilidad.
 //
 //	uso: b3l0w we apply --kind engine --id 123 --output eDP-1 [--opts JSON] [--props JSON]
 //	     b3l0w we apply --kind video --file V --output eDP-1 [--no-video-loop] [--video-options TXT]
+//	     b3l0w we apply --kind mpv --id 123 --output eDP-1
 func cmdApply(args []string) int {
 	req := we.ApplyRequest{
 		Kind: we.KindEngine,
+		Ctx:  context.Background(),
 		// loop, mute y hwdec arrancan encendidos: son los defaults del plugin.
 		Video: we.VideoOptions{Loop: true, Mute: true, Hwdec: true},
 	}
@@ -44,7 +48,7 @@ func cmdApply(args []string) int {
 		}
 		switch {
 		case a == "-h" || a == "--help":
-			fmt.Println("uso: b3l0w we apply --output SALIDA [--kind engine|video] [--id ID] [--file RUTA] [--opts JSON] [--props JSON] [--wait-ms N] [--json]")
+			fmt.Println("uso: b3l0w we apply --output SALIDA [--kind engine|video|mpv] [--id ID] [--file RUTA] [--opts JSON] [--props JSON] [--wait-ms N] [--json]")
 			return 0
 		case a == "--json":
 			asJSON = true
@@ -54,8 +58,8 @@ func cmdApply(args []string) int {
 				return fail("--kind necesita un valor")
 			}
 			kind := strings.ToLower(strings.TrimSpace(v))
-			if kind != we.KindEngine && kind != we.KindVideo {
-				return fail("--kind inválido: %s (engine|video)", v)
+			if kind != we.KindEngine && kind != we.KindVideo && kind != we.KindMpv {
+				return fail("--kind inválido: %s (engine|video|mpv)", v)
 			}
 			req.Kind = kind
 		case a == "--id" || strings.HasPrefix(a, "--id="):
@@ -133,8 +137,20 @@ func cmdApply(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	// El estado de compatibilidad sale del log recién escrito: list/status
+	// lo leen del índice, no del proceso.
+	if res.Kind == we.KindEngine && res.PID > 0 {
+		if _, err := we.RecordCompat(res.ID, res.Output); err != nil && !asJSON {
+			fmt.Fprintf(os.Stderr, "b3l0w we: no pude registrar compat: %v\n", err)
+		}
+	}
 	if len(res.Warnings) > 0 && !asJSON {
 		fmt.Fprintf(os.Stderr, "b3l0w we: opciones descartadas: %s\n", strings.Join(res.Warnings, ", "))
+	}
+	// La conversión fallida no rompe el apply: la escena va por el motor y el
+	// motivo se avisa por stderr (y queda en el log del proceso).
+	for _, n := range res.Notices {
+		fmt.Fprintf(os.Stderr, "b3l0w we: %s\n", n)
 	}
 	if asJSON {
 		if err := emitJSON(res); err != nil {
