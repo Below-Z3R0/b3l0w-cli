@@ -8,9 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // Tool es un binario externo ya resuelto en disco. Ok indica si se encontró y
@@ -149,6 +151,34 @@ func comparaVersiones(a, b string) int {
 func Run(ctx context.Context, bin string, args ...string) error {
 	_, err := runCapture(ctx, bin, args...)
 	return err
+}
+
+// RunGuarded ejecuta un binario del pipeline con Pdeathsig: si el proceso
+// que lo lanza muere, el binario también. El pipeline de compat lo usa para
+// que un ffmpeg o un grim no queden colgados consumiendo CPU.
+func RunGuarded(ctx context.Context, bin string, args ...string) error {
+	_, err := runCaptureGuarded(ctx, bin, args...)
+	return err
+}
+
+// runCaptureGuarded es runCapture con Pdeathsig: el hilo que lanza el binario
+// queda bloqueado mientras corre (go.dev/issue/27505).
+func runCaptureGuarded(ctx context.Context, bin string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	var out, errb bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errb
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := cmd.Run(); err != nil {
+		msg := tailLines(errb.String(), stderrTail)
+		if msg == "" {
+			msg = "sin stderr"
+		}
+		return out.Bytes(), fmt.Errorf("%s %s: %w (stderr: %s)", filepath.Base(bin), strings.Join(args, " "), err, msg)
+	}
+	return out.Bytes(), nil
 }
 
 func runCapture(ctx context.Context, bin string, args ...string) ([]byte, error) {

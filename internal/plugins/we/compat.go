@@ -533,7 +533,7 @@ func CompatStatusFor(id string) (CompatStatus, error) {
 		return CompatStatus{}, err
 	}
 	e := CompatFor(id)
-	st := CompatStatus{ID: id, State: e.State, Video: e.Video, Converting: CompatConverting(id)}
+	st := CompatStatus{ID: id, State: e.State, Video: e.Video, Converting: CompatConverting(id) || CompatGlobalConverting()}
 	if st.Video == "" {
 		if _, err := os.Stat(videoPath); err == nil {
 			st.Video = videoPath
@@ -597,7 +597,9 @@ func CompatEnsure(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolver la escena %s: %w", id, err)
 	}
-	res, err := Convert(ctx, item, ConvertOptions{})
+	// LockWait -1: apply no espera por el lock global. Si hay otra
+	// conversión en curso, el error cae al motor en vez de colgar el panel.
+	res, err := Convert(ctx, item, ConvertOptions{LockWait: -1})
 	if err != nil {
 		return "", err
 	}
@@ -642,6 +644,21 @@ func resolveMpv(ctx context.Context, id string, force bool) (video, notice strin
 type ConvertOptions struct {
 	Duration int
 	Force    bool
+	// LockWait pide esperar por el lock global de conversión. 0 usa el
+	// plazo por defecto; negativo no espera y falla con "conversión en
+	// curso" al instante.
+	LockWait time.Duration
+}
+
+// lockWait traduce el LockWait de las opciones al plazo del lock global.
+func (o ConvertOptions) lockWait() time.Duration {
+	if o.LockWait == 0 {
+		return compatGlobalWait
+	}
+	if o.LockWait < 0 {
+		return 0
+	}
+	return o.LockWait
 }
 
 // ConvertResult es el resultado de una conversión.
@@ -696,6 +713,20 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 	if err := os.MkdirAll(filepath.Dir(videoPath), 0o755); err != nil {
 		return res, fmt.Errorf("crear %s: %w", filepath.Dir(videoPath), err)
 	}
+	// Lock global: una sola conversión a la vez, aunque sean ids distintos.
+	// Cada conversión levanta compositor y motor: dos a la vez se pelean por
+	// la GPU y dejan huérfanos.
+	global, err := LockGlobal(opts.lockWait())
+	if err != nil {
+		return res, err
+	}
+	defer global.Unlock()
+	// Reaper: con el lock global tomado no hay otra conversión viva, así que
+	// lo que quede en el pidfile global es de una conversión huérfana.
+	if _, err := ReapCompatOrphans(); err != nil {
+		return res, fmt.Errorf("reaper de compatibilidad: %w", err)
+	}
+	defer clearCompatGroups()
 	lock, err := Lock(item.ID)
 	if err != nil {
 		return res, err
@@ -815,7 +846,7 @@ func loopCrossfade(ctx context.Context, ffmpegPath, path string) error {
 		return nil
 	}
 	out := path + ".loop"
-	if err := Run(ctx, ffmpegPath, loopCrossfadeArgs(path, out, meta.Duration)...); err != nil {
+	if err := RunGuarded(ctx, ffmpegPath, loopCrossfadeArgs(path, out, meta.Duration)...); err != nil {
 		_ = os.Remove(out)
 		return err
 	}
@@ -845,7 +876,7 @@ func loopCrossfadeArgs(in, out string, duration float64) []string {
 // renderClip elige el renderer: compositor headless propio, una sesión Wayland
 // headless ya viva y, si no hay nada, Xvfb.
 func renderClip(ctx context.Context, item Item, duration int, tmp, ffmpegPath, enginePath string) (renderInfo, error) {
-	if t, stop, ok := privateHeadless(ctx); ok {
+	if t, stop, ok := privateHeadless(ctx, item.ID); ok {
 		defer stop()
 		return renderWayland(ctx, item, t, duration, tmp, ffmpegPath, enginePath)
 	}
@@ -876,10 +907,12 @@ func renderXvfb(ctx context.Context, item Item, duration int, tmp, ffmpegPath, e
 	xvfb.Stdout = xvfbLog
 	xvfb.Stderr = xvfbLog
 	xvfb.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := xvfb.Start(); err != nil {
+	xproc, err := startGuarded(xvfb)
+	if err != nil {
 		return info, fmt.Errorf("lanzar Xvfb %s: %w", display, err)
 	}
-	defer stopChild(xvfb)
+	defer xproc.stop()
+	recordCompatGroup(xproc.pid(), item.ID)
 	if err := waitDisplay(display, 5*time.Second); err != nil {
 		return info, err
 	}
@@ -894,20 +927,22 @@ func renderXvfb(ctx context.Context, item Item, duration int, tmp, ffmpegPath, e
 	engine.Stdout = engineLog
 	engine.Stderr = engineLog
 	engine.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := engine.Start(); err != nil {
+	eproc, err := startGuarded(engine)
+	if err != nil {
 		return info, fmt.Errorf("lanzar %s: %w", EngineBin, err)
 	}
-	defer stopChild(engine)
+	defer eproc.stop()
+	recordCompatGroup(eproc.pid(), item.ID)
 	// El motor tarda en crear el contexto: sin la espera el clip sale negro.
-	if err := waitRender(ctx, ffmpegPath, display, engine.Process.Pid, item.ID); err != nil {
+	if err := waitRender(ctx, ffmpegPath, display, eproc.pid(), item.ID); err != nil {
 		return info, err
 	}
-	if err := Run(ctx, ffmpegPath, compatFfmpegArgs(display, duration, tmp)...); err != nil {
+	if err := RunGuarded(ctx, ffmpegPath, compatFfmpegArgs(display, duration, tmp)...); err != nil {
 		return info, err
 	}
-	// Se cortan los hijos antes del rename: nadie sigue escribiendo el tmp.
-	stopChild(engine)
-	stopChild(xvfb)
+	// Se cortan losiblings antes del rename: nadie sigue escribiendo el tmp.
+	eproc.stop()
+	xproc.stop()
 	return info, nil
 }
 
@@ -1099,14 +1134,14 @@ func readFileString(path string) string {
 }
 
 // stopChild baja un hijo propio: TERM al grupo, espera y KILL. Sólo toca el
-// pid que este proceso lanzó (setsid: el grupo es del hijo).
+// pid que este proceso lanzó (setsid: el grupo es del hijo). El proceso que
+// salió por Pdeathsig ya no necesita este camino: el kernel lo mató.
 func stopChild(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}
 	pid := cmd.Process.Pid
-	_ = syscall.Kill(-pid, syscall.SIGTERM)
-	_ = syscall.Kill(pid, syscall.SIGTERM)
+	stopGroup(pid)
 	done := make(chan struct{})
 	go func() {
 		_ = cmd.Wait()

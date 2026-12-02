@@ -138,9 +138,12 @@ que empieza con `-` es error de uso, no un número negativo aceptado.
 
 El proceso del MP4 se lanza con `setsid` y el argv validado de mpvpaper 1.9:
 
-```bash
-mpvpaper -vs -p -a FULL -o "no-audio loop" <output> <mp4>
 ```
+mpvpaper -vs -p -a FULL -o "no-audio loop hwdec=auto-safe" <output> <mp4>
+```
+
+`hwdec=auto-safe` usa VAAPI: el mismo clip 1080p pasó de **57% a 3% de CPU** (medido en
+esta máquina). Sin hwdec, mpv decodifica por software.
 
 `-vs` es verbose + auto-stop (mpv se detiene cuando el wallpaper no se ve), `-p` auto-pausa y
 `-a FULL` extiende la pausa a pantalla completa. El pidfile queda con `kind:"mpv"`, el `id` de
@@ -156,6 +159,20 @@ nunca usa `pkill`/`killall`. `status --json` devuelve el `kind` del pidfile (`en
 `mpv`) y el `compat` del índice, y `list --json` expone el `compat` de cada item. Un `mpv` de
 escena muestra `compat.state` real (no `unknown`: eso queda para los `--kind video` cuyo id es
 la ruta).
+
+## Procesos y limpieza
+
+- Una sola conversión a la vez: lock global (`compat.lock`); el segundo `ensure`/`apply`
+  espera hasta 90 s y si sigue ocupado devuelve `conversión en curso`.
+- Cada conversión corre en su propio **grupo** (`setsid`) y se publica en
+  `compat-active.json` (pgid + starttime + owner). El `starttime` evita matar un pid reciclado.
+- Los hijos se lanzan con `Pdeathsig=SIGKILL` y `runtime.LockOSThread`: si el proceso padre
+  muere, el kernel los baja (probado con SIGKILL a mitad de conversión: umbriel y engine
+  desaparecen solos).
+- Al arrancar una conversión, `ReapCompatOrphans` baja los grupos del pidfile de una
+  conversión anterior y borra los temporales `we-compat-frames-*`/`we-compat-rt-*` (los
+  frames PPM de 1080p son cientos de MB y el defer no corre si matan al padre).
+- Nunca se mata por patrón: solo pgid/pid anotados.
 
 ## Pipeline de conversión
 
@@ -204,6 +221,8 @@ recurso. El timeout total es `duración + 90 s`. Los logs del compositor y del m
   `framemd5` da 122/122 únicos en la escena de prueba. Xvfb queda como fallback y congela el
   motor (2–3 únicos): no usarlo salvo que no haya headless.
 - El modo del output headless es el nativo (720p en umbriel); a 1080p la captura baja a ~2 fps.
+- `mpvpaper` va con `hwdec=auto-safe` (VAAPI): sin él, el clip 1080p consume ~57% de un core;
+  con la VAAPI, ~3%. Si la VAAPI no está, mpv cae a software sin romper.
 - Sin audio (el motor corre `--silent`).
 - El loop puede tener un corte visible según la escena.
 - Espacio en disco: ~2–10 MB por escena en `~/Videos`; nada se borra solo.

@@ -242,7 +242,7 @@ func waitRenderGrim(ctx context.Context, grimPath string, t headlessTarget, id s
 		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		cmd := exec.CommandContext(cctx, grimPath, grimArgs(t.Output, probe)...)
 		cmd.Env = waylandEnv(t.Display)
-		err := cmd.Run()
+		err := runGuarded(cmd)
 		cancel()
 		if err == nil {
 			luma, lerr := pngLuma(ctx, probe)
@@ -297,7 +297,7 @@ func runGrim(ctx context.Context, grimPath string, t headlessTarget, path string
 	defer cancel()
 	cmd := exec.CommandContext(cctx, grimPath, grimArgs(t.Output, path)...)
 	cmd.Env = waylandEnv(t.Display)
-	return cmd.Run()
+	return runGuarded(cmd)
 }
 
 // captureWfRecorder graba el output con wf-recorder y corta con SIGINT, que es
@@ -306,18 +306,19 @@ func captureWfRecorder(ctx context.Context, bin string, t headlessTarget, out st
 	cmd := exec.Command(bin, wfRecorderArgs(t.Output, out, CompatFPS)...)
 	cmd.Env = waylandEnv(t.Display)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
+	proc, err := startGuarded(cmd)
+	if err != nil {
 		return fmt.Errorf("lanzar wf-recorder: %w", err)
 	}
-	defer stopChild(cmd)
+	defer proc.stop()
 	select {
 	case <-time.After(time.Duration(duration) * time.Second):
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	// SIGINT hace que wf-recorder finalice el MP4; stopChild manda TERM/KILL.
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
-	_ = cmd.Wait()
+	// SIGINT hace que wf-recorder finalice el MP4; stop manda TERM/KILL.
+	_ = syscall.Kill(-proc.pid(), syscall.SIGINT)
+	_ = proc.wait()
 	return nil
 }
 
@@ -332,7 +333,7 @@ func fpsRedondeado(fps float64) int {
 // privateHeadless levanta un compositor propio (umbriel) con el backend
 // headless: el output sólo tiene el wallpaper, así el clip no arrastra las
 // ventanas de la sesión del usuario. Devuelve el stop para bajarlo al salir.
-func privateHeadless(ctx context.Context) (headlessTarget, func(), bool) {
+func privateHeadless(ctx context.Context, id string) (headlessTarget, func(), bool) {
 	nada := func() {}
 	bin, err := exec.LookPath("umbriel")
 	if err != nil {
@@ -363,14 +364,18 @@ func privateHeadless(ctx context.Context) (headlessTarget, func(), bool) {
 	cmd.Stdout = logf
 	cmd.Stderr = logf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
+	proc, err := startGuarded(cmd)
+	if err != nil {
 		logf.Close()
 		os.RemoveAll(rt)
 		return headlessTarget{}, nada, false
 	}
+	// El compositor es su propio grupo (setsid): el pidfile global lo
+	// publica para que el reaper lo baje si este proceso muere.
+	recordCompatGroup(proc.pid(), id)
 	prevRT := os.Getenv("XDG_RUNTIME_DIR")
 	stop := func() {
-		stopChild(cmd)
+		proc.stop()
 		os.Setenv("XDG_RUNTIME_DIR", prevRT)
 		logf.Close()
 		os.RemoveAll(rt)
@@ -430,16 +435,18 @@ func renderWayland(ctx context.Context, item Item, t headlessTarget, duration in
 	engine.Stdout = engineLog
 	engine.Stderr = engineLog
 	engine.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := engine.Start(); err != nil {
+	eproc, err := startGuarded(engine)
+	if err != nil {
 		return info, fmt.Errorf("lanzar %s en %s: %w", EngineBin, t.Display, err)
 	}
-	defer stopChild(engine)
+	defer eproc.stop()
+	recordCompatGroup(eproc.pid(), item.ID)
 
 	grimPath, err := exec.LookPath("grim")
 	if err != nil {
 		return info, fmt.Errorf("no encontré grim en el PATH: %w", err)
 	}
-	if err := waitRenderGrim(ctx, grimPath, t, item.ID, engine.Process.Pid); err != nil {
+	if err := waitRenderGrim(ctx, grimPath, t, item.ID, eproc.pid()); err != nil {
 		return info, err
 	}
 
@@ -460,10 +467,10 @@ func renderWayland(ctx context.Context, item Item, t headlessTarget, duration in
 		return info, fmt.Errorf("grim sólo capturó %d frame(s): el engine no anima", frames)
 	}
 	// El motor se corta antes del ensamblado: nadie sigue dibujando.
-	stopChild(engine)
+	eproc.stop()
 	pattern := filepath.Join(framesDir, "frame-%05d.ppm")
 	// La duración del clip la manda la captura real, no el reloj del ensamblado.
-	if err := Run(ctx, ffmpegPath, assembleArgs(fps, t.Width, t.Height, pattern, tmp)...); err != nil {
+	if err := RunGuarded(ctx, ffmpegPath, assembleArgs(fps, t.Width, t.Height, pattern, tmp)...); err != nil {
 		return info, err
 	}
 	info.FPS = fps
