@@ -31,7 +31,7 @@
       "repo": "Below-Z3R0/b3l0w-plugins",
       "path": "containers",
       "version": "1.0.0",
-      "plugin_api": 43
+      "plugin_api": 56
     },
     {
       "id": "b3l0w/hover-zones",
@@ -70,8 +70,8 @@
       "name": "b3l0w Wallpaper",
       "repo": "Below-Z3R0/b3l0w-plugins",
       "path": "wallpaper",
-      "version": "0.4.1",
-      "plugin_api": 43
+      "version": "0.5.0",
+      "plugin_api": 56
     },
     {
       "id": "b3l0w/ytmusic",
