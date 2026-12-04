@@ -1,0 +1,176 @@
+package docker
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// El bug que cubren estos tests: `docker stats --no-stream` informa la memoria
+// sin page cache y un CPU% sacado de una sola muestra. El consumo real sale del
+// cgroup, y el % de CPU de dos lecturas separadas en el tiempo.
+
+func TestCgroupDesdeContenido(t *testing.T) {
+	casos := []struct {
+		nombre    string
+		contenido string
+		ruta      string
+		v2        bool
+	}{
+		{"v2", "0::/system.slice/docker-abc.scope\n", "/system.slice/docker-abc.scope", true},
+		{"v1 memoria", "12:memory:/docker/abc\n11:cpu,cpuacct:/docker/abc\n", "/docker/abc", false},
+		{"sin datos", "0::/\n", "/", true},
+		{"basura", "", "", false},
+	}
+	for _, caso := range casos {
+		t.Run(caso.nombre, func(t *testing.T) {
+			ruta, v2 := cgroupDesdeContenido(caso.contenido)
+			if ruta != caso.ruta || v2 != caso.v2 {
+				t.Errorf("ruta=%q v2=%v, quería %q %v", ruta, v2, caso.ruta, caso.v2)
+			}
+		})
+	}
+}
+
+func TestCacheDeMemoryStat(t *testing.T) {
+	stat := strings.Join([]string{
+		"anon 83165184",
+		"file 39788544",
+		"inactive_file 37154816",
+		"active_file 2637824",
+		"slab 1234",
+	}, "\n")
+	// 37.154.816 + 2.637.824: sólo las líneas de caché de página (no `file`,
+	// que casi las duplica).
+	if got := cacheDeMemoryStat(stat); got != 39792640 {
+		t.Errorf("cache=%d", got)
+	}
+	if got := cacheDeMemoryStat(""); got != 0 {
+		t.Errorf("vacío=%d", got)
+	}
+}
+
+func TestCPUDeStat(t *testing.T) {
+	uso, err := cpuDeStat("usage_usec 34515728\nuser_usec 1\nsystem_usec 2\n")
+	if err != nil || uso != 34515728 {
+		t.Fatalf("uso=%d err=%v", uso, err)
+	}
+	if _, err := cpuDeStat("user_usec 1\n"); err == nil {
+		t.Fatal("esperaba error sin usage_usec")
+	}
+}
+
+func TestFormatearBytes(t *testing.T) {
+	casos := map[uint64]string{
+		512:                    "512B",
+		2 * 1024:               "2.0KiB",
+		90 * 1024 * 1024:       "90.0MiB",
+		3 * 1024 * 1024 * 1024: "3.00GiB",
+	}
+	for entrada, esperado := range casos {
+		if got := formatearBytes(entrada); got != esperado {
+			t.Errorf("%d → %q, quería %q", entrada, got, esperado)
+		}
+	}
+}
+
+func TestPctCPU(t *testing.T) {
+	muCPU.Lock()
+	prevCPU = map[string]muestraCPU{}
+	muCPU.Unlock()
+
+	base := time.Unix(1000, 0)
+	// Primera lectura: no hay contra qué comparar.
+	if _, ok := pctCPU("a", 1_000_000, base); ok {
+		t.Fatal("la primera lectura no debe dar %")
+	}
+	// 2 s después, 0,5 s de CPU más → 25%.
+	pct, ok := pctCPU("a", 1_500_000, base.Add(2*time.Second))
+	if !ok || pct < 24.9 || pct > 25.1 {
+		t.Fatalf("pct=%f ok=%v", pct, ok)
+	}
+	// Un contenedor que reinicia baja el acumulado: no se inventa el %.
+	if _, ok := pctCPU("a", 500_000, base.Add(4*time.Second)); ok {
+		t.Fatal("con uso menor al previo no debe dar %")
+	}
+}
+
+// cgroupDePrueba arma un cgroup v2 falso en un directorio temporal y apunta
+// raizCgroup ahí durante el test.
+func cgroupDePrueba(t *testing.T, memoria, cache, cpu string) {
+	t.Helper()
+	raiz := t.TempDir()
+	dir := filepath.Join(raiz, "system.slice", "docker-abc.scope")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	escribir := func(nombre, contenido string) {
+		if err := os.WriteFile(filepath.Join(dir, nombre), []byte(contenido), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	escribir("memory.current", memoria+"\n")
+	escribir("memory.stat", "anon 1\ninactive_file "+cache+"\nactive_file 0\n")
+	escribir("cpu.stat", "usage_usec "+cpu+"\n")
+	anterior := raizCgroup
+	raizCgroup = raiz
+	t.Cleanup(func() { raizCgroup = anterior })
+}
+
+func TestLeerCgroupEn(t *testing.T) {
+	cgroupDePrueba(t, "125100032", "37154816", "1000")
+	c, ok := leerCgroupEn("/system.slice/docker-abc.scope", true)
+	if !ok {
+		t.Fatal("no leyó el cgroup de prueba")
+	}
+	if c.memBytes != 125100032 {
+		t.Errorf("mem=%d", c.memBytes)
+	}
+	if c.cacheBytes != 37154816 {
+		t.Errorf("cache=%d", c.cacheBytes)
+	}
+	if c.cpuUsec != 1000 {
+		t.Errorf("cpu=%d", c.cpuUsec)
+	}
+}
+
+func TestEnriquecerStatsConCgroupFalso(t *testing.T) {
+	muCPU.Lock()
+	prevCPU = map[string]muestraCPU{}
+	muCPU.Unlock()
+
+	cgroupDePrueba(t, "125100032", "37154816", "1000")
+	anteriorLectura := leerCgroup
+	leerCgroup = func(pid int) (consumo, bool) {
+		return leerCgroupEn("/system.slice/docker-abc.scope", true)
+	}
+	defer func() { leerCgroup = anteriorLectura }()
+
+	fila := []Stat{{ID: "abc123def456", Name: "db", CPUPct: 0.01, MemPct: 1.09, MemUsage: "83.37MiB / 7.445GiB"}}
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "abc123def4567890 4242\n", nil
+	}
+	enriquecerStats(context.Background(), run, fila)
+	if !strings.HasPrefix(fila[0].MemUsage, "119.3MiB") {
+		t.Errorf("mem=%q, quería el uso real del cgroup", fila[0].MemUsage)
+	}
+	if fila[0].MemCache != "35.4MiB" {
+		t.Errorf("cache=%q", fila[0].MemCache)
+	}
+}
+
+func TestEnriquecerStatsSinInspectNoRompe(t *testing.T) {
+	fila := []Stat{{ID: "abc", Name: "web", MemUsage: "10.0MiB / 1.0GiB", CPUPct: 1}}
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "", &fs.PathError{Op: "run", Path: "docker", Err: errors.New("daemon caído")}
+	}
+	enriquecerStats(context.Background(), run, fila)
+	if fila[0].MemUsage != "10.0MiB / 1.0GiB" || fila[0].CPUPct != 1 {
+		t.Errorf("los valores de docker stats tienen que quedar: %+v", fila[0])
+	}
+}
