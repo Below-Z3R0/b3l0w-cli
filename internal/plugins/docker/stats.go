@@ -14,7 +14,8 @@ type Stat struct {
 	Name     string  `json:"name"`
 	CPUPct   float64 `json:"cpuPct"`
 	MemPct   float64 `json:"memPct"`
-	MemUsage string  `json:"memUsage"` // "12.5MiB / 15.6GiB"
+	MemUsage string  `json:"memUsage"`           // "12.5MiB / 15.6GiB"
+	MemCache string  `json:"memCache,omitempty"` // page cache dentro de MemUsage
 	NetIO    string  `json:"netIo"`
 	BlockIO  string  `json:"blockIo"`
 	PIDs     int     `json:"pids"`
@@ -32,6 +33,9 @@ func percent(valor string) float64 {
 
 // Stats devuelve el consumo de cada contenedor vivo. `--no-stream` es una
 // muestra instantánea: no deja ningún proceso colgado midiendo.
+//
+// Esa muestra sola no alcanza: el CPU% es un delta y la memoria descuenta el
+// page cache. Por eso después se enriquece con el cgroup (stats_cgroup.go).
 func Stats(ctx context.Context, run Runner) ([]Stat, error) {
 	run = runnerDe(run)
 	raw, err := run(ctx, "stats", "--no-stream", "--format", "{{json .}}")
@@ -73,5 +77,9 @@ func Stats(ctx context.Context, run Runner) ([]Stat, error) {
 			PIDs:     pids,
 		})
 	}
-	return out, scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return out, err
+	}
+	enriquecerStats(ctx, run, out)
+	return out, nil
 }
