@@ -115,6 +115,11 @@ func (c *Client) post(ctx context.Context, endpoint string, body map[string]any,
 		resp, err := c.HTTP.Do(req)
 		if err != nil {
 			lastErr = fmt.Errorf("innertube %s: %w", short(endpoint), err)
+			// Con el contexto ya cancelado no se espera el reintento: un
+			// panel que cancela no puede pagar 400 ms de más (T11).
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, fmt.Errorf("innertube %s: %w", short(endpoint), ctxErr)
+			}
 			waitBeforeRetry(attempt)
 			continue
 		}
@@ -127,6 +132,9 @@ func (c *Client) post(ctx context.Context, endpoint string, body map[string]any,
 		if resp.StatusCode != http.StatusOK {
 			lastErr = fmt.Errorf("innertube %s: HTTP %d: %s", short(endpoint), resp.StatusCode, snippet(payload))
 			if resp.StatusCode >= 500 {
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return nil, fmt.Errorf("innertube %s: %w", short(endpoint), ctxErr)
+				}
 				waitBeforeRetry(attempt)
 				continue
 			}
