@@ -14,13 +14,21 @@ func DataDir(explicit string) string {
 	if explicit != "" {
 		return explicit
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
+	// El state dir explícito de Noctalia manda sobre el HOME: es lo que
+	// corresponde cuando el plugin corre con su propio HOME.
 	stateHome := os.Getenv("NOCTALIA_STATE_HOME")
 	if stateHome == "" {
-		stateHome = filepath.Join(home, ".local", "state")
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			// Sin HOME no hay state dir. Devolver "" hacía que TODAS las
+			// rutas quedaran relativas al directorio de trabajo del
+			// proceso: el player.json y las sesiones se leían del CWD
+			// (T4). El temporal del sistema es un fallback que no está
+			// vacío.
+			stateHome = os.TempDir()
+		} else {
+			stateHome = filepath.Join(home, ".local", "state")
+		}
 	}
 	return filepath.Join(stateHome, "noctalia", "plugins", "data", "b3l0w", "ytmusic")
 }
