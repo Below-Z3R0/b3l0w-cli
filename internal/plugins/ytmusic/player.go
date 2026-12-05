@@ -3,6 +3,7 @@ package ytmusic
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"strconv"
@@ -71,9 +72,18 @@ func resolveMetadata(ctx context.Context, videoID string) (Song, error) {
 }
 
 // parseSeconds convierte los segundos de yt-dlp ("358.07") a entero.
+//
+// La salida de `yt-dlp` es texto libre: `strconv.ParseFloat` acepta "inf" y
+// "NaN", y el `int(...)` de un valor fuera de rango desborda al entero MÍNIMO
+// de Go (un entero negativo gigante). Con el techo de `maxDurationSeconds` y
+// el descarte de lo no finito, la duración siempre queda en rango: el mismo
+// criterio que `durationToSeconds` (Y12).
 func parseSeconds(value string) int {
 	seconds, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-	if err != nil {
+	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
+		return 0
+	}
+	if seconds < 0 || seconds > float64(maxDurationSeconds) {
 		return 0
 	}
 	return int(seconds)

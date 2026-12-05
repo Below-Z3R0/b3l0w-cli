@@ -810,3 +810,13 @@ están arriba; las que sí, acá:
 - **El comportamiento en el arranque en frío**: `Play` espera 2,5 s a que
   aparezca el socket (`player.go:170`) y devuelve el estado aunque el
   socket no haya aparecido; no se midió contra la red real.
+
+## Tester adversarial del bloque A (T1–T12)
+
+> Tester adversarial: 52 tests (22 en `ytmusic`, 30 en `ytmusic/cli`) escritos
+> para romper el paquete y su CLI con entradas hostiles, sin salir a la red.
+> Doce quedaron rojos: cada uno tiene su arreglo, su fila y su commit.
+
+| ID | Test | Causa | Arreglo | Estado | Commit |
+|---|---|---|---|---|---|
+| T1 | `TestTesterParseSecondsConUnInfinitoNoDaNegativo` | `player.go`: `strconv.ParseFloat` acepta `inf` y `NaN`, y el `int(...)` de un valor fuera de rango desborda al entero MÍNIMO de Go | `parseSeconds` descarta lo no finito y aplica el techo de `maxDurationSeconds` | verde | `fix(ytmusic): parseSeconds con techo (T1)` |
