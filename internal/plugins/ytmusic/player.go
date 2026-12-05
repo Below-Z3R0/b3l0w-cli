@@ -120,17 +120,21 @@ func Play(ctx context.Context, dataDir string, song Song, session string) (Playe
 			if ctxErr != nil {
 				return PlayerState{}, fmt.Errorf("play: se agotó el tiempo esperando la metadata: %w", ctxErr)
 			}
-		} else {
-			song.Title = meta.Title
-			if song.Artist == "" {
-				song.Artist = meta.Artist
-			}
-			if song.Duration == "" {
-				song.Duration = meta.Duration
-			}
-			if song.Seconds == 0 {
-				song.Seconds = meta.Seconds
-			}
+			// La metadata no se pudo resolver y el contexto NO se venció:
+			// el yt-dlp está roto o no existe. Seguir lanzando el
+			// reproductor devolvía un estado sin error, el CLI salía con 0
+			// y el panel mostraba una pista que no suena (T8, T9).
+			return PlayerState{}, fmt.Errorf("play: no se pudo resolver la metadata: %w", err)
+		}
+		song.Title = meta.Title
+		if song.Artist == "" {
+			song.Artist = meta.Artist
+		}
+		if song.Duration == "" {
+			song.Duration = meta.Duration
+		}
+		if song.Seconds == 0 {
+			song.Seconds = meta.Seconds
 		}
 	}
 
@@ -180,8 +184,10 @@ func Play(ctx context.Context, dataDir string, song Song, session string) (Playe
 	// Se espera el socket un instante corto: el service quiere saber si arrancó,
 	// pero no puede quedarse 10 s esperando a yt-dlp.
 	deadline := time.Now().Add(2500 * time.Millisecond)
+	arrancado := false
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(socket); err == nil {
+			arrancado = true
 			break
 		}
 		select {
@@ -189,6 +195,13 @@ func Play(ctx context.Context, dataDir string, song Song, session string) (Playe
 			return PlayerState{}, fmt.Errorf("play: se agotó el tiempo esperando a mpv: %w", ctx.Err())
 		case <-time.After(120 * time.Millisecond):
 		}
+	}
+	// El socket no apareció y el proceso ya no está vivo: el reproductor no
+	// arrancó (un yt-dlp o un mpv rotos). Devolver el estado "parado" sin
+	// error hacía que el CLI saliera con 0 y el panel mostrara una pista que
+	// no suena (T10).
+	if !arrancado && !alive(pid) {
+		return PlayerState{}, fmt.Errorf("play: el reproductor no arrancó")
 	}
 	return Status(dataDir)
 }
