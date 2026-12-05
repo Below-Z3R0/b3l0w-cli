@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -103,13 +104,17 @@ func writeJSON(path string, value any) error {
 	return nil
 }
 
+// readJSON lee un archivo de estado. Un archivo VACÍO o con `null` no es un
+// estado: `json.Unmarshal` los acepta sin error y deja la struct en cero, así
+// que un `player.json` con "null" se leía como "parado" con exit 0 (T6).
 func readJSON(path string, out any) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	if len(raw) == 0 {
-		return fmt.Errorf("%s está vacío", filepath.Base(path))
+	content := strings.TrimSpace(string(raw))
+	if content == "" || content == "null" {
+		return fmt.Errorf("%s está vacío o es nulo", filepath.Base(path))
 	}
-	return json.Unmarshal(raw, out)
+	return json.Unmarshal([]byte(content), out)
 }
