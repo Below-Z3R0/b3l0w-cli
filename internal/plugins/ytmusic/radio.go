@@ -109,6 +109,12 @@ func SaveSession(dataDir string, session Session) error {
 
 // LoadSession lee una cola. Un id vacío usa la sesión activa.
 func LoadSession(dataDir, id string) (Session, error) {
+	// Sin directorio de datos las rutas quedan relativas al directorio de
+	// trabajo del proceso: la sesión se leería del CWD. Un dataDir vacío
+	// es un error, no el CWD (T5).
+	if dataDir == "" {
+		return Session{}, fmt.Errorf("sesiones: directorio de datos vacío")
+	}
 	if id == "" {
 		var pointer struct {
 			Session string `json:"session"`
