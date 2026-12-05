@@ -1,6 +1,7 @@
 package ytmusic
 
 import (
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,9 +34,22 @@ func asString(value any) string {
 	return ""
 }
 
+// asInt convierte un número de innertube a entero, con techo.
+//
+// La red manda `float64`: `int(1e30)` es indefinido en Go y en amd64 queda en
+// el entero MÍNIMO (un entero negativo gigante). NaN e Inf tampoco entran.
+// Lo que no cabe se devuelve como 0: "sin valor declarado" (T2).
 func asInt(value any) int {
 	switch typed := value.(type) {
 	case float64:
+		if math.IsNaN(typed) || math.IsInf(typed, 0) {
+			return 0
+		}
+		// 2^63 no entra en el int: el `int(...)` de Go da el entero mínimo.
+		const exclusive = float64(1 << 63)
+		if typed >= exclusive || typed <= -exclusive {
+			return 0
+		}
 		return int(typed)
 	case int:
 		return typed

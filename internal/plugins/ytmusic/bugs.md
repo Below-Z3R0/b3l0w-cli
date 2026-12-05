@@ -820,3 +820,5 @@ están arriba; las que sí, acá:
 | ID | Test | Causa | Arreglo | Estado | Commit |
 |---|---|---|---|---|---|
 | T1 | `TestTesterParseSecondsConUnInfinitoNoDaNegativo` | `player.go`: `strconv.ParseFloat` acepta `inf` y `NaN`, y el `int(...)` de un valor fuera de rango desborda al entero MÍNIMO de Go | `parseSeconds` descarta lo no finito y aplica el techo de `maxDurationSeconds` | verde | `fix(ytmusic): parseSeconds con techo (T1)` |
+| T2 | `TestTesterAsIntConUnFloatEnormeNoSeConvierteEnNegativo` | `parse_json.go`: `int(typed)` sobre un `float64` fuera de rango es indefinido en Go y da el entero mínimo (un `width` negativo) | `asInt` devuelve 0 para NaN, Inf y todo lo que no entra en el rango del `int` | verde | `fix(ytmusic): asInt sin desbordamiento (T2, T3)` |
+| T3 | `TestTesterUnaPortadaDeAnchoEnormeNoDesaparece` | Consecuencia de T2: el `width` desbordado no entraba como "chica" (`<= 400`) ni como fallback, así que la fila salía sin imagen | Con T2 el ancho sale 0 y entra como "sin ancho declarado": la portada no se pierde | verde | `fix(ytmusic): asInt sin desbordamiento (T2, T3)` |
