@@ -98,7 +98,8 @@ pedido (LOGIN_REQUIRED): ..."). Sin eso el llamador ve "0 canciones".
 
 Reintentos: **2 intentos**, con 400 ms de espera **entre ellos** (después del
 último no se espera: ese resultado ya no se usa). Un 5xx o un fallo de red se
-reintenta; un 4xx no. El cuerpo se lee con un límite de 32 MB y los errores se
+reintenta; un 4xx no. Con el contexto ya cancelado no se espera: el error del
+contexto se devuelve de una. El cuerpo se lee con un límite de 32 MB y los errores se
 recortan a 160 caracteres: el service muestra ese texto en el panel, no puede
 ser un volcado de 1 MB.
 
@@ -136,8 +137,8 @@ Para `yt-dlp` hay un **binario falso en el PATH** que se cuelga a propósito.
 
 Cobertura medida con `go test ./internal/plugins/ytmusic/... -cover`:
 
-- Cobertura del paquete `ytmusic`: **87,9 %**.
-- Cobertura del paquete `ytmusic/cli`: **49,0 %**.
+- Cobertura del paquete `ytmusic`: **88,1 %**.
+- Cobertura del paquete `ytmusic/cli`: **77,9 %**.
 
 El test `TestElREADMEDeclaraLaCoberturaReal` mide la cobertura de verdad en un
 subproceso y falla si el README deja de coincidir con ella.
@@ -156,7 +157,8 @@ segundos, el `shellQuote`, el `Status` sin player y el `alive`;
 `resto_test.go` los hallazgos Y6–Y14, Y18 y Y20; `coverage_test.go` la
 cobertura que declara el README; `cli/root_test.go` las flags;
 `cli/resto_test.go` los hallazgos Y14–Y17 del CLI; `cli/app_test.go` el
-despacho con buffers.
+despacho con buffers; `tester_edge_test.go` los 22 tests hostiles del tester
+adversarial del bloque A; `cli/tester_edge_test.go` los 30 del CLI.
 
 **Lo que NO se testea (y por qué).** `Play` y `resolveMetadata` lanzan `yt-dlp`
 y `mpv` reales contra la red: los tests los cubren con dobles en el PATH
@@ -218,17 +220,17 @@ Paquete `ytmusic` (el dominio), en el orden en que se lee:
 | Archivo | Líneas | Qué hace | Expone | Depende de |
 |---|---|---|---|---|
 | `model.go` | 80 | Los contratos del módulo: canción, feed, sesión, estado del player, resultado de `next` y vista de cola | `Song`, `Feed`, `Session`, `PlayerState`, `NextResult`, `QueueView` | — |
-| `store.go` | 107 | El `dataDir`, sus permisos y la persistencia atómica de la sesión y del estado del player | `DataDir`, `EnsureDir` | — |
-| `client.go` | 247 | El sobre de innertube: headers del cliente WEB_REMIX, reintentos, límite de cuerpo y traducción de `playabilityStatus` | `Client`, `NewClient`, `ClientVersion`, `Body`, `Post`, `PostRaw`, `Browse`, `BrowseContinuation`, `Search`, `Radio`, `RadioContinuation` | — |
-| `parse_json.go` | 126 | Los helpers de JSON sin esquema: leer mapas, listas y las tres formas de un texto, y buscar renderers en profundidad | — | — |
+| `store.go` | 120 | El `dataDir`, sus permisos y la persistencia atómica de la sesión y del estado del player | `DataDir`, `EnsureDir` | — |
+| `client.go` | 255 | El sobre de innertube: headers del cliente WEB_REMIX, reintentos, límite de cuerpo y traducción de `playabilityStatus` | `Client`, `NewClient`, `ClientVersion`, `Body`, `Post`, `PostRaw`, `Browse`, `BrowseContinuation`, `Search`, `Radio`, `RadioContinuation` | — |
+| `parse_json.go` | 140 | Los helpers de JSON sin esquema: leer mapas, listas y las tres formas de un texto, y buscar renderers en profundidad | — | — |
 | `parse_songs.go` | 297 | Del JSON a canciones: portadas, continuación, la canción de una estantería, la de la cola y el feed armado | — | — |
 | `home.go` | 106 | La página de inicio, con el fallback a la primera playlist cuando no trae canciones | `Home` | — |
 | `charts.go` | 114 | El ranking: preferencias de tarjeta, el país y la numeración del chart | `Charts` | — |
 | `search.go` | 33 | La búsqueda con el filtro de canciones y la paginación por continuación | `Search` | — |
-| `thumbs.go` | 137 | La descarga de portadas al directorio local, con nombre saneado y caché por `videoId` | `Thumbs` | — |
+| `thumbs.go` | 145 | La descarga de portadas al directorio local, con nombre saneado y caché por `videoId` | `Thumbs` | — |
 | `durations.go` | 143 | El parseo de duraciones, el reloj del panel y el completado de las que no traen duración | `EnrichDurations`, `Clock` | — |
-| `radio.go` | 318 | La sesión: crearla, cargarla, avanzar, retroceder, mezclar, encolar y guardar | `Radio`, `SaveSession`, `LoadSession`, `Next`, `Previous`, `Shuffle`, `Enqueue`, `Queue` | — |
-| `player.go` | 343 | La reproducción: la metadata con `yt-dlp`, el proceso detachado y el control (pausar, seguir, saltar, parar, estado) | `Play`, `Pause`, `Resume`, `Seek`, `Stop`, `Status` | — |
+| `radio.go` | 324 | La sesión: crearla, cargarla, avanzar, retroceder, mezclar, encolar y guardar | `Radio`, `SaveSession`, `LoadSession`, `Next`, `Previous`, `Shuffle`, `Enqueue`, `Queue` | — |
+| `player.go` | 366 | La reproducción: la metadata con `yt-dlp`, el proceso detachado y el control (pausar, seguir, saltar, parar, estado) | `Play`, `Pause`, `Resume`, `Seek`, `Stop`, `Status` | — |
 | `player_state.go` | 111 | La identidad del proceso: `player.json`, las rutas del `dataDir` y el PID con su `startTime` | — | — |
 | `mpv.go` | 79 | El IPC con el socket de mpv: comando, número y booleano | — | — |
 | `player_unix.go` | 44 | Lo que es de Unix: `setsid`, grupos de procesos y señales (con build tag) | — | — |
@@ -242,11 +244,11 @@ el dominio anterior.
 | Archivo | Líneas | Qué hace | Expone | Depende de |
 |---|---|---|---|---|
 | `cli/app.go` | 110 | La app con sus dos streams, el despacho de los subcomandos y la salida (`emit`/`fail`) | `Run` | — |
-| `cli/flags.go` | 69 | El parseo de banderas en cualquier posición y la lectura de valores | — | — |
+| `cli/flags.go` | 94 | El parseo de banderas en cualquier posición, la lectura de valores y el error cuando a una bandera le falta el valor | — | — |
 | `cli/usage.go` | 28 | El texto de uso del binario | — | — |
-| `cli/feed.go` | 53 | `home`, `charts` y `search`: las tres pantallas de canciones | — | `internal/plugins/ytmusic` |
-| `cli/radio.go` | 110 | `radio`, `next`, `prev`, `queue` y `shuffle`: la sesión | — | `internal/plugins/ytmusic` |
-| `cli/player.go` | 104 | `play`, `pause`, `resume`, `stop`, `seek` y `status`: la reproducción | — | `internal/plugins/ytmusic` |
+| `cli/feed.go` | 56 | `home`, `charts` y `search`: las tres pantallas de canciones | — | `internal/plugins/ytmusic` |
+| `cli/radio.go` | 122 | `radio`, `next`, `prev`, `queue` y `shuffle`: la sesión | — | `internal/plugins/ytmusic` |
+| `cli/player.go` | 113 | `play`, `pause`, `resume`, `stop`, `seek` y `status`: la reproducción | — | `internal/plugins/ytmusic` |
 
 ### Bloques de `player.go`
 
@@ -324,6 +326,21 @@ el dominio anterior.
   un paquete: sus archivos se separan por cliente, parseo, sesión y
   reproductor, pero no se crean subpaquetes por feature: el plugin no tiene
   consumidores externos que justifiquen una API entre paquetes.
+- **Un flag sin valor es un error de uso, no una bandera.** `--data-dir` sin
+  valor quedaba como bandera y el comando caía al state dir REAL del
+  usuario: el panel leía el estado de otra instalación. `parseArgs` marca el
+  flag como faltante y cada comando sale con 1 y "falta el valor de
+  --<flag>".
+- **El `dataDir` nunca es una ruta vacía.** Sin HOME (ni
+  `NOCTALIA_STATE_HOME`) el state dir cae al temporal del sistema, y
+  `LoadSession` con un `dataDir` vacío falla en vez de leer el directorio de
+  trabajo del proceso.
+- **Un reproductor que no arrancó es un error.** Si el `yt-dlp` está roto o
+  no está instalado, o si el socket de mpv no aparece y el proceso ya no
+  está vivo, `Play` falla: el panel no puede mostrar una pista que no suena.
+- **Los números que llegan de la red se recortan.** `parseSeconds` y
+  `asInt` descartan lo que no es finito y lo que no entra en el rango del
+  `int`: una duración o un ancho desbordado no pueden volverse negativos.
 
 ### Dependencias
 

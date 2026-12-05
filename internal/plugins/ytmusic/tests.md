@@ -1,6 +1,6 @@
 # Tests de `internal/plugins/ytmusic`
 
-19 archivos de test: 16 en el paquete `ytmusic` y 3 en `ytmusic/cli`.
+21 archivos de test: 17 en el paquete `ytmusic` y 4 en `ytmusic/cli`.
 
 ```bash
 go test ./internal/plugins/ytmusic/...
@@ -34,6 +34,8 @@ hay un **socket unix falso** que habla el protocolo IPC. Para `yt-dlp` hay un
 | `cli/root_test.go` | El parseo de flags del CLI (banderas en cualquier posición, `--x=y`, `--x y`), `flags.value`, `flags.number`, el reloj y el despacho de comandos |
 | `cli/resto_test.go` | Los hallazgos Y14–Y17 del CLI |
 | `cli/app_test.go` | El `App` con buffers: sin argumentos (el uso en `out`), comando desconocido (el aviso en `err`), `status --json` (el JSON en `out`, `err` vacío) y un error con `--json` (el JSON del error en `out` y el texto en `err`) |
+| `tester_edge_test.go` | Los 22 tests hostiles del tester adversarial del bloque A: números que desbordan, `HOME` ausente, JSON truncado o `null`, sesiones y `player.json` malformados, la carrera del `.part` de las portadas, el `yt-dlp` roto y el reintento con el contexto ya cancelado |
+| `cli/tester_edge_test.go` | Los 30 tests hostiles del CLI: el `App` con un writer que falla, el estado corrupto por el dispatcher, la cola local (`next`/`prev`/`shuffle`/`queue`) sin red, las banderas sin valor, los argumentos imposibles y las rutas legibles |
 
 ## Tests por contrato
 
@@ -113,8 +115,9 @@ sale un solo paquete a la red.
 go test ./internal/plugins/ytmusic/... -run 'TestTester' -count=1
 ```
 
-**52 tests: 40 verdes, 12 rojos.** Cada rojo es un bug reproducido; no se
-arregló producción.
+**52 tests: los 52 verdes.** Doce de ellos encontraron un bug (estaban rojos
+con la producción sin arreglar); los otros 40 nunca encontraron uno. Los doce
+bugs están cerrados y con su commit en la tabla T1–T12 de `bugs.md`.
 
 | Archivo | Qué expone |
 |---|---|
@@ -166,7 +169,7 @@ arregló producción.
 | `TestTesterEnsureDirConUnArchivoEnMedioFalla` | un archivo en el camino de `EnsureDir` | Error, no un directorio mal formado |
 | `TestTesterStatusConUnPlayerJSONVacioNoDiceQueEstaReproduciendo` | `player.json` de 0 bytes | Error (el archivo vacío ya se detectaba) |
 
-### Tests rojos (bugs reproducidos)
+### Los 12 tests que encontraron un bug (cerrados)
 
 | Test | Qué ataca | Causa |
 |---|---|---|
@@ -185,31 +188,52 @@ arregló producción.
 
 ### Efecto colateral en `coverage_test.go`
 
-`TestElREADMEDeclaraLaCoberturaReal` (Y19) queda **rojo** mientras estos
-tests estén rojos, y va a quedar rojo también cuando se arreglen: mide la
-cobertura en un subproceso (`go test -cover ./...`), así que (a) el subproceso
-falla mientras haya un test rojo y (b) la cobertura real ya no es la que
-declara el README.
+`TestElREADMEDeclaraLaCoberturaReal` (Y19) quedó **rojo** mientras estos tests
+estaban rojos: mide la cobertura en un subproceso (`go test -cover ./...`), así
+que (a) el subproceso fallaba mientras hubo un test rojo y (b) la cobertura real
+ya no era la que declaraba el README.
 
-| Paquete | README declara | Real con los tests nuevos |
-|---|---|---|
-| `ytmusic` | 87,9 % | 89,3 % |
-| `ytmusic/cli` | 49,0 % | 78,6 % |
+| Paquete | README declaraba | Real con los 12 arreglos | README ahora |
+|---|---|---|---|
+| `ytmusic` | 87,9 % | 88,1 % | 88,1 % |
+| `ytmusic/cli` | 49,0 % | 77,9 % | 77,9 % |
 
-Los dos números del README hay que actualizarlos (README.md es producción:
-no lo toqué). Con los 12 rojos salteados la cobertura real es 88,4 % (ytmusic)
-y 76,2 % (cli): `ytmusic` entraría en la tolerancia de 0,6 del test, pero
-`cli` se pasa de largo (76,2 % contra 49,0 % declarado), así que **Y19 sigue
-rojo aunque se arreglen los 12 bugs** hasta que el README declare las cifras
-nuevas.
+Los dos números del README quedaron actualizados con las cifras medidas DESPUÉS
+de los arreglos (la tolerancia del test es de 0,6). La cobertura bajó respecto
+de la del tester (89,3 % y 78,6 %) porque los arreglos agregaron ramas nuevas
+—la defensa de rango, el error de arranque del reproductor— que ningún test
+recorre todavía: son las líneas que quedan sin cubrir.
 
 ### Qué quedó sin cubrir
 
-- `runFeed` del CLI (53,8 %): `home`, `charts` y `search` hits la red real
+- `runFeed` del CLI (53,6 %): `home`, `charts` y `search` hits la red real
   (innertube), así que del camino feliz sólo se cubre el error.
-- `runRadio` del CLI (21,4 %) y `runPlay` (20 %): el camino feliz necesita
+- `runRadio` del CLI (25,0 %) y `runPlay` (23,5 %): el camino feliz necesita
   innertube o un `mpv` real; con los dobles se cubre sólo el fallo.
 - El `yt-dlp` y el `mpv` **reales**: los dobles no reproducen el formato real
   de la metadata ni el handshake del socket.
 - El contrato real de innertube (los `params` por país, `RDAMVM`, los shards).
+
+## Cierre del tester adversarial (bloque A)
+
+Los 12 tests que encontraron un bug, con el arreglo y su commit:
+
+| Test | Arreglo | Commit |
+|---|---|---|
+| `TestTesterParseSecondsConUnInfinitoNoDaNegativo` | `parseSeconds` descarta lo no finito y aplica el techo de `maxDurationSeconds` | `35e1389` |
+| `TestTesterAsIntConUnFloatEnormeNoSeConvierteEnNegativo` | `asInt` devuelve 0 para NaN, Inf y lo que no entra en el rango del `int` | `d2e1087` |
+| `TestTesterUnaPortadaDeAnchoEnormeNoDesaparece` | Con el anterior, el ancho sale 0 y la portada no se pierde | `d2e1087` |
+| `TestTesterDataDirSinHomeNoDevuelveCadenaVacia` | `DataDir` prioriza `NOCTALIA_STATE_HOME` y, sin HOME, cae al temporal del sistema | `fa4fbdc` |
+| `TestTesterLoadSessionConUnDataDirVacioNoLeeElDirectorioDeTrabajo` | `LoadSession` falla con un `dataDir` vacío | `7aa561d` |
+| `TestTesterStatusConUnPlayerJSONNuloNoDiceQueEstaReproduciendo` | `readJSON` rechaza el contenido vacío o nulo | `2f9ff9d` |
+| `TestTesterThumbsConDosDescargasDelMismoVideoIDNoPierdeLaPortada` | `downloadThumb` usa un temporal único por descarga | `d8f3e99` |
+| `TestTesterPlayConUnYTDLPQueFallaTieneQueFallar` | `Play` propaga el error de la metadata si el contexto no se venció | `0165acd` |
+| `TestTesterPlaySinYTDLPEnElPATHTieneQueFallar` | El mismo hueco, sin binario en el PATH | `0165acd` |
+| `TestTesterNextConPlayYUnReproductorRotoFalla` | `Play` falla si el socket no aparece y el proceso ya no está vivo | `0165acd` |
+| `TestTesterElClienteConUnContextoCanceladoNoEsperaElReintento` | El cliente devuelve el error del contexto sin esperar el reintento | `d84e3f9` |
+| `TestTesterUnFlagSinValorSeConvierteEnBandera` | Un flag sin valor es un error de uso: exit 1 con "falta el valor de --<flag>" | `a8f4251` |
+
+El test propio del arreglo de las banderas (el del tester sólo miraba el
+parser) está en `cli/root_test.go`: `TestUnFlagSinValorFallaConExitUno`.
+
 

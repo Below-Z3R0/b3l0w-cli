@@ -763,15 +763,14 @@ están arriba; las que sí, acá:
   `downloadThumb` (`thumbs.go:102`), ambos con nombre derivado (Y5, Y9).
 - **Comparaciones de versión como string**: no hay. `ClientVersion`
   (`client.go:16`) es una constante que se manda, no se compara.
-- **Escrituras no atómicas del caché de portadas**: `downloadThumb` escribe
-  en `.part` y renombra (`thumbs.go:84-102`); contra otro proceso que baje
-  la misma portada el `.part` se comparte. No se llegó a producir un JPEG
-  corrupto (probe `TestProbe5cThumbCacheCorrupta`: el sha de lo guardado
-  coincidió con el de origen), pero sí se midió que la carrera puede
-  dejar **sin archivo** (uno de los pares se lleva el `.part` mientras el
-  otro escribe). Queda como riesgo teórico, no como hallazgo.
+- **Escrituras no atómicas del caché de portadas**: era un riesgo teórico y el
+  tester adversarial lo reprodujo 3 de 3 rondas: `downloadThumb` usaba un
+  temporal FIJO (`<id>.jpg.part`), así que dos descargas del mismo `videoId`
+  se lo disputaban y una quedaba sin portada. Ahora el temporal es único por
+  descarga (`os.CreateTemp`) y se renombra al destino (T7).
 - **`Thumbs` con el mismo `videoId` en paralelo**: sin corrupción medible
-  (mismo probe).
+  (mismo probe). La pérdida de la portada sí estaba y ya está arreglada: es
+  T7.
 - **Fallo de `EnrichDurations`**: si el `player` falla, la canción queda sin
   duración y la lista sigue (`durations.go:39-41`), como dice el README.
 - **`Shuffle`**: Fisher-Yates correcto, la canción actual queda primera y el
@@ -794,6 +793,8 @@ están arriba; las que sí, acá:
   puede borrar, `mpv --input-ipc-server` no puede crear el suyo y el
   reproductor no arranca, pero `Play` devuelve el estado como si hubiera
   arrancado. No se reprodujo: haría falta un socket que no se pueda borrar.
+  Con T10 el caso ya no es silencioso: si el proceso no está vivo, `Play`
+  falla.
 
 ## Sin revisar
 
@@ -808,8 +809,9 @@ están arriba; las que sí, acá:
   probes usaron dobles en el `PATH`. El comportamiento con un `yt-dlp` de
   verdad (formato de salida, flags, versiones) no se comprobó.
 - **El comportamiento en el arranque en frío**: `Play` espera 2,5 s a que
-  aparezca el socket (`player.go:170`) y devuelve el estado aunque el
-  socket no haya aparecido; no se midió contra la red real.
+  aparezca el socket y, si no aparece y el proceso ya no está vivo, falla con
+  "el reproductor no arrancó" (T10). Lo que no se midió contra la red real
+  es cuánto tarda `mpv` en levantar el socket.
 
 ## Tester adversarial del bloque A (T1–T12)
 
@@ -819,15 +821,16 @@ están arriba; las que sí, acá:
 
 | ID | Test | Causa | Arreglo | Estado | Commit |
 |---|---|---|---|---|---|
-| T1 | `TestTesterParseSecondsConUnInfinitoNoDaNegativo` | `player.go`: `strconv.ParseFloat` acepta `inf` y `NaN`, y el `int(...)` de un valor fuera de rango desborda al entero MÍNIMO de Go | `parseSeconds` descarta lo no finito y aplica el techo de `maxDurationSeconds` | verde | `fix(ytmusic): parseSeconds con techo (T1)` |
-| T2 | `TestTesterAsIntConUnFloatEnormeNoSeConvierteEnNegativo` | `parse_json.go`: `int(typed)` sobre un `float64` fuera de rango es indefinido en Go y da el entero mínimo (un `width` negativo) | `asInt` devuelve 0 para NaN, Inf y todo lo que no entra en el rango del `int` | verde | `fix(ytmusic): asInt sin desbordamiento (T2, T3)` |
-| T3 | `TestTesterUnaPortadaDeAnchoEnormeNoDesaparece` | Consecuencia de T2: el `width` desbordado no entraba como "chica" (`<= 400`) ni como fallback, así que la fila salía sin imagen | Con T2 el ancho sale 0 y entra como "sin ancho declarado": la portada no se pierde | verde | `fix(ytmusic): asInt sin desbordamiento (T2, T3)` |
-| T4 | `TestTesterDataDirSinHomeNoDevuelveCadenaVacia` | `store.go`: sin HOME ni `NOCTALIA_STATE_HOME`, `DataDir` devolvía "" y todas las rutas quedaban relativas al directorio de trabajo | `DataDir` prioriza `NOCTALIA_STATE_HOME` y, sin HOME, cae al temporal del sistema: nunca devuelve "" | verde | `fix(ytmusic): DataDir nunca devuelve una ruta vacía (T4)` |
-| T5 | `TestTesterLoadSessionConUnDataDirVacioNoLeeElDirectorioDeTrabajo` | Consecuencia de T4: `LoadSession("", "")` leía el `current.json` plantado en el directorio de trabajo | `LoadSession` falla con "directorio de datos vacío" antes de tocar el filesystem | verde | `fix(ytmusic): LoadSession rechaza un dataDir vacío (T5)` |
-| T6 | `TestTesterStatusConUnPlayerJSONNuloNoDiceQueEstaReproduciendo` | `store.go`: `json.Unmarshal("null", &state)` no falla y deja la struct en cero, así que un estado sin contenido se leía como "parado" con exit 0 (el archivo vacío sí era error: la asimetría era el bug) | `readJSON` rechaza el contenido vacío o nulo: un estado roto es error. Cubre también `TestTesterLoadSessionConUnJSONNuloNoSeComeLaSesion` | verde | `fix(ytmusic): readJSON rechaza el JSON nulo (T6)` |
-| T7 | `TestTesterThumbsConDosDescargasDelMismoVideoIDNoPierdeLaPortada` | `thumbs.go`: el temporal era fijo (`<id>.jpg.part`), así que dos descargas del mismo `videoId` se lo disputaban y una quedaba sin portada (3 de 3 rondas) | `downloadThumb` crea un temporal único por descarga (`os.CreateTemp`) y lo renombra al destino | verde | `fix(ytmusic): temporal único por descarga de portada (T7)` |
-| T8 | `TestTesterPlayConUnYTDLPQueFallaTieneQueFallar` | `player.go`: si `resolveMetadata` fallaba y el contexto no se había vencido, `Play` seguía y devolvía un estado SIN error (`Playing=false`) | `Play` devuelve el error de la metadata cuando el contexto no se venció | verde | `fix(ytmusic): Play falla si el reproductor no arranca (T8, T9, T10)` |
-| T9 | `TestTesterPlaySinYTDLPEnElPATHTieneQueFallar` | El mismo hueco con el binario ausente del PATH (`yt-dlp` no instalado) | Con T8 el `Play` falla antes de lanzar el reproductor | verde | `fix(ytmusic): Play falla si el reproductor no arranca (T8, T9, T10)` |
-| T10 | `TestTesterNextConPlayYUnReproductorRotoFalla` | `player.go`: si el socket de mpv no aparecía, `Play` devolvía el estado "parado" sin error y el `next --play` salía con 0 | `Play` falla con "el reproductor no arrancó" si el socket no aparece y el proceso ya no está vivo | verde | `fix(ytmusic): Play falla si el reproductor no arranca (T8, T9, T10)` |
-| T11 | `TestTesterElClienteConUnContextoCanceladoNoEsperaElReintento` | `client.go`: con el contexto ya cancelado la llamada fallaba igual, pero el reintento esperaba 400 ms antes de rendirse | El cliente devuelve el error del contexto sin esperar: ni en el fallo de red ni en el 5xx | verde | `fix(ytmusic): el cliente no espera el reintento con el contexto cancelado (T11)` |
-| T12 | `TestTesterUnFlagSinValorSeConvierteEnBandera` | `cli/flags.go`: un flag sin valor quedaba como bandera y `DataDir("")` caía al state dir REAL del usuario | `parseArgs` marca el flag como faltente y cada comando falla con "falta el valor de --<flag>" y exit 1 | verde | `fix(ytmusic): un flag sin valor es un error (T12)` |
+
+| T1 | `TestTesterParseSecondsConUnInfinitoNoDaNegativo` | `player.go`: `strconv.ParseFloat` acepta `inf` y `NaN`, y el `int(...)` de un valor fuera de rango desborda al entero MÍNIMO de Go | `parseSeconds` descarta lo no finito y aplica el techo de `maxDurationSeconds` | verde | `35e1389` |
+| T2 | `TestTesterAsIntConUnFloatEnormeNoSeConvierteEnNegativo` | `parse_json.go`: `int(typed)` sobre un `float64` fuera de rango es indefinido en Go y da el entero mínimo (un `width` negativo) | `asInt` devuelve 0 para NaN, Inf y todo lo que no entra en el rango del `int` | verde | `d2e1087` |
+| T3 | `TestTesterUnaPortadaDeAnchoEnormeNoDesaparece` | Consecuencia de T2: el `width` desbordado no entraba como "chica" (`<= 400`) ni como fallback, así que la fila salía sin imagen | Con T2 el ancho sale 0 y entra como "sin ancho declarado": la portada no se pierde | verde | `d2e1087` |
+| T4 | `TestTesterDataDirSinHomeNoDevuelveCadenaVacia` | `store.go`: sin HOME ni `NOCTALIA_STATE_HOME`, `DataDir` devolvía "" y todas las rutas quedaban relativas al directorio de trabajo | `DataDir` prioriza `NOCTALIA_STATE_HOME` y, sin HOME, cae al temporal del sistema: nunca devuelve "" | verde | `fa4fbdc` |
+| T5 | `TestTesterLoadSessionConUnDataDirVacioNoLeeElDirectorioDeTrabajo` | Consecuencia de T4: `LoadSession("", "")` leía el `current.json` plantado en el directorio de trabajo | `LoadSession` falla con "directorio de datos vacío" antes de tocar el filesystem | verde | `7aa561d` |
+| T6 | `TestTesterStatusConUnPlayerJSONNuloNoDiceQueEstaReproduciendo` | `store.go`: `json.Unmarshal("null", &state)` no falla y deja la struct en cero, así que un estado sin contenido se leía como "parado" con exit 0 (el archivo vacío sí era error: la asimetría era el bug) | `readJSON` rechaza el contenido vacío o nulo: un estado roto es error. Cubre también `TestTesterLoadSessionConUnJSONNuloNoSeComeLaSesion` | verde | `2f9ff9d` |
+| T7 | `TestTesterThumbsConDosDescargasDelMismoVideoIDNoPierdeLaPortada` | `thumbs.go`: el temporal era fijo (`<id>.jpg.part`), así que dos descargas del mismo `videoId` se lo disputaban y una quedaba sin portada (3 de 3 rondas) | `downloadThumb` crea un temporal único por descarga (`os.CreateTemp`) y lo renombra al destino | verde | `d8f3e99` |
+| T8 | `TestTesterPlayConUnYTDLPQueFallaTieneQueFallar` | `player.go`: si `resolveMetadata` fallaba y el contexto no se había vencido, `Play` seguía y devolvía un estado SIN error (`Playing=false`) | `Play` devuelve el error de la metadata cuando el contexto no se venció | verde | `0165acd` |
+| T9 | `TestTesterPlaySinYTDLPEnElPATHTieneQueFallar` | El mismo hueco con el binario ausente del PATH (`yt-dlp` no instalado) | Con T8 el `Play` falla antes de lanzar el reproductor | verde | `0165acd` |
+| T10 | `TestTesterNextConPlayYUnReproductorRotoFalla` | `player.go`: si el socket de mpv no aparecía, `Play` devolvía el estado "parado" sin error y el `next --play` salía con 0 | `Play` falla con "el reproductor no arrancó" si el socket no aparece y el proceso ya no está vivo | verde | `0165acd` |
+| T11 | `TestTesterElClienteConUnContextoCanceladoNoEsperaElReintento` | `client.go`: con el contexto ya cancelado la llamada fallaba igual, pero el reintento esperaba 400 ms antes de rendirse | El cliente devuelve el error del contexto sin esperar: ni en el fallo de red ni en el 5xx | verde | `d84e3f9` |
+| T12 | `TestTesterUnFlagSinValorSeConvierteEnBandera` | `cli/flags.go`: un flag sin valor quedaba como bandera y `DataDir("")` caía al state dir REAL del usuario | `parseArgs` marca el flag como faltente y cada comando falla con "falta el valor de --<flag>" y exit 1 | verde | `a8f4251` |
