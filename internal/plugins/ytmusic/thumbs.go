@@ -117,7 +117,7 @@ func downloadThumb(ctx context.Context, client *http.Client, url, path string) e
 	}
 	// El temporal es ÚNICO por descarga: con un nombre fijo (`<id>.jpg.part`)
 	// dos descargas del mismo videoId se lo disputaban, una se quedaba sin
-	// portada y la otra receives ENOENT al renombrar (T7).
+	// portada y la otra recibe ENOENT al renombrar (T7).
 	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.part")
 	if err != nil {
 		return err
