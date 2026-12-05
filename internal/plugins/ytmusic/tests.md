@@ -100,3 +100,116 @@ hay un **socket unix falso** que habla el protocolo IPC. Para `yt-dlp` hay un
   los shards): los fixtures son recortes de respuestas reales.
 - El lado Noctalia que llama a este binario: qué hace el panel cuando el
   comando devuelve `{"error": ...}` con exit 1.
+
+## Tester adversarial (bloque A)
+
+52 tests nuevos en dos archivos, escritos para romper el paquete y su CLI con
+entradas hostiles. Los dobles son los existentes: el servidor innertube falso
+(`newFakeInnertube`), el `yt-dlp` falso en el PATH (`fakeYTDLP`), el socket
+unix falso (`fakeMPV`) y los buffers de `cli/app_test.go` (`appDePrueba`). No
+sale un solo paquete a la red.
+
+```bash
+go test ./internal/plugins/ytmusic/... -run 'TestTester' -count=1
+```
+
+**52 tests: 40 verdes, 12 rojos.** Cada rojo es un bug reproducido; no se
+arregló producción.
+
+| Archivo | Qué expone |
+|---|---|
+| `tester_edge_test.go` | 22 tests hostiles del paquete `ytmusic`: números que desbordan, `HOME` ausente, JSON truncado o `null`, sesiones y `player.json` malformados, la carrera del `.part` de las portadas, el `yt-dlp` roto y el reintento con el contexto ya cancelado |
+| `cli/tester_edge_test.go` | 30 tests hostiles del CLI: el `App` con un writer que falla, el estado corrupto por el dispatcher, la cola local (`next`/`prev`/`shuffle`/`queue`) sin red, las banderas sin valor, los argumentos imposibles y las rutas legibles |
+
+### Tests verdes (sin bug detectado)
+
+| Test | Qué ataca | Resultado |
+|---|---|---|
+| `TestTesterElJSONDeSalidaSeRompeConUnWriterQueFalla` | `emit` con un `out` que no acepta escritura | Sale con 1 y avisa por stderr: el JSON roto no se traga |
+| `TestTesterElErrorJSONNoSePierdeSiElWriterFalla` | `fail` con el `out` roto | El texto de stderr sigue saliendo con exit 1 |
+| `TestTesterElEstadoCorruptoSaleConErrorYNoConParado` | `player.json` truncado por el CLI | Exit 1, JSON con el error y archivo roto limpio |
+| `TestTesterElEstadoVacioSaleConError` | `player.json` de 0 bytes | Exit 1 con el JSON del error |
+| `TestTesterNextAvanzaLaColaLocalSinRed` | `next` con una sesión escrita a mano | Cursor 1, `queueLength` 3 y la canción correcta, sin red |
+| `TestTesterPrevRetrocedeLaColaLocal` | `prev` con cursor 2 | Vuelve a la canción 1 |
+| `TestTesterPrevEnLaPrimeraCancionFalla` | `prev` con cursor 0 | Exit 1 con un mensaje legible |
+| `TestTesterShuffleDejaLaActualPrimero` | `shuffle` | La actual queda primera y el cursor en 0 |
+| `TestTesterShuffleEnUnaColaDeUnaSolaNoRevienta` | `shuffle` con una sola canción | No reventa ni deja la lista vacía |
+| `TestTesterQueueDevuelveLaColaCompleta` | `queue` | Devuelve los items y el cursor |
+| `TestTesterLaSesionConTraversalSeRechazaPorElCLI` | `--session ../../etc/passwd` | Exit 1: no lee ningún JSON de fuera |
+| `TestTesterLaSesionInexistenteFalla` | `--session` de una sesión que no existe | Exit 1, no una cola vacía con exit 0 |
+| `TestTesterUnFlagDesconocidoSeIgnoraEnSilencio` | `--limti 5` (typo) | Se ignora en silencio y el límite queda en 24 (riesgo documentado) |
+| `TestTesterLosGuionesHostilesNoRevientan` | `--`, `---json`, `--json=false`, `--limit=12abc` | Ninguno rompe el parseo; `--json=false` no activa el JSON |
+| `TestTesterElValorRepetidoGanaElUltimo` | `--limit 5 --limit 7` | Gana el último |
+| `TestTesterPlaySinVideoIdFalla` | `play` sin id | Exit 1 con "videoId" |
+| `TestTesterPlayConVideoVacioFalla` | `--video=` vacío | Exit 1: no arranca un player con id vacío |
+| `TestTesterRadioSinVideoIdFalla` | `radio` sin semilla | Exit 1 |
+| `TestTesterSeekConUnNumeroGiganteFalla` | `seek 99999999999999999999` | Exit 1: no es un número de segundos |
+| `TestTesterSeekConUnNumeroNegativoNoEsUnErrorDeParseo` | `seek -5` | El negativo es legal: el error es del player, no del número |
+| `TestTesterLaSalidaHumanaDeNextMuestraElCursor` | `next` sin `--json` | "2/3" y el título de la canción |
+| `TestTesterLaSalidaHumanaDeQueueMuestraLaCola` | `queue` sin `--json` | "2 canciones" y "actual 2" |
+| `TestTesterLaSalidaHumanaDeStatusDiceParado` | `status` sin `--json` y sin player | "parado" con exit 0 |
+| `TestTesterStopLimpiaElEstadoRotoYSaleConCero` | `stop` con `player.json` roto | Exit 0 y el archivo roto se limpia |
+| `TestTesterPauseSinPlayerFalla` | `pause` sin `player.json` | Exit 1 con motivo en stderr |
+| `TestTesterResumeSinPlayerFalla` | `resume` sin `player.json` | Exit 1 con motivo en stderr |
+| `TestTesterComandoDesconocidoNoEscribeEnOutComoJSON` | comando inválido con `--json` | El aviso va a stderr; stdout no es JSON |
+| `TestTesterLasBanderasDeAyudaSalenConCero` | `help`, `-h`, `--help` | Las tres salen con 0 y la ayuda |
+| `TestTesterLoadSessionConUnJSONNuloNoSeComeLaSesion` | sesión con `null` | Error por el cursor fuera de rango, no una sesión vacía |
+| `TestTesterReadJSONConUnDirectorioEsError` | `readJSON` sobre un directorio | Error, no una struct vacía |
+| `TestTesterElClienteConUnCuerpoQueNoEsUnObjetoEsError` | innertube devuelve `[1,2,3]` | Error, no un feed vacío con exit 0 |
+| `TestTesterRadioConUnIDDeSesionInvalidoNoGuardaNada` | `radio` con un id de sesión con traversal | Error y nada escrito fuera de `sessions/` |
+| `TestTesterSessionIDValidoEnElLimite` | ids de 64 y 65 caracteres, espacios, `..`, `ñ` | El límite de 64 es exacto y los hostiles se rechazan |
+| `TestTesterSafeThumbNameEnElLimiteDeLongitud` | ids de 64 y 65 caracteres, `/`, `.`, `ñ` | El límite de 64 es exacto y los hostiles se rechazan |
+| `TestTesterDurationToSecondsConMuchasPartesNoRevienta` | duración con 5001 segmentos | 0 (supera el techo), sin desbordar la pila |
+| `TestTesterFindRendererConUnaClaveQueNoEsMapaNoRevienta` | la clave buscada es un string, una lista, un número o `null` | Ninguno revienta el recorrido |
+| `TestTesterTextOfConRunsQueNoSonMapasNoRevienta` | `runs` con entradas que no son mapas | "" sin reventar |
+| `TestTesterWriteJSONEnUnDirectorioInexistenteFalla` | `writeJSON` en un directorio que no existe | Error, no un archivo perdido |
+| `TestTesterEnsureDirConUnArchivoEnMedioFalla` | un archivo en el camino de `EnsureDir` | Error, no un directorio mal formado |
+| `TestTesterStatusConUnPlayerJSONVacioNoDiceQueEstaReproduciendo` | `player.json` de 0 bytes | Error (el archivo vacío ya se detectaba) |
+
+### Tests rojos (bugs reproducidos)
+
+| Test | Qué ataca | Causa |
+|---|---|---|
+| `TestTesterParseSecondsConUnInfinitoNoDaNegativo` | `parseSeconds("inf")`, `"+Inf"`, `"-inf"`, `"NaN"`, `"1e999"` | `player.go:74-80`: `strconv.ParseFloat` acepta `inf` y `NaN`, y el `int(...)` desborda a `-9223372036854775808`. No hay techo como en `durationToSeconds` (Y12). La duración negativa viaja al panel |
+| `TestTesterAsIntConUnFloatEnormeNoSeConvierteEnNegativo` | `asInt(1e30)`, `asInt(1e19)`, `asInt(MaxFloat64)` | `parse_json.go:36-47`: `int(typed)` sobre un `float64` fuera de rango es indefinido en Go y da el entero mínimo |
+| `TestTesterUnaPortadaDeAnchoEnormeNoDesaparece` | `bestThumb` con un `width` de 1e30 | Consecuencia del anterior: el width negativo no entra como "chica" (`<= 400`) ni como fallback (`> 400`), así que la fila sale sin imagen |
+| `TestTesterDataDirSinHomeNoDevuelveCadenaVacia` | `DataDir("")` sin `HOME` ni `NOCTALIA_STATE_HOME` | `store.go:13-26`: si `os.UserHomeDir()` falla, `DataDir` devuelve `""` y todas las rutas quedan relativas al directorio de trabajo |
+| `TestTesterLoadSessionConUnDataDirVacioNoLeeElDirectorioDeTrabajo` | `LoadSession("", "")` con un `current.json` plantado en el CWD | Consecuencia del anterior: la sesión se lee del directorio de trabajo del proceso, no de un directorio de datos |
+| `TestTesterStatusConUnPlayerJSONNuloNoDiceQueEstaReproduciendo` | `player.json` con el contenido `null` | `store.go:98-107`: `json.Unmarshal("null", &state)` no falla y deja la struct en cero, así que un estado sin contenido se lee como "parado" con exit 0. El archivo vacío sí es error: la asimetría es el bug |
+| `TestTesterThumbsConDosDescargasDelMismoVideoIDNoPierdeLaPortada` | dos descargas del mismo `videoId` al mismo directorio | `thumbs.go:118`: el temporal es fijo (`<id>.jpg.part`), así que las dos descargas se lo disputan y una queda sin portada. `bugs.md` lo tenía como "riesgo teórico"; aquí se reproduce 3 de 3 rondas |
+| `TestTesterPlayConUnYTDLPQueFallaTieneQueFallar` | `yt-dlp` que sale con error | `player.go:109-124`: el error de `resolveMetadata` se traga salvo que el contexto se haya vencido; `Play` sigue y devuelve un estado sin error |
+| `TestTesterPlaySinYTDLPEnElPATHTieneQueFallar` | `yt-dlp` ausente del PATH | La misma fuga: sin el binario, `Play` no falla |
+| `TestTesterElClienteConUnContextoCanceladoNoEsperaElReintento` | contexto ya cancelado | `client.go:116-120`: el error de red se mete en `lastErr` y se llama `waitBeforeRetry` igual: 400 ms de espera para un reintento que no puede pasar |
+| `TestTesterUnFlagSinValorSeConvierteEnBandera` | `--data-dir` sin valor | `cli/flags.go:38-44`: un flag con valor que no lo tiene se guarda como bandera, así que `f.value("data-dir","")` devuelve `""` y `DataDir("")` cae al state dir real del usuario |
+| `TestTesterNextConPlayYUnReproductorRotoFalla` | `next --play` sin `yt-dlp` ni `mpv` | `cli/radio.go:64-76` más el mismo bug de `Play`: el comando sale con 0 y el panel cree que la pista nueva está sonando |
+
+### Efecto colateral en `coverage_test.go`
+
+`TestElREADMEDeclaraLaCoberturaReal` (Y19) queda **rojo** mientras estos
+tests estén rojos, y va a quedar rojo también cuando se arreglen: mide la
+cobertura en un subproceso (`go test -cover ./...`), así que (a) el subproceso
+falla mientras haya un test rojo y (b) la cobertura real ya no es la que
+declara el README.
+
+| Paquete | README declara | Real con los tests nuevos |
+|---|---|---|
+| `ytmusic` | 87,9 % | 89,3 % |
+| `ytmusic/cli` | 49,0 % | 78,6 % |
+
+Los dos números del README hay que actualizarlos (README.md es producción:
+no lo toqué). Con los 12 rojos salteados la cobertura real es 88,4 % (ytmusic)
+y 76,2 % (cli): `ytmusic` entraría en la tolerancia de 0,6 del test, pero
+`cli` se pasa de largo (76,2 % contra 49,0 % declarado), así que **Y19 sigue
+rojo aunque se arreglen los 12 bugs** hasta que el README declare las cifras
+nuevas.
+
+### Qué quedó sin cubrir
+
+- `runFeed` del CLI (53,8 %): `home`, `charts` y `search` hits la red real
+  (innertube), así que del camino feliz sólo se cubre el error.
+- `runRadio` del CLI (21,4 %) y `runPlay` (20 %): el camino feliz necesita
+  innertube o un `mpv` real; con los dobles se cubre sólo el fallo.
+- El `yt-dlp` y el `mpv` **reales**: los dobles no reproducen el formato real
+  de la metadata ni el handshake del socket.
+- El contrato real de innertube (los `params` por país, `RDAMVM`, los shards).
+
