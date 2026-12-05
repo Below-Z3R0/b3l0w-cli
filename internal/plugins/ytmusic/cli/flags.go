@@ -2,6 +2,7 @@ package ytmusiccli
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -9,9 +10,10 @@ import (
 // `flag` de Go corta en el primer posicional y `search "daft punk" --json`
 // perdía el --json en silencio.
 type flags struct {
-	values map[string]string
-	bools  map[string]bool
-	pos    []string
+	values  map[string]string
+	bools   map[string]bool
+	missing map[string]bool
+	pos     []string
 }
 
 func parseArgs(args []string, boolNames ...string) flags {
@@ -19,9 +21,13 @@ func parseArgs(args []string, boolNames ...string) flags {
 	for _, name := range boolNames {
 		isBool[name] = true
 	}
-	out := flags{values: map[string]string{}, bools: map[string]bool{}}
+	out := flags{values: map[string]string{}, bools: map[string]bool{}, missing: map[string]bool{}}
 	for index := 0; index < len(args); index++ {
 		arg := args[index]
+		if arg == "--" {
+			// Separador: no es una bandera.
+			continue
+		}
 		if !strings.HasPrefix(arg, "--") {
 			out.pos = append(out.pos, arg)
 			continue
@@ -40,7 +46,11 @@ func parseArgs(args []string, boolNames ...string) flags {
 			index++
 			continue
 		}
-		out.bools[name] = true
+		// Un flag que espera un valor y no lo tiene NO es una bandera: se
+		// marca como faltante y el comando falla. Antes quedaba como bool
+		// y el valor caía al default: `--data-dir` sin valor leía el
+		// estado REAL del usuario (T12).
+		out.missing[name] = true
 	}
 	return out
 }
@@ -66,4 +76,19 @@ func (f flags) number(name string, fallback int) int {
 		return fallback
 	}
 	return value
+}
+
+// missingErr devuelve el error del primer flag que esperaba un valor y no lo
+// tuvo. Sin valor, el comando usaría el default (el state dir real del
+// usuario) y el error aparecería más tarde y en otro lugar (T12).
+func (f flags) missingErr() error {
+	nombres := make([]string, 0, len(f.missing))
+	for nombre := range f.missing {
+		nombres = append(nombres, nombre)
+	}
+	if len(nombres) == 0 {
+		return nil
+	}
+	sort.Strings(nombres)
+	return fmt.Errorf("falta el valor de --%s", nombres[0])
 }

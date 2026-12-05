@@ -77,6 +77,21 @@ func TestFlagsNumberUsaElFallback(t *testing.T) {
 	}
 }
 
+// TestUnFlagSinValorFallaConExitUno: un flag que espera un valor y no lo tiene
+// es un error de uso, no una bandera. Sin esto, `--data-dir` sin valor caía al
+// state dir REAL del usuario y el panel leía el estado de otra instalación
+// (T12).
+func TestUnFlagSinValorFallaConExitUno(t *testing.T) {
+	app, _, err := appDePrueba()
+	code := app.run([]string{"status", "--data-dir"})
+	if code != 1 {
+		t.Errorf("código = %d, quería 1", code)
+	}
+	if !strings.Contains(err.String(), "falta el valor de --data-dir") {
+		t.Errorf("stderr = %q, quería que diga qué flag falta", err.String())
+	}
+}
+
 // TestClockFormateaLaPosición: el panel muestra "1:01" y, con horas,
 // "1:00:00" (Y15: una hora no se muestra como "60:00").
 func TestClockFormateaLaPosición(t *testing.T) {

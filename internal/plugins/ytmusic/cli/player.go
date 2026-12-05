@@ -13,6 +13,9 @@ import (
 // runPlay arranca la reproducción de un videoId.
 func (app *app) runPlay(args []string) int {
 	f := parseArgs(args, "json")
+	if err := f.missingErr(); err != nil {
+		return app.fail(err, f.bools["json"])
+	}
 	if len(f.pos) == 0 && f.value("video", "") == "" {
 		return app.fail(fmt.Errorf("play: falta el videoId"), f.bools["json"])
 	}
@@ -44,6 +47,9 @@ func (app *app) runPlay(args []string) int {
 // runControl implementa `pause`, `resume`, `stop` y `seek`.
 func (app *app) runControl(args []string, action string) int {
 	f := parseArgs(args, "json")
+	if err := f.missingErr(); err != nil {
+		return app.fail(err, f.bools["json"])
+	}
 	dataDir := ytmusic.DataDir(f.value("data-dir", ""))
 	var state ytmusic.PlayerState
 	var err error
@@ -82,6 +88,9 @@ func (app *app) runControl(args []string, action string) int {
 // runStatus informa qué suena, la posición y la duración.
 func (app *app) runStatus(args []string) int {
 	f := parseArgs(args, "json")
+	if err := f.missingErr(); err != nil {
+		return app.fail(err, f.bools["json"])
+	}
 	dataDir := ytmusic.DataDir(f.value("data-dir", ""))
 	state, err := ytmusic.Status(dataDir)
 	if err != nil {

@@ -13,6 +13,9 @@ import (
 // devuelven un feed de canciones.
 func (app *app) runFeed(args []string, kind string) int {
 	f := parseArgs(args, "json")
+	if err := f.missingErr(); err != nil {
+		return app.fail(err, f.bools["json"])
+	}
 	limit := f.number("limit", 24)
 	thumbsDir := f.value("thumbs", "")
 
