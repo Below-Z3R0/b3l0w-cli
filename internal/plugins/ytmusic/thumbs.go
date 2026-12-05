@@ -115,23 +115,31 @@ func downloadThumb(ctx context.Context, client *http.Client, url, path string) e
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("portada %s: HTTP %d", filepath.Base(path), resp.StatusCode)
 	}
-	tmp := path + ".part"
-	file, err := os.Create(tmp)
+	// El temporal es ÚNICO por descarga: con un nombre fijo (`<id>.jpg.part`)
+	// dos descargas del mismo videoId se lo disputaban, una se quedaba sin
+	// portada y la otra receives ENOENT al renombrar (T7).
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.part")
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(file, io.LimitReader(resp.Body, 4<<20)); err != nil {
-		file.Close()
-		_ = os.Remove(tmp)
+	name := tmp.Name()
+	cleanup := func() { _ = os.Remove(name) }
+	if _, err := io.Copy(tmp, io.LimitReader(resp.Body, 4<<20)); err != nil {
+		_ = tmp.Close()
+		cleanup()
 		return err
 	}
-	if err := file.Close(); err != nil {
-		_ = os.Remove(tmp)
+	if err := tmp.Close(); err != nil {
+		cleanup()
 		return err
 	}
-	if info, err := os.Stat(tmp); err != nil || info.Size() < 512 {
-		_ = os.Remove(tmp)
+	if info, err := os.Stat(name); err != nil || info.Size() < 512 {
+		cleanup()
 		return fmt.Errorf("portada %s: respuesta demasiado chica", filepath.Base(path))
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(name, path); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
 }
