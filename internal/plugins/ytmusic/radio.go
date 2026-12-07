@@ -109,6 +109,12 @@ func SaveSession(dataDir string, session Session) error {
 
 // LoadSession lee una cola. Un id vacío usa la sesión activa.
 func LoadSession(dataDir, id string) (Session, error) {
+	// Sin directorio de datos las rutas quedan relativas al directorio de
+	// trabajo del proceso: la sesión se leería del CWD. Un dataDir vacío
+	// es un error, no el CWD (T5).
+	if dataDir == "" {
+		return Session{}, fmt.Errorf("sesiones: directorio de datos vacío")
+	}
 	if id == "" {
 		var pointer struct {
 			Session string `json:"session"`
@@ -139,17 +145,6 @@ func LoadSession(dataDir, id string) (Session, error) {
 			session.ID, session.Cursor, len(session.Queue))
 	}
 	return session, nil
-}
-
-// NextResult es lo que devuelve `next`: la canción siguiente y el estado de la
-// cola después de avanzar.
-type NextResult struct {
-	Session      string `json:"session"`
-	Song         Song   `json:"song"`
-	Cursor       int    `json:"cursor"`
-	QueueLength  int    `json:"queueLength"`
-	FetchedMore  bool   `json:"fetchedMore"`
-	Continuation string `json:"continuation,omitempty"`
 }
 
 // Next avanza la cola de una sesión. Cuando se acaba lo ya traído pide la
@@ -312,15 +307,6 @@ func Enqueue(dataDir, id string, song Song) (Session, error) {
 		return Session{}, err
 	}
 	return session, nil
-}
-
-// QueueView es la cola tal como la muestra el panel.
-type QueueView struct {
-	Session string `json:"session"`
-	Seed    string `json:"seed"`
-	Items   []Song `json:"items"`
-	Cursor  int    `json:"cursor"`
-	Updated int64  `json:"updated"`
 }
 
 func Queue(dataDir, id string) (QueueView, error) {

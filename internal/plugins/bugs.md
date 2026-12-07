@@ -355,6 +355,11 @@ y el README también. Hoy las tres cosas dicen cosas distintas.
 `plugin_api > SupportedPluginAPI` (y el test cambia), o se borra la constante
 y se corrige el README para decir que el límite lo aplica el shell.
 
+**Nota 2026-12-01.** El valor vigente de `SupportedPluginAPI` es 56. El build
+sigue siendo permisivo por diseño (A8 descartado): `TestCollectAcceptsNewAPI`
+fija que una API más nueva no se rechaza y el runtime decide. La cita de 43 de
+arriba es histórica; el README del paquete ya dice 56.
+
 ---
 
 ## BAJO
@@ -411,8 +416,9 @@ distingue "no hay plugins" de "no se pudo leer".
 
 ## Lo que no encontré
 
-- **El `plugin_api` embebido.** `plugins.json` tiene 10 plugins, todos con
-  `plugin_api: 43`, y `SupportedPluginAPI` es 43: hoy coinciden.
+- **El `plugin_api` embebido.** `plugins.json` tiene 10 plugins con
+  `plugin_api: 43`; el CLI declara `SupportedPluginAPI = 56` desde el
+  2026-12-01. El build los acepta a propósito: el runtime decide.
 - **La jerarquía del registry.** `LoadDefault()` usa
   `registry.Load(registry.Plugins, embedded)`: caché → red → caché viejo →
   embebido, igual que el resto de la distro. Correcto.

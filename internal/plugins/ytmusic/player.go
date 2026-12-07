@@ -1,14 +1,11 @@
 package ytmusic
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
-	"net"
+	"math"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -22,28 +19,9 @@ import (
 // Lo que es de Unix (setsid, grupos de procesos, señales) vive en
 // player_unix.go con su build tag: este archivo compila en cualquier
 // plataforma (Y20).
-
-type playerFile struct {
-	PID     int    `json:"pid"`
-	VideoID string `json:"videoId"`
-	Title   string `json:"title"`
-	Artist  string `json:"artist"`
-	Seconds int    `json:"seconds,omitempty"`
-	Session string `json:"session,omitempty"`
-	Socket  string `json:"socket"`
-	Started int64  `json:"startedAt"`
-	// StartTime es el campo 22 de /proc/<pid>/stat. Es lo único que distingue
-	// nuestro proceso de un PID reciclado: el número solo no alcanza (Y1).
-	StartTime uint64 `json:"startTime,omitempty"`
-}
-
-func playerPath(dataDir string) string { return filepath.Join(dataDir, "player.json") }
-func socketPath(dataDir string) string { return filepath.Join(dataDir, "mpv.sock") }
-
-// playTimeout es el techo del trabajo de `play`: resolver la metadata con
-// yt-dlp y esperar el socket de mpv. Sin este techo, un yt-dlp colgado por la
-// red dejaba el comando esperando para siempre (Y6).
-const playTimeout = 45 * time.Second
+//
+// La identidad del proceso (player.json, PID, startTime) vive en
+// player_state.go; el IPC de mpv, en mpv.go.
 
 // resolveMetadata consulta la metadata real de una pista con yt-dlp.
 // Se usa cuando la canción llega sin título (por ejemplo `play <videoId>`
@@ -94,9 +72,18 @@ func resolveMetadata(ctx context.Context, videoID string) (Song, error) {
 }
 
 // parseSeconds convierte los segundos de yt-dlp ("358.07") a entero.
+//
+// La salida de `yt-dlp` es texto libre: `strconv.ParseFloat` acepta "inf" y
+// "NaN", y el `int(...)` de un valor fuera de rango desborda al entero MÍNIMO
+// de Go (un entero negativo gigante). Con el techo de `maxDurationSeconds` y
+// el descarte de lo no finito, la duración siempre queda en rango: el mismo
+// criterio que `durationToSeconds` (Y12).
 func parseSeconds(value string) int {
 	seconds, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-	if err != nil {
+	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
+		return 0
+	}
+	if seconds < 0 || seconds > float64(maxDurationSeconds) {
 		return 0
 	}
 	return int(seconds)
@@ -133,17 +120,21 @@ func Play(ctx context.Context, dataDir string, song Song, session string) (Playe
 			if ctxErr != nil {
 				return PlayerState{}, fmt.Errorf("play: se agotó el tiempo esperando la metadata: %w", ctxErr)
 			}
-		} else {
-			song.Title = meta.Title
-			if song.Artist == "" {
-				song.Artist = meta.Artist
-			}
-			if song.Duration == "" {
-				song.Duration = meta.Duration
-			}
-			if song.Seconds == 0 {
-				song.Seconds = meta.Seconds
-			}
+			// La metadata no se pudo resolver y el contexto NO se venció:
+			// el yt-dlp está roto o no existe. Seguir lanzando el
+			// reproductor devolvía un estado sin error, el CLI salía con 0
+			// y el panel mostraba una pista que no suena (T8, T9).
+			return PlayerState{}, fmt.Errorf("play: no se pudo resolver la metadata: %w", err)
+		}
+		song.Title = meta.Title
+		if song.Artist == "" {
+			song.Artist = meta.Artist
+		}
+		if song.Duration == "" {
+			song.Duration = meta.Duration
+		}
+		if song.Seconds == 0 {
+			song.Seconds = meta.Seconds
 		}
 	}
 
@@ -193,8 +184,10 @@ func Play(ctx context.Context, dataDir string, song Song, session string) (Playe
 	// Se espera el socket un instante corto: el service quiere saber si arrancó,
 	// pero no puede quedarse 10 s esperando a yt-dlp.
 	deadline := time.Now().Add(2500 * time.Millisecond)
+	arrancado := false
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(socket); err == nil {
+			arrancado = true
 			break
 		}
 		select {
@@ -203,30 +196,14 @@ func Play(ctx context.Context, dataDir string, song Song, session string) (Playe
 		case <-time.After(120 * time.Millisecond):
 		}
 	}
+	// El socket no apareció y el proceso ya no está vivo: el reproductor no
+	// arrancó (un yt-dlp o un mpv rotos). Devolver el estado "parado" sin
+	// error hacía que el CLI saliera con 0 y el panel mostrara una pista que
+	// no suena (T10).
+	if !arrancado && !alive(pid) {
+		return PlayerState{}, fmt.Errorf("play: el reproductor no arrancó")
+	}
 	return Status(dataDir)
-}
-
-// killStarted mata el proceso que Play acaba de arrancar, cuando no se pudo
-// guardar su estado (Y7). El PID es del proceso que este código lanzó, así
-// que no hace falta validarlo como en `Stop`: no hay riesgo de Recycled PID.
-//
-// Se manda SIGTERM al grupo y, al final, SIGKILL al grupo sin condición: el
-// `sh` puede haber forked a `yt-dlp` y `mpv` justo después del SIGTERM, y
-// esos hijos tampoco pueden quedar vivos.
-func killStarted(pid int) {
-	if pid <= 0 {
-		return
-	}
-	_ = killGroup(pid, signalTerm)
-	deadline := time.Now().Add(600 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if !alive(pid) {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	_ = killGroup(pid, signalKill)
-	_ = killProcess(pid, signalKill)
 }
 
 // Pause alterna pausa/reanudación. Un solo comando para un solo botón.
@@ -382,128 +359,6 @@ func Status(dataDir string) (PlayerState, error) {
 	out.Duration = int(duration)
 	out.Paused = paused
 	return out, nil
-}
-
-func loadPlayer(dataDir string) (playerFile, error) {
-	var state playerFile
-	if err := readJSON(playerPath(dataDir), &state); err != nil {
-		return playerFile{}, err
-	}
-	return state, nil
-}
-
-// alive y las señales viven en player_unix.go / player_other.go: son de
-// Unix (Y20).
-
-// processStartTime lee el campo 22 de /proc/<pid>/stat (starttime, en ticks
-// desde el boot). Junto al PID es la identidad del proceso: el número solo se
-// recicla y `stop` terminaría matando a otro (Y1).
-//
-// El campo `comm` (2) puede tener espacios y paréntesis, así que se corta
-// después del último ')': los campos siguientes van separados por espacios.
-func processStartTime(pid int) (uint64, bool) {
-	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if err != nil {
-		return 0, false
-	}
-	text := string(raw)
-	cut := strings.LastIndex(text, ")")
-	if cut < 0 {
-		return 0, false
-	}
-	fields := strings.Fields(text[cut+1:])
-	// fields[0] es el estado (campo 3); starttime es el 22 → índice 19.
-	if len(fields) < 20 {
-		return 0, false
-	}
-	value, err := strconv.ParseUint(fields[19], 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	return value, true
-}
-
-// ours dice si el PID guardado sigue siendo el proceso que arrancamos. Sin
-// `startTime` (player.json de una versión anterior) no se puede probar y se
-// responde que no: es preferible dejar un mpv huérfano a matar un ajeno.
-func ours(state playerFile) bool {
-	if state.PID <= 0 || state.StartTime == 0 {
-		return false
-	}
-	if !alive(state.PID) {
-		return false
-	}
-	current, ok := processStartTime(state.PID)
-	return ok && current == state.StartTime
-}
-
-// ── IPC de mpv ───────────────────────────────────────────────────────────
-
-func ipcCommand(socket string, command []any) (map[string]any, error) {
-	conn, err := net.DialTimeout("unix", socket, 1200*time.Millisecond)
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(1500 * time.Millisecond))
-	payload, err := json.Marshal(map[string]any{"command": command})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := conn.Write(append(payload, '\n')); err != nil {
-		return nil, err
-	}
-	reader := bufio.NewReader(conn)
-	for {
-		line, err := reader.ReadBytes('\n')
-		if err != nil {
-			return nil, err
-		}
-		var decoded map[string]any
-		if json.Unmarshal(line, &decoded) != nil {
-			continue
-		}
-		// mpv manda eventos por el mismo socket: se descartan hasta la respuesta.
-		if _, isEvent := decoded["event"]; isEvent {
-			continue
-		}
-		if status := asString(decoded["error"]); status != "" && status != "success" {
-			return nil, fmt.Errorf("mpv: %s", status)
-		}
-		return decoded, nil
-	}
-}
-
-func ipcNumber(socket, property string) (float64, error) {
-	response, err := ipcCommand(socket, []any{"get_property", property})
-	if err != nil {
-		return 0, err
-	}
-	switch value := response["data"].(type) {
-	case float64:
-		return value, nil
-	case int:
-		return float64(value), nil
-	case string:
-		parsed, err := strconv.ParseFloat(value, 64)
-		if err != nil {
-			return 0, fmt.Errorf("mpv: %s no es un número", property)
-		}
-		return parsed, nil
-	}
-	return 0, fmt.Errorf("mpv: %s no está disponible todavía", property)
-}
-
-func ipcBool(socket, property string) (bool, error) {
-	response, err := ipcCommand(socket, []any{"get_property", property})
-	if err != nil {
-		return false, err
-	}
-	value, ok := response["data"].(bool)
-	if !ok {
-		return false, fmt.Errorf("mpv: %s no es booleano", property)
-	}
-	return value, nil
 }
 
 func shellQuote(value string) string {

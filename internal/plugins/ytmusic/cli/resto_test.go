@@ -130,10 +130,13 @@ func TestSeekSinArgumentoNoFallaPorElNumero(t *testing.T) {
 // El arreglo no cambia el comportamiento (por eso no hay un test de
 // comportamiento que pueda fallar), así que el test mira el código: la rama
 // muerta no puede volver.
+//
+// El archivo es `player.go`: el comando `play` vive ahí desde que el CLI se
+// partió por familia de comandos (antes estaba en `root.go`).
 func TestElComandoPlayNoTieneCodigoMuerto(t *testing.T) {
-	raw, err := os.ReadFile("root.go")
+	raw, err := os.ReadFile("player.go")
 	if err != nil {
-		t.Fatalf("leyendo root.go: %v", err)
+		t.Fatalf("leyendo player.go: %v", err)
 	}
 	fuente := string(raw)
 	if strings.Contains(fuente, `song.Title = ""`) {

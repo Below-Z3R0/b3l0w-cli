@@ -36,7 +36,7 @@ const DistributionRepo = "Below-Z3R0/b3l0w-plugins"
 
 // SupportedPluginAPI es el plugin_api máximo que este CLI acepta.
 // Se sube cuando el shell sube el suyo.
-const SupportedPluginAPI = 43
+const SupportedPluginAPI = 56
 
 // Entry es un plugin del manifiesto de distribución.
 type Entry struct {

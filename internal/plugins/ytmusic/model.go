@@ -4,15 +4,6 @@
 // presupuesto de 25 ms y el host deshabilita el plugin.
 package ytmusic
 
-import (
-	"encoding/json"
-	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
-	"time"
-)
-
 // Song es una canción lista para el panel. `Thumb` es una ruta LOCAL: ui.image
 // no acepta URLs, así que el CLI baja la portada antes de publicar el feed.
 type Song struct {
@@ -68,141 +59,22 @@ type PlayerState struct {
 	Error    string `json:"error,omitempty"`
 }
 
-// DataDir resuelve el directorio de datos del plugin. Mismo criterio que el
-// resto de b3l0w: flag explícito, si no el state dir de Noctalia.
-func DataDir(explicit string) string {
-	if explicit != "" {
-		return explicit
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	stateHome := os.Getenv("NOCTALIA_STATE_HOME")
-	if stateHome == "" {
-		stateHome = filepath.Join(home, ".local", "state")
-	}
-	return filepath.Join(stateHome, "noctalia", "plugins", "data", "b3l0w", "ytmusic")
+// NextResult es lo que devuelve `next`: la canción siguiente y el estado de la
+// cola después de avanzar.
+type NextResult struct {
+	Session      string `json:"session"`
+	Song         Song   `json:"song"`
+	Cursor       int    `json:"cursor"`
+	QueueLength  int    `json:"queueLength"`
+	FetchedMore  bool   `json:"fetchedMore"`
+	Continuation string `json:"continuation,omitempty"`
 }
 
-// EnsureDir crea el directorio con permisos de dueño. MPV y el socket IPC viven
-// acá, así que no puede quedar legible por otros.
-//
-// MkdirAll no cambia los permisos de un directorio que YA existía: un dataDir
-// de una corrida anterior puede quedar en 0755 y dejar el socket de mpv
-// legible por otros (Y8). Por eso, después de crear, se ajustan los permisos.
-func EnsureDir(dir string) error {
-	if dir == "" {
-		return fmt.Errorf("directorio de datos vacío")
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return fmt.Errorf("ajustando permisos de %s: %w", dir, err)
-	}
-	return nil
-}
-
-func nowUnix() int64 { return time.Now().Unix() }
-
-// songDedup quita repetidos preservando el orden: las radios devuelven el seed
-// al principio y otra vez más abajo.
-func songDedup(in []Song) []Song {
-	seen := make(map[string]bool, len(in))
-	out := make([]Song, 0, len(in))
-	for _, song := range in {
-		if song.VideoID == "" || seen[song.VideoID] {
-			continue
-		}
-		seen[song.VideoID] = true
-		out = append(out, song)
-	}
-	return out
-}
-
-// maxDurationSeconds es el techo de una duración: un año. Un `lengthText`
-// enorme (viene de la red) desbordaba el int y devolvía segundos negativos o
-// absurdos (Y12); con el techo no hay forma de desbordar.
-const maxDurationSeconds = 366 * 24 * 60 * 60
-
-// durationToSeconds convierte "3:45" o "1:02:03" a segundos.
-//
-// Una duración que no es un número devuelve 0, como las demás entradas raras.
-// Una duración absurda (más larga que un año) también: el panel nunca muestra
-// un número negativo ni un overflow (Y12).
-func durationToSeconds(text string) int {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return 0
-	}
-	parts := strings.Split(text, ":")
-	total := int64(0)
-	for _, part := range parts {
-		n := int64(0)
-		found := false
-		for _, r := range part {
-			if r < '0' || r > '9' {
-				return 0
-			}
-			n = n*10 + int64(r-'0')
-			if n > maxDurationSeconds {
-				return 0
-			}
-			found = true
-		}
-		if !found {
-			return 0
-		}
-		total = total*60 + n
-		if total > maxDurationSeconds {
-			return 0
-		}
-	}
-	return int(total)
-}
-
-// writeJSON escribe un archivo de estado de forma atómica: un `next` puede leer
-// la sesión mientras otra llamada la reescribe.
-//
-// El temporal se crea con os.CreateTemp para que cada escritor tenga el suyo.
-// Con un `.tmp` de nombre fijo dos escritores concurrentes se pisaban: uno
-// renombraba primero y al otro el rename le daba ENOENT, perdiendo su
-// actualización (Y5).
-func writeJSON(path string, value any) error {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	cleanup := func() { _ = os.Remove(name) }
-	if _, err := tmp.Write(raw); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		cleanup()
-		return err
-	}
-	if err := os.Rename(name, path); err != nil {
-		cleanup()
-		return err
-	}
-	return nil
-}
-
-func readJSON(path string, out any) error {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if len(raw) == 0 {
-		return fmt.Errorf("%s está vacío", filepath.Base(path))
-	}
-	return json.Unmarshal(raw, out)
+// QueueView es la cola tal como la muestra el panel.
+type QueueView struct {
+	Session string `json:"session"`
+	Seed    string `json:"seed"`
+	Items   []Song `json:"items"`
+	Cursor  int    `json:"cursor"`
+	Updated int64  `json:"updated"`
 }

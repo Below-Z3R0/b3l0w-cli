@@ -4,10 +4,52 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 )
 
 const playerURL = "https://music.youtube.com/youtubei/v1/player?prettyPrint=false"
+
+// maxDurationSeconds es el techo de una duración: un año. Un `lengthText`
+// enorme (viene de la red) desbordaba el int y devolvía segundos negativos o
+// absurdos (Y12); con el techo no hay forma de desbordar.
+const maxDurationSeconds = 366 * 24 * 60 * 60
+
+// durationToSeconds convierte "3:45" o "1:02:03" a segundos.
+//
+// Una duración que no es un número devuelve 0, como las demás entradas raras.
+// Una duración absurda (más larga que un año) también: el panel nunca muestra
+// un número negativo ni un overflow (Y12).
+func durationToSeconds(text string) int {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return 0
+	}
+	parts := strings.Split(text, ":")
+	total := int64(0)
+	for _, part := range parts {
+		n := int64(0)
+		found := false
+		for _, r := range part {
+			if r < '0' || r > '9' {
+				return 0
+			}
+			n = n*10 + int64(r-'0')
+			if n > maxDurationSeconds {
+				return 0
+			}
+			found = true
+		}
+		if !found {
+			return 0
+		}
+		total = total*60 + n
+		if total > maxDurationSeconds {
+			return 0
+		}
+	}
+	return int(total)
+}
 
 // EnrichDurations completa la duración de las canciones que no la traen.
 //
