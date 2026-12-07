@@ -12,7 +12,12 @@ import (
 
 // reAutoUpdate matchea la clave exacta, no un prefijo: `auto_update_mode`
 // y `auto_update_interval` también empiezan igual.
-var reAutoUpdate = regexp.MustCompile(`(?m)^\s*auto_update\s*=\s*(true|false)\s*(?:#.*)?$`)
+//
+// El valor viene con o sin comillas: Noctalia escribe auto_update = "none"
+// (string, y también "all"), mientras que un config viejo puede tener
+// auto_update = true (bool). Con sólo (true|false) el doctor avisaba
+// "no pude leer auto_update" con una config correcta.
+var reAutoUpdate = regexp.MustCompile(`(?m)^\s*auto_update\s*=\s*"?([A-Za-z]+)"?\s*(?:#.*)?$`)
 
 // SourceName es el nombre del source de Noctalia que publica el registry.
 const SourceName = "b3l0w"
