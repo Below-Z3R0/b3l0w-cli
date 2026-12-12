@@ -2,8 +2,10 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,17 +34,44 @@ var (
 	prevCPU = map[string]muestraCPU{}
 )
 
+// archivoMuestras es donde viven las muestras de CPU entre corridas: el
+// panel corre `b3l0w docker stats` en un proceso nuevo cada pocos segundos,
+// así que la muestra anterior tiene que sobrevivir al proceso (BD-01).
+// Es una variable para que los tests la apunten a un directorio temporal.
+var archivoMuestras = rutaArchivoMuestras()
+
+func rutaArchivoMuestras() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "b3l0w", "docker-cpu.json")
+}
+
 // muestraCPU guarda la lectura anterior para calcular el delta.
 type muestraCPU struct {
 	uso    uint64
 	cuando time.Time
 }
 
+// ventanaMuestras es cuánto se guarda una muestra de CPU: pasado ese
+// tiempo el contenedor ya no está y la muestra no sirve para nada (BD-07).
+const ventanaMuestras = 10 * time.Minute
+
+// muestraGuardada es una muestra de CPU en disco: el instante va en
+// microsegundos epoch, para no depender del formato de time.Time.
+type muestraGuardada struct {
+	Uso    uint64 `json:"uso"`
+	Cuando int64  `json:"cuando"`
+}
+
 // consumo es lo que se lee del cgroup de un contenedor.
 type consumo struct {
 	memBytes   uint64 // memory.current: incluye page cache
 	cacheBytes uint64 // inactive_file + active_file dentro de lo anterior
+	memLimit   uint64 // memory.max (v2) o memory.limit_in_bytes (v1): 0 = sin límite
 	cpuUsec    uint64 // cpu.stat usage_usec, o cpuacct.usage/1000 en v1
+	cpuOK      bool   // hay muestra de CPU: si no, no se toca el CPU de docker
 	v2         bool
 }
 
@@ -98,8 +127,15 @@ func leerCgroupEn(ruta string, v2 bool) (consumo, bool) {
 		if datos, err := os.ReadFile(base + "/memory.stat"); err == nil {
 			c.cacheBytes = cacheDeMemoryStat(string(datos))
 		}
+		// El límite del contenedor manda sobre el total del host: con
+		// `--memory=256m` el porcentaje es contra 256MiB, no contra los
+		// GiB de la máquina (BD-03).
+		if limite, ok := leerLimite(base + "/memory.max"); ok {
+			c.memLimit = limite
+		}
 		if uso, err := cpuDeStat(string(leerTexto(base + "/cpu.stat"))); err == nil {
 			c.cpuUsec = uso
+			c.cpuOK = true
 		}
 		return c, true
 	}
@@ -109,10 +145,20 @@ func leerCgroupEn(ruta string, v2 bool) (consumo, bool) {
 		return consumo{}, false
 	}
 	c := consumo{memBytes: mem}
+	// En v1 el límite vive junto a la memoria (BD-03).
+	if limite, ok := leerLimite(base + "/memory.limit_in_bytes"); ok {
+		c.memLimit = limite
+	}
 	// cgroup v1: la caché sale de memory.stat (multilínea); se omite, el
 	// número principal ya es el usage real.
-	if uso, err := leerUint(raizCgroup + "/cpuacct" + ruta + "/cpuacct.usage"); err == nil {
-		c.cpuUsec = uso / 1000 // ns → µs
+	// En v1 el controlador de CPU se monta como `cpu,cpuacct` o como
+	// `cpuacct`: se prueban los dos (BD-05).
+	for _, controlador := range []string{"cpu,cpuacct", "cpuacct"} {
+		if uso, err := leerUint(raizCgroup + "/" + controlador + ruta + "/cpuacct.usage"); err == nil {
+			c.cpuUsec = uso / 1000 // ns → µs
+			c.cpuOK = true
+			break
+		}
 	}
 	return c, true
 }
@@ -150,12 +196,101 @@ func leerTexto(ruta string) []byte {
 	return datos
 }
 
+// leerLimite lee el límite de memoria del cgroup: `memory.max` en v2 (un
+// número o la palabra "max") y `memory.limit_in_bytes` en v1. Si no hay
+// archivo, o dice "max", no hay límite.
+func leerLimite(ruta string) (uint64, bool) {
+	datos, err := os.ReadFile(ruta)
+	if err != nil {
+		return 0, false
+	}
+	texto := strings.TrimSpace(string(datos))
+	if texto == "max" || texto == "" {
+		return 0, false
+	}
+	valor, err := strconv.ParseUint(texto, 10, 64)
+	if err != nil || valor == 0 {
+		return 0, false
+	}
+	return valor, true
+}
+
 func leerUint(ruta string) (uint64, error) {
 	datos, err := os.ReadFile(ruta)
 	if err != nil {
 		return 0, err
 	}
 	return strconv.ParseUint(strings.TrimSpace(string(datos)), 10, 64)
+}
+
+// cargarMuestrasCPU deja en prevCPU las muestras de la corrida anterior.
+// Las que ya están en memoria (más nuevas) no se pisan.
+func cargarMuestrasCPU() {
+	if archivoMuestras == "" {
+		return
+	}
+	datos, err := os.ReadFile(archivoMuestras)
+	if err != nil {
+		return
+	}
+	var guardadas map[string]muestraGuardada
+	if err := json.Unmarshal(datos, &guardadas); err != nil {
+		return
+	}
+	muCPU.Lock()
+	defer muCPU.Unlock()
+	for id, g := range guardadas {
+		if _, hay := prevCPU[id]; hay {
+			continue
+		}
+		prevCPU[id] = muestraCPU{uso: g.Uso, cuando: time.UnixMicro(g.Cuando)}
+	}
+}
+
+// guardarMuestrasCPU escribe las muestras actuales para la próxima corrida.
+// Atómico: se escribe a un temporal y se renombra.
+func guardarMuestrasCPU() {
+	if archivoMuestras == "" {
+		return
+	}
+	muCPU.Lock()
+	guardadas := make(map[string]muestraGuardada, len(prevCPU))
+	corte := ahora()
+	for id, m := range prevCPU {
+		// Las muestras viejas no sirven y hacen crecer el archivo con los
+		// ids de contenedores que ya no están (BD-07).
+		if corte.Sub(m.cuando) > ventanaMuestras {
+			delete(prevCPU, id)
+			continue
+		}
+		guardadas[id] = muestraGuardada{Uso: m.uso, Cuando: m.cuando.UnixMicro()}
+	}
+	muCPU.Unlock()
+	datos, err := json.Marshal(guardadas)
+	if err != nil {
+		return
+	}
+	dir := filepath.Dir(archivoMuestras)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(dir, ".docker-cpu-*.json")
+	if err != nil {
+		return
+	}
+	nombre := tmp.Name()
+	if _, err := tmp.Write(datos); err != nil {
+		tmp.Close()
+		os.Remove(nombre)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(nombre)
+		return
+	}
+	if err := os.Rename(nombre, archivoMuestras); err != nil {
+		os.Remove(nombre)
+	}
 }
 
 // pctCPU calcula el % de CPU desde la lectura anterior (100% = un núcleo).
@@ -211,6 +346,28 @@ func formatearBytes(b uint64) string {
 	}
 }
 
+// formatearLimite formatea el límite de memoria como lo hace docker:
+// "256MiB", sin decimales cuando el valor es un múltiplo exacto.
+func formatearLimite(b uint64) string {
+	const (
+		kib = 1024
+		mib = kib * 1024
+		gib = mib * 1024
+	)
+	switch {
+	case b == 0:
+		return "0B"
+	case b%gib == 0:
+		return fmt.Sprintf("%dGiB", b/gib)
+	case b%mib == 0:
+		return fmt.Sprintf("%dMiB", b/mib)
+	case b%kib == 0:
+		return fmt.Sprintf("%dKiB", b/kib)
+	default:
+		return formatearBytes(b)
+	}
+}
+
 // enriquecerStats reemplaza CPU y memoria de cada fila con el consumo real del
 // cgroup. Si no se puede (podman sin permisos, contenedor muerto), deja lo que
 // informó `docker stats`: es peor número, pero nunca cero inventado.
@@ -227,9 +384,14 @@ func enriquecerStats(ctx context.Context, run Runner, filas []Stat) {
 	if len(ids) == 0 {
 		return
 	}
+	// Las muestras de CPU de la corrida anterior (BD-01).
+	cargarMuestrasCPU()
+	defer guardarMuestrasCPU()
 	args := append([]string{"inspect", "--format", "{{.Id}} {{.State.Pid}}"}, ids...)
 	crudo, err := run(ctx, args...)
-	if err != nil {
+	// Un inspect fallido no debe abortar el enriquecimiento de todas las filas:
+	// docker inspect sale 1 si un solo id no existe pero imprime las buenas.
+	if err != nil && strings.TrimSpace(crudo) == "" {
 		return
 	}
 
@@ -260,16 +422,29 @@ func enriquecerStats(ctx context.Context, run Runner, filas []Stat) {
 			continue
 		}
 		fila := &filas[i]
+		fila.Enriched = true
 		fila.MemUsage = formatearBytes(c.memBytes)
-		if total > 0 {
-			fila.MemPct = float64(c.memBytes) / float64(total) * 100
-			fila.MemUsage = fmt.Sprintf("%s / %s", formatearBytes(c.memBytes), formatearBytes(total))
+		// El denominador es el límite del contenedor si lo tiene; si no,
+		// el total del host (BD-03).
+		denominador, texto := uint64(0), ""
+		if c.memLimit > 0 && (total == 0 || c.memLimit <= total) {
+			denominador, texto = c.memLimit, formatearLimite(c.memLimit)
+		} else if total > 0 {
+			denominador, texto = total, formatearBytes(total)
+		}
+		if denominador > 0 {
+			fila.MemPct = float64(c.memBytes) / float64(denominador) * 100
+			fila.MemUsage = fmt.Sprintf("%s / %s", formatearBytes(c.memBytes), texto)
 		}
 		if c.cacheBytes > 0 {
 			fila.MemCache = formatearBytes(c.cacheBytes)
 		}
-		if pct, ok := pctCPU(fila.ID, c.cpuUsec, cuando); ok {
-			fila.CPUPct = pct
+		// Sin muestra de CPU del cgroup no se toca el valor de docker: un
+		// cero inventado es peor que el número de docker (BD-05).
+		if c.cpuOK {
+			if pct, ok := pctCPU(fila.ID, c.cpuUsec, cuando); ok {
+				fila.CPUPct = pct
+			}
 		}
 	}
 }

@@ -104,6 +104,41 @@ func TestStatsPropagaElError(t *testing.T) {
 	}
 }
 
+// El enriquecimiento de Stats(): la memoria tiene que salir del cgroup, no
+// del número que informantó `docker stats` (BD-08).
+func TestStatsEnriqueceLaMemoriaDesdeElCgroup(t *testing.T) {
+	muestrasEnTemporal(t)
+	f := nuevoFake().
+		con("stats --no-stream --format {{json .}}", statFila+"\n").
+		con("inspect --format {{.Id}} {{.State.Pid}} abc123def456", "abc123def4567890 4242\n")
+	cgroupDePruebaConLimite(t, "125100032", "37154816", "1000", "268435456")
+	anteriorLectura := leerCgroup
+	leerCgroup = func(pid int) (consumo, bool) {
+		return leerCgroupEn("/system.slice/docker-abc.scope", true)
+	}
+	defer func() { leerCgroup = anteriorLectura }()
+
+	lista, err := Stats(context.Background(), f.run)
+	if err != nil {
+		t.Fatalf("Stats: %v", err)
+	}
+	if len(lista) != 1 {
+		t.Fatalf("esperaba 1, obtuve %d", len(lista))
+	}
+	if lista[0].MemUsage == "12.5MiB / 15.6GiB" {
+		t.Fatal("la memoria quedó con el número de docker stats: no se enriqueció")
+	}
+	if lista[0].MemUsage != "119.3MiB / 256MiB" {
+		t.Errorf("MemUsage = %q, quería el del cgroup", lista[0].MemUsage)
+	}
+	if lista[0].MemCache != "35.4MiB" {
+		t.Errorf("MemCache = %q", lista[0].MemCache)
+	}
+	if !lista[0].Enriched {
+		t.Error("la fila tiene que venir marcada como enriquecida")
+	}
+}
+
 func TestPercent(t *testing.T) {
 	casos := map[string]float64{
 		"12.34%": 12.34,

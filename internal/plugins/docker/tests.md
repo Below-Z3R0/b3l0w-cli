@@ -143,7 +143,36 @@ esperaba, en vez de devolver vacío en silencio.
 | `TestStatsSaltaLineasBasura` | Línea vacía, texto y JSON truncado se saltan. |
 | `TestStatsSinContenedores` | Sin contenedores ⇒ 0 stats (el slice queda `nil`, ver `bugs.md` D14). |
 | `TestStatsPropagaElError` | El error del daemon vuelve. |
+| `TestStatsEnriqueceLaMemoriaDesdeElCgroup` | `Stats()` completo: el `MemUsage` final es el del cgroup (`"119.3MiB / 256MiB"`), no el de `docker stats`; la fila viene `Enriched`. **Verificado por reversión** (con `enriquecerStats` desconectado el test falla). Cierra **BD-08**. |
 | `TestPercent` | Tabla: `"12.34%"`⇒12.34, `"0.00%"`⇒0, `"100%"`⇒100, `"  7.5%"`⇒7.5, `"--"`⇒0, `""`⇒0, `"n/a"`⇒0. |
+
+## `stats_cgroup_test.go` — el consumo real del cgroup
+
+| Test | Contrato que fija |
+|---|---|
+| `TestCgroupDesdeContenido` | La ruta del cgroup sale de `/proc/<pid>/cgroup`: v2 es la línea `0::/ruta`, v1 la de `memory`/`cpuacct,cpu`. |
+| `TestCacheDeMemoryStat` | La caché de `memory.stat` suma `inactive_file` + `active_file` + `cache`, no `file` (que casi las duplica). |
+| `TestCPUDeStat` | `cpu.stat` ⇒ `usage_usec`; sin esa línea es un error. |
+| `TestFormatearBytes` | `512`⇒`"512B"`, `2KiB`⇒`"2.0KiB"`, `90MiB`⇒`"90.0MiB"`, `3GiB`⇒`"3.00GiB"`. |
+| `TestFormatearLimite` | El límite se formatea como docker: `256MiB`, `1GiB`, `1KiB`; un valor que no es múltiplo exacto cae a `formatearBytes`. Cierra **BD-03**. |
+| `TestLeerLimite` | `memory.max`: un número es el límite; `"max"`, vacío, basura o `0` no lo son; un archivo ausente tampoco. Cierra **BD-03**. |
+| `TestPctCPU` | El delta de CPU: sin muestra previa no hay %, un reinicio (uso menor) tampoco, y 0,5 s de CPU en 2 s es 25%. |
+| `TestLeerCgroupEn` | Del cgroup falso salen `memory.current`, la caché de `memory.stat` y `cpu.stat`. |
+| `TestLeerCgroupEnV1BuscaElControladorCpuAcct` | En v1 el CPU se busca bajo `cpu,cpuacct` (ns → µs). Cierra **BD-05**. |
+| `TestLeerCgroupEnV1BuscaElControladorCpuAcctSuelto` | El mismo cgroup con el controlador montado como `cpuacct` también sirve. Cierra **BD-05**. |
+| `TestEnriquecerStatsConCgroupFalso` | La fila pasa a la memoria del cgroup y a la caché del `memory.stat`. |
+| `TestEnriquecerStatsSinInspectNoRompe` | Sin inspect, los valores de `docker stats` quedan: es peor número, pero nunca uno inventado. |
+| `TestEnriquecerStatsConInspectParcialNoAbortaLasFilas` | Un inspect que sale 1 pero trae las filas buenas **no** aborta el enriquecimiento de las que están. Cierra **BD-02**. |
+| `TestEnriquecerStatsSinCPUNoPisaElCPUDeDocker` | Sin muestra de CPU en el cgroup, el CPU% de docker queda (no se pisa con 0). Cierra **BD-05**. |
+| `TestEnriquecerStatsMarcaLasFilasEnriquecidas` | `Enriched` va `true` en la fila que salió del cgroup y `false` en la que no. Cierra **BD-04**. |
+| `TestEnriquecerStatsUsaElLimiteDelCgroup` | Con `memory.max` de 256MiB, el `MemUsage` es `"119.3MiB / 256MiB"` y el `MemPct` es contra 256MiB. Cierra **BD-03**. |
+| `TestEnriquecerStatsSinLimiteUsaElTotalDelHost` | Sin límite (`"max"`), el denominador es el `MemTotal` del host. Cierra **BD-03**. |
+| `TestEnriquecerStatsCalculaElCPUConDosLecturas` | Dos lecturas separadas en el tiempo (reloj inyectable) con uso creciente dan el `CPUPct` esperado; sin muestra previa el valor de docker no se pisa. Cierra **BD-06**. |
+| `TestEnriquecerStatsPersisteLasMuestrasDeCPU` | La muestra queda en el archivo y la corrida siguiente la carga: el CPU% sale del delta entre procesos. Cierra **BD-01**. |
+| `TestGuardarMuestrasCPUDescartaLasViejas` | Las muestras con más de 10 minutos se descartan al guardar (y salen de la memoria). Cierra **BD-07**. |
+| `TestMuestrasCPUSinArchivo` | Sin archivo de muestras no hay nada que leer ni que guardar. |
+| `TestCargarMuestrasCPUConArchivoBasura` | Un archivo corrupto no deja muestras: no puede voltear el enrichment. |
+| `TestEnriquecerStatsSinFilasOSinIds` | Sin filas o sin ids no se llama a docker. |
 
 ## `system_test.go` — `docker system df` y prune
 
