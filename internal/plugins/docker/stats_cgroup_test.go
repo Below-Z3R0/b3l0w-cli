@@ -2,7 +2,9 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,6 +16,28 @@ import (
 // El bug que cubren estos tests: `docker stats --no-stream` informa la memoria
 // sin page cache y un CPU% sacado de una sola muestra. El consumo real sale del
 // cgroup, y el % de CPU de dos lecturas separadas en el tiempo.
+
+// TestMain aísla el archivo de muestras de CPU: los tests no pueden escribir
+// en la caché del usuario (BD-01).
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "docker-cpu-muestras")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "no se pudo crear el temporal: %v\n", err)
+		os.Exit(1)
+	}
+	archivoMuestras = filepath.Join(dir, "docker-cpu.json")
+	codigo := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(codigo)
+}
+
+// reiniciarMuestrasCPU deja el mapa de muestras como si fuera un proceso
+// nuevo: lo que quedó en memoria se pierde, lo que está en el archivo no.
+func reiniciarMuestrasCPU() {
+	muCPU.Lock()
+	prevCPU = map[string]muestraCPU{}
+	muCPU.Unlock()
+}
 
 func TestCgroupDesdeContenido(t *testing.T) {
 	casos := []struct {
@@ -230,6 +254,58 @@ func TestEnriquecerStatsSinLimiteUsaElTotalDelHost(t *testing.T) {
 	quiere := "119.3MiB / " + formatearBytes(total)
 	if fila[0].MemUsage != quiere {
 		t.Errorf("mem=%q, quería %q", fila[0].MemUsage, quiere)
+	}
+}
+
+// Las muestras de CPU se guardan en el archivo y se vuelven a cargar: el
+// proceso del panel es nuevo en cada invocación (BD-01).
+func TestEnriquecerStatsPersisteLasMuestrasDeCPU(t *testing.T) {
+	dir := cgroupDePrueba(t, "125100032", "37154816", "1000000")
+	anteriorLectura := leerCgroup
+	leerCgroup = func(pid int) (consumo, bool) {
+		return leerCgroupEn("/system.slice/docker-abc.scope", true)
+	}
+	defer func() { leerCgroup = anteriorLectura }()
+
+	reloj := time.Unix(1000, 0)
+	anteriorAhora := ahora
+	ahora = func() time.Time { return reloj }
+	defer func() { ahora = anteriorAhora }()
+
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "abc123def4567890 4242\n", nil
+	}
+
+	// Primera corrida: no hay muestra previa, el CPU de docker queda.
+	primera := []Stat{{ID: "abc123def456", Name: "db", CPUPct: 12.34}}
+	enriquecerStats(context.Background(), run, primera)
+	if primera[0].CPUPct != 12.34 {
+		t.Fatalf("sin muestra previa no se debe pisar el CPU: %v", primera[0].CPUPct)
+	}
+
+	// La muestra quedó en el archivo.
+	datos, err := os.ReadFile(archivoMuestras)
+	if err != nil {
+		t.Fatalf("no se guardaron las muestras: %v", err)
+	}
+	var guardadas map[string]muestraGuardada
+	if err := json.Unmarshal(datos, &guardadas); err != nil {
+		t.Fatalf("archivo inválido: %v", err)
+	}
+	if g, ok := guardadas["abc123def456"]; !ok || g.Uso != 1000000 {
+		t.Fatalf("muestra guardada=%+v", guardadas)
+	}
+
+	// Corrida siguiente, proceso nuevo: la memoria se reinicia pero el
+	// archivo no.
+	reiniciarMuestrasCPU()
+	os.WriteFile(filepath.Join(dir, "cpu.stat"), []byte("usage_usec 1500000\n"), 0o644)
+	reloj = reloj.Add(2 * time.Second)
+	segunda := []Stat{{ID: "abc123def456", Name: "db", CPUPct: 12.34}}
+	enriquecerStats(context.Background(), run, segunda)
+	// 500000µs de CPU en 2s → 25%.
+	if segunda[0].CPUPct < 24.9 || segunda[0].CPUPct > 25.1 {
+		t.Fatalf("cpu=%v, quería 25", segunda[0].CPUPct)
 	}
 }
 

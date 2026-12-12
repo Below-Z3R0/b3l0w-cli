@@ -2,8 +2,10 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,10 +34,31 @@ var (
 	prevCPU = map[string]muestraCPU{}
 )
 
+// archivoMuestras es donde viven las muestras de CPU entre corridas: el
+// panel corre `b3l0w docker stats` en un proceso nuevo cada pocos segundos,
+// así que la muestra anterior tiene que sobrevivir al proceso (BD-01).
+// Es una variable para que los tests la apunten a un directorio temporal.
+var archivoMuestras = rutaArchivoMuestras()
+
+func rutaArchivoMuestras() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "b3l0w", "docker-cpu.json")
+}
+
 // muestraCPU guarda la lectura anterior para calcular el delta.
 type muestraCPU struct {
 	uso    uint64
 	cuando time.Time
+}
+
+// muestraGuardada es una muestra de CPU en disco: el instante va en
+// microsegundos epoch, para no depender del formato de time.Time.
+type muestraGuardada struct {
+	Uso    uint64 `json:"uso"`
+	Cuando int64  `json:"cuando"`
 }
 
 // consumo es lo que se lee del cgroup de un contenedor.
@@ -189,6 +212,69 @@ func leerUint(ruta string) (uint64, error) {
 	return strconv.ParseUint(strings.TrimSpace(string(datos)), 10, 64)
 }
 
+// cargarMuestrasCPU deja en prevCPU las muestras de la corrida anterior.
+// Las que ya están en memoria (más nuevas) no se pisan.
+func cargarMuestrasCPU() {
+	if archivoMuestras == "" {
+		return
+	}
+	datos, err := os.ReadFile(archivoMuestras)
+	if err != nil {
+		return
+	}
+	var guardadas map[string]muestraGuardada
+	if err := json.Unmarshal(datos, &guardadas); err != nil {
+		return
+	}
+	muCPU.Lock()
+	defer muCPU.Unlock()
+	for id, g := range guardadas {
+		if _, hay := prevCPU[id]; hay {
+			continue
+		}
+		prevCPU[id] = muestraCPU{uso: g.Uso, cuando: time.UnixMicro(g.Cuando)}
+	}
+}
+
+// guardarMuestrasCPU escribe las muestras actuales para la próxima corrida.
+// Atómico: se escribe a un temporal y se renombra.
+func guardarMuestrasCPU() {
+	if archivoMuestras == "" {
+		return
+	}
+	muCPU.Lock()
+	guardadas := make(map[string]muestraGuardada, len(prevCPU))
+	for id, m := range prevCPU {
+		guardadas[id] = muestraGuardada{Uso: m.uso, Cuando: m.cuando.UnixMicro()}
+	}
+	muCPU.Unlock()
+	datos, err := json.Marshal(guardadas)
+	if err != nil {
+		return
+	}
+	dir := filepath.Dir(archivoMuestras)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(dir, ".docker-cpu-*.json")
+	if err != nil {
+		return
+	}
+	nombre := tmp.Name()
+	if _, err := tmp.Write(datos); err != nil {
+		tmp.Close()
+		os.Remove(nombre)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(nombre)
+		return
+	}
+	if err := os.Rename(nombre, archivoMuestras); err != nil {
+		os.Remove(nombre)
+	}
+}
+
 // pctCPU calcula el % de CPU desde la lectura anterior (100% = un núcleo).
 // Devuelve ok=false en la primera lectura o si el contenedor se reinició.
 func pctCPU(id string, uso uint64, cuando time.Time) (float64, bool) {
@@ -280,6 +366,9 @@ func enriquecerStats(ctx context.Context, run Runner, filas []Stat) {
 	if len(ids) == 0 {
 		return
 	}
+	// Las muestras de CPU de la corrida anterior (BD-01).
+	cargarMuestrasCPU()
+	defer guardarMuestrasCPU()
 	args := append([]string{"inspect", "--format", "{{.Id}} {{.State.Pid}}"}, ids...)
 	crudo, err := run(ctx, args...)
 	// Un inspect fallido no debe abortar el enriquecimiento de todas las filas:
