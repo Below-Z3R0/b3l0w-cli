@@ -239,11 +239,19 @@ func cargarMuestrasCPU() {
 	}
 	muCPU.Lock()
 	defer muCPU.Unlock()
+	corte := ahora()
 	for id, g := range guardadas {
 		if _, hay := prevCPU[id]; hay {
 			continue
 		}
-		prevCPU[id] = muestraCPU{uso: g.Uso, cuando: time.UnixMicro(g.Cuando)}
+		m := time.UnixMicro(g.Cuando)
+		// La ventana de muestras se aplica tambien al cargar (RB-01): una
+		// muestra vieja no sirve para el delta, y una muestra en el futuro
+		// delata un reloj que fue hacia atras.
+		if corte.Sub(m) > ventanaMuestras || m.After(corte) {
+			continue
+		}
+		prevCPU[id] = muestraCPU{uso: g.Uso, cuando: m}
 	}
 }
 
@@ -299,8 +307,18 @@ func pctCPU(id string, uso uint64, cuando time.Time) (float64, bool) {
 	muCPU.Lock()
 	defer muCPU.Unlock()
 	previo, hay := prevCPU[id]
+	// La muestra se valida antes de persistirse (RB-02): con el reloj hacia
+	// atras (NTP en step, reloj manual, VM restaurada) guardar un
+	// timestamp viejo envenena el archivo y la corrida siguiente calcula el
+	// delta sobre una ventana enorme.
+	if hay && !cuando.After(previo.cuando) {
+		return 0, false
+	}
+	if cuando.After(ahora()) {
+		return 0, false
+	}
 	prevCPU[id] = muestraCPU{uso: uso, cuando: cuando}
-	if !hay || !cuando.After(previo.cuando) || uso < previo.uso {
+	if !hay || uso < previo.uso {
 		return 0, false
 	}
 	transcurrido := cuando.Sub(previo.cuando).Seconds()

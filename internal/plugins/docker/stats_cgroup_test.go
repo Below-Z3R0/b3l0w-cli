@@ -628,3 +628,78 @@ func TestEnriquecerStatsConInspectParcialNoAbortaLasFilas(t *testing.T) {
 		t.Errorf("la fila sin pid tiene que quedar como la informo docker: %q", filas[1].MemUsage)
 	}
 }
+
+// La ventana de 10 minutos tambien se aplica al cargar: una muestra vieja
+// no sirve para el delta (RB-01).
+func TestCargarMuestrasCPUDescartaLasViejas(t *testing.T) {
+	muestrasEnTemporal(t)
+	base := time.Unix(1000, 0)
+	anteriorAhora := ahora
+	ahora = func() time.Time { return base }
+	defer func() { ahora = anteriorAhora }()
+
+	guardadas := map[string]muestraGuardada{
+		"viejo":  {Uso: 10, Cuando: base.Add(-11 * time.Minute).UnixMicro()},
+		"nuevo":  {Uso: 20, Cuando: base.Add(-time.Minute).UnixMicro()},
+		"futuro": {Uso: 30, Cuando: base.Add(time.Minute).UnixMicro()},
+	}
+	datos, err := json.Marshal(guardadas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archivoMuestras, datos, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reiniciarMuestrasCPU()
+	cargarMuestrasCPU()
+	muCPU.Lock()
+	defer muCPU.Unlock()
+	if _, ok := prevCPU["viejo"]; ok {
+		t.Error("la muestra vieja no se puede usar: la ventana tambien aplica al cargar")
+	}
+	if _, ok := prevCPU["futuro"]; ok {
+		t.Error("una muestra del futuro no se puede usar: el reloj fue hacia atras")
+	}
+	if _, ok := prevCPU["nuevo"]; !ok {
+		t.Error("la muestra dentro de la ventana tiene que estar")
+	}
+}
+
+// Con el reloj hacia atras la muestra no se persiste: si quedara en el
+// archivo, la corrida siguiente calcularia el delta sobre una ventana
+// enorme (RB-02).
+func TestPctCPUConRelojAtrasNoPersisteLaMuestra(t *testing.T) {
+	muestrasEnTemporal(t)
+	base := time.Unix(1000, 0)
+	anteriorAhora := ahora
+	ahora = func() time.Time { return base }
+	defer func() { ahora = anteriorAhora }()
+
+	reiniciarMuestrasCPU()
+	muCPU.Lock()
+	prevCPU["a"] = muestraCPU{uso: 1_000_000, cuando: base}
+	muCPU.Unlock()
+
+	// El reloj se atrasa una hora: la muestra es anterior a la previa.
+	if _, ok := pctCPU("a", 2_000_000, base.Add(-time.Hour)); ok {
+		t.Fatal("con el reloj hacia atras no hay porcentaje")
+	}
+	muCPU.Lock()
+	previa, quedo := prevCPU["a"]
+	muCPU.Unlock()
+	if !quedo || previa.cuando != base || previa.uso != 1_000_000 {
+		t.Errorf("la muestra previa tiene que quedar intacta: %+v", previa)
+	}
+
+	// Y una muestra en el futuro tampoco se persiste.
+	if _, ok := pctCPU("b", 3_000_000, base.Add(time.Hour)); ok {
+		t.Fatal("una muestra del futuro no da porcentaje")
+	}
+	muCPU.Lock()
+	_, hayB := prevCPU["b"]
+	muCPU.Unlock()
+	if hayB {
+		t.Error("una muestra del futuro no se puede persistir")
+	}
+}
