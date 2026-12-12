@@ -209,6 +209,82 @@ func TestEnriquecerStatsSinInspectNoRompe(t *testing.T) {
 	}
 }
 
+// cgroupV1DePrueba arma un cgroup v1 falso: memoria bajo `memory/` y CPU
+// bajo `cpu,cpuacct/` (o bajo `cpuacct/`). Si `controlador` es "", no deja
+// ningún archivo de CPU: el dato tiene que faltar.
+func cgroupV1DePrueba(t *testing.T, memoria, cpu string, controlador string) {
+	t.Helper()
+	raiz := t.TempDir()
+	ruta := "/docker/abc"
+	dirMem := filepath.Join(raiz, "memory", ruta)
+	if err := os.MkdirAll(dirMem, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	escribir := func(dir, nombre, contenido string) {
+		if err := os.WriteFile(filepath.Join(dir, nombre), []byte(contenido), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	escribir(dirMem, "memory.usage_in_bytes", memoria+"\n")
+	escribir(dirMem, "memory.limit_in_bytes", "max\n")
+	if controlador != "" {
+		dirCPU := filepath.Join(raiz, controlador, ruta)
+		if err := os.MkdirAll(dirCPU, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		escribir(dirCPU, "cpuacct.usage", cpu+"\n")
+	}
+	anterior := raizCgroup
+	raizCgroup = raiz
+	t.Cleanup(func() { raizCgroup = anterior })
+}
+
+// En v1 el CPU se busca bajo `cpu,cpuacct` (BD-05).
+func TestLeerCgroupEnV1BuscaElControladorCpuAcct(t *testing.T) {
+	cgroupV1DePrueba(t, "1048576", "2000000", "cpu,cpuacct")
+	c, ok := leerCgroupEn("/docker/abc", false)
+	if !ok {
+		t.Fatal("no leyó el cgroup v1 de prueba")
+	}
+	if c.cpuUsec != 2000 {
+		t.Errorf("cpu=%d, quería 2000", c.cpuUsec)
+	}
+	if !c.cpuOK {
+		t.Error("la muestra de CPU tiene que estar marcada como presente")
+	}
+}
+
+// El mismo cgroup con el controlador montado como `cpuacct` también sirve.
+func TestLeerCgroupEnV1BuscaElControladorCpuAcctSuelto(t *testing.T) {
+	cgroupV1DePrueba(t, "1048576", "3000000", "cpuacct")
+	c, ok := leerCgroupEn("/docker/abc", false)
+	if !ok {
+		t.Fatal("no leyó el cgroup v1 de prueba")
+	}
+	if c.cpuUsec != 3000 || !c.cpuOK {
+		t.Errorf("cpu=%d ok=%v", c.cpuUsec, c.cpuOK)
+	}
+}
+
+// Sin archivo de CPU el dato tiene que faltar, no valer cero (BD-05).
+func TestEnriquecerStatsSinCPUNoPisaElCPUDeDocker(t *testing.T) {
+	cgroupV1DePrueba(t, "1048576", "0", "")
+	anteriorLectura := leerCgroup
+	leerCgroup = func(pid int) (consumo, bool) {
+		return leerCgroupEn("/docker/abc", false)
+	}
+	defer func() { leerCgroup = anteriorLectura }()
+
+	fila := []Stat{{ID: "abc123def456", Name: "db", CPUPct: 33.5}}
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "abc123def4567890 4242\n", nil
+	}
+	enriquecerStats(context.Background(), run, fila)
+	if fila[0].CPUPct != 33.5 {
+		t.Errorf("cpu=%v, el valor de docker tiene que quedar", fila[0].CPUPct)
+	}
+}
+
 // `Enriched` distingue la fila que salió del cgroup de la que quedó con
 // los números de `docker stats` (BD-04).
 func TestEnriquecerStatsMarcaLasFilasEnriquecidas(t *testing.T) {

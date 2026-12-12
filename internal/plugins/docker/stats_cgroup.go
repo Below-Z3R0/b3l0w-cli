@@ -131,6 +131,7 @@ func leerCgroupEn(ruta string, v2 bool) (consumo, bool) {
 		}
 		if uso, err := cpuDeStat(string(leerTexto(base + "/cpu.stat"))); err == nil {
 			c.cpuUsec = uso
+			c.cpuOK = true
 		}
 		return c, true
 	}
@@ -146,8 +147,14 @@ func leerCgroupEn(ruta string, v2 bool) (consumo, bool) {
 	}
 	// cgroup v1: la caché sale de memory.stat (multilínea); se omite, el
 	// número principal ya es el usage real.
-	if uso, err := leerUint(raizCgroup + "/cpuacct" + ruta + "/cpuacct.usage"); err == nil {
-		c.cpuUsec = uso / 1000 // ns → µs
+	// En v1 el controlador de CPU se monta como `cpu,cpuacct` o como
+	// `cpuacct`: se prueban los dos (BD-05).
+	for _, controlador := range []string{"cpu,cpuacct", "cpuacct"} {
+		if uso, err := leerUint(raizCgroup + "/" + controlador + ruta + "/cpuacct.usage"); err == nil {
+			c.cpuUsec = uso / 1000 // ns → µs
+			c.cpuOK = true
+			break
+		}
 	}
 	return c, true
 }
@@ -421,8 +428,12 @@ func enriquecerStats(ctx context.Context, run Runner, filas []Stat) {
 		if c.cacheBytes > 0 {
 			fila.MemCache = formatearBytes(c.cacheBytes)
 		}
-		if pct, ok := pctCPU(fila.ID, c.cpuUsec, cuando); ok {
-			fila.CPUPct = pct
+		// Sin muestra de CPU del cgroup no se toca el valor de docker: un
+		// cero inventado es peor que el número de docker (BD-05).
+		if c.cpuOK {
+			if pct, ok := pctCPU(fila.ID, c.cpuUsec, cuando); ok {
+				fila.CPUPct = pct
+			}
 		}
 	}
 }
