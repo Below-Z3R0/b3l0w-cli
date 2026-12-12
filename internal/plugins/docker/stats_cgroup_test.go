@@ -629,6 +629,53 @@ func TestEnriquecerStatsConInspectParcialNoAbortaLasFilas(t *testing.T) {
 	}
 }
 
+// Dos procesos a la vez se pisan el archivo de muestras: al guardar se
+// relee el archivo y se mergea por id, quedandose con la muestra mas
+// reciente. Si no, el archivo retrocede en el tiempo (RB-03).
+func TestGuardarMuestrasCPUMergeaConElArchivo(t *testing.T) {
+	muestrasEnTemporal(t)
+	base := time.Unix(1000, 0)
+	anteriorAhora := ahora
+	ahora = func() time.Time { return base }
+	defer func() { ahora = anteriorAhora }()
+
+	// Otro proceso dejo en el archivo una muestra mas reciente.
+	enDisco := map[string]muestraGuardada{
+		"abc123def456": {Uso: 2_000_000, Cuando: base.Add(10 * time.Second).UnixMicro()},
+		"otro":         {Uso: 5, Cuando: base.Add(5 * time.Second).UnixMicro()},
+	}
+	datos, err := json.Marshal(enDisco)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archivoMuestras, datos, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Este proceso tiene en memoria una muestra mas vieja del mismo id.
+	reiniciarMuestrasCPU()
+	muCPU.Lock()
+	prevCPU["abc123def456"] = muestraCPU{uso: 1_500_000, cuando: base.Add(5 * time.Second)}
+	muCPU.Unlock()
+
+	guardarMuestrasCPU()
+
+	datos, err = os.ReadFile(archivoMuestras)
+	if err != nil {
+		t.Fatalf("no se guardaron las muestras: %v", err)
+	}
+	var guardadas map[string]muestraGuardada
+	if err := json.Unmarshal(datos, &guardadas); err != nil {
+		t.Fatalf("archivo invalido: %v", err)
+	}
+	if g, ok := guardadas["abc123def456"]; !ok || g.Uso != 2_000_000 {
+		t.Errorf("muestra=%+v, tiene que quedar la mas reciente (la del archivo)", g)
+	}
+	if _, ok := guardadas["otro"]; !ok {
+		t.Error("la muestra del otro proceso no se puede perder")
+	}
+}
+
 // La ventana de 10 minutos tambien se aplica al cargar: una muestra vieja
 // no sirve para el delta (RB-01).
 func TestCargarMuestrasCPUDescartaLasViejas(t *testing.T) {

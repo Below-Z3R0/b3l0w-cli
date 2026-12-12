@@ -274,6 +274,12 @@ func guardarMuestrasCPU() {
 		guardadas[id] = muestraGuardada{Uso: m.uso, Cuando: m.cuando.UnixMicro()}
 	}
 	muCPU.Unlock()
+	// Otro proceso puede haber guardado una muestra mas nueva del mismo
+	// contenedor (el panel refresca cada pocos segundos y el usuario
+	// corre `b3l0w docker stats` a mano): sin merge, el ultimo en
+	// escribir deja el archivo mas viejo y la corrida siguiente promedia
+	// sobre una ventana doble (RB-03).
+	guardadas = mezclarConArchivo(guardadas, corte)
 	datos, err := json.Marshal(guardadas)
 	if err != nil {
 		return
@@ -301,7 +307,32 @@ func guardarMuestrasCPU() {
 	}
 }
 
-// pctCPU calcula el % de CPU desde la lectura anterior (100% = un núcleo).
+// mezclarConArchivo relee el archivo de muestras y lo fusiona con las
+// muestras en memoria: por id queda la mas reciente de las dos. Las
+// muestras del archivo que ya superaron la ventana se descartan, asi que
+// el archivo tampoco crece con contenedores que ya no estan.
+func mezclarConArchivo(guardadas map[string]muestraGuardada, corte time.Time) map[string]muestraGuardada {
+	datos, err := os.ReadFile(archivoMuestras)
+	if err != nil {
+		return guardadas
+	}
+	var enDisco map[string]muestraGuardada
+	if err := json.Unmarshal(datos, &enDisco); err != nil {
+		return guardadas
+	}
+	for id, g := range enDisco {
+		if m, ok := guardadas[id]; ok && m.Cuando >= g.Cuando {
+			continue
+		}
+		if corte.Sub(time.UnixMicro(g.Cuando)) > ventanaMuestras {
+			continue
+		}
+		guardadas[id] = g
+	}
+	return guardadas
+}
+
+// pctCPU calcula el % de CPU desde la lectura anterior (100% = un nucleo).
 // Devuelve ok=false en la primera lectura o si el contenedor se reinició.
 func pctCPU(id string, uso uint64, cuando time.Time) (float64, bool) {
 	muCPU.Lock()
