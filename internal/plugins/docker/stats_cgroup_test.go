@@ -306,6 +306,94 @@ func TestEnriquecerStatsCalculaElCPUConDosLecturas(t *testing.T) {
 	}
 }
 
+// El límite se formatea como docker: "256MiB", sin decimales.
+func TestFormatearLimite(t *testing.T) {
+	casos := map[uint64]string{
+		0:          "0B",
+		1024:       "1KiB",
+		268435456:  "256MiB",
+		1073741824: "1GiB",
+		1500000:    "1.4MiB",
+	}
+	for entrada, esperado := range casos {
+		if got := formatearLimite(entrada); got != esperado {
+			t.Errorf("%d → %q, quería %q", entrada, got, esperado)
+		}
+	}
+}
+
+// `memory.max` dice "max" si no hay límite, y un número si lo hay.
+func TestLeerLimite(t *testing.T) {
+	dir := t.TempDir()
+	casos := []struct {
+		nombre, contenido string
+		quiere            uint64
+		ok                bool
+	}{
+		{"numero", "268435456\n", 268435456, true},
+		{"max", "max\n", 0, false},
+		{"vacio", "\n", 0, false},
+		{"basura", "mucho\n", 0, false},
+		{"cero", "0\n", 0, false},
+	}
+	for _, caso := range casos {
+		t.Run(caso.nombre, func(t *testing.T) {
+			ruta := filepath.Join(dir, caso.nombre)
+			if err := os.WriteFile(ruta, []byte(caso.contenido), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			valor, ok := leerLimite(ruta)
+			if ok != caso.ok || valor != caso.quiere {
+				t.Errorf("valor=%d ok=%v, quería %d %v", valor, ok, caso.quiere, caso.ok)
+			}
+		})
+	}
+	// Un archivo que no existe tampoco es un límite.
+	if _, ok := leerLimite(filepath.Join(dir, "no-existe")); ok {
+		t.Error("un archivo ausente no es un límite")
+	}
+}
+
+// Sin archivo de muestras no hay nada que leer ni que guardar.
+func TestMuestrasCPUSinArchivo(t *testing.T) {
+	anterior := archivoMuestras
+	archivoMuestras = ""
+	t.Cleanup(func() { archivoMuestras = anterior })
+	reiniciarMuestrasCPU()
+	cargarMuestrasCPU()
+	guardarMuestrasCPU()
+	muCPU.Lock()
+	defer muCPU.Unlock()
+	if len(prevCPU) != 0 {
+		t.Errorf("sin archivo no hay muestras: %v", prevCPU)
+	}
+}
+
+// Un archivo de muestras corrupto no puede voltear el enrichment.
+func TestCargarMuestrasCPUConArchivoBasura(t *testing.T) {
+	muestrasEnTemporal(t)
+	if err := os.WriteFile(archivoMuestras, []byte("no es json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reiniciarMuestrasCPU()
+	cargarMuestrasCPU()
+	muCPU.Lock()
+	defer muCPU.Unlock()
+	if len(prevCPU) != 0 {
+		t.Errorf("un archivo inválido no deja muestras: %v", prevCPU)
+	}
+}
+
+// Sin filas o sin ids no hay nada que enriquecer.
+func TestEnriquecerStatsSinFilasOSinIds(t *testing.T) {
+	muestrasEnTemporal(t)
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "", errors.New("no se debe llamar a docker")
+	}
+	enriquecerStats(context.Background(), run, nil)
+	enriquecerStats(context.Background(), run, []Stat{{Name: "sin id"}})
+}
+
 // cgroupV1DePrueba arma un cgroup v1 falso: memoria bajo `memory/` y CPU
 // bajo `cpu,cpuacct/` (o bajo `cpuacct/`). Si `controlador` es "", no deja
 // ningún archivo de CPU: el dato tiene que faltar.
