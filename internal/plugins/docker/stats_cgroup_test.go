@@ -35,9 +35,18 @@ func TestMain(m *testing.M) {
 // ningún test puede depender de lo que dejó otro.
 func muestrasEnTemporal(t *testing.T) {
 	t.Helper()
-	anterior := archivoMuestras
+	anteriorArchivo := archivoMuestras
 	archivoMuestras = filepath.Join(t.TempDir(), "docker-cpu.json")
-	t.Cleanup(func() { archivoMuestras = anterior })
+	muCPU.Lock()
+	anteriorMapa := prevCPU
+	prevCPU = map[string]muestraCPU{}
+	muCPU.Unlock()
+	t.Cleanup(func() {
+		archivoMuestras = anteriorArchivo
+		muCPU.Lock()
+		prevCPU = anteriorMapa
+		muCPU.Unlock()
+	})
 }
 
 // reiniciarMuestrasCPU deja el mapa de muestras como si fuera un proceso
@@ -183,6 +192,7 @@ func TestLeerCgroupEn(t *testing.T) {
 }
 
 func TestEnriquecerStatsConCgroupFalso(t *testing.T) {
+	muestrasEnTemporal(t)
 	muCPU.Lock()
 	prevCPU = map[string]muestraCPU{}
 	muCPU.Unlock()
@@ -208,6 +218,7 @@ func TestEnriquecerStatsConCgroupFalso(t *testing.T) {
 }
 
 func TestEnriquecerStatsSinInspectNoRompe(t *testing.T) {
+	muestrasEnTemporal(t)
 	fila := []Stat{{ID: "abc", Name: "web", MemUsage: "10.0MiB / 1.0GiB", CPUPct: 1}}
 	run := func(ctx context.Context, args ...string) (string, error) {
 		return "", &fs.PathError{Op: "run", Path: "docker", Err: errors.New("daemon caído")}
@@ -354,6 +365,7 @@ func TestLeerCgroupEnV1BuscaElControladorCpuAcctSuelto(t *testing.T) {
 
 // Sin archivo de CPU el dato tiene que faltar, no valer cero (BD-05).
 func TestEnriquecerStatsSinCPUNoPisaElCPUDeDocker(t *testing.T) {
+	muestrasEnTemporal(t)
 	cgroupV1DePrueba(t, "1048576", "0", "")
 	anteriorLectura := leerCgroup
 	leerCgroup = func(pid int) (consumo, bool) {
@@ -374,6 +386,7 @@ func TestEnriquecerStatsSinCPUNoPisaElCPUDeDocker(t *testing.T) {
 // `Enriched` distingue la fila que salió del cgroup de la que quedó con
 // los números de `docker stats` (BD-04).
 func TestEnriquecerStatsMarcaLasFilasEnriquecidas(t *testing.T) {
+	muestrasEnTemporal(t)
 	cgroupDePrueba(t, "125100032", "37154816", "1000")
 	anteriorLectura := leerCgroup
 	leerCgroup = func(pid int) (consumo, bool) {
@@ -400,6 +413,7 @@ func TestEnriquecerStatsMarcaLasFilasEnriquecidas(t *testing.T) {
 // Con límite en el cgroup, el denominador es el del contenedor y no el
 // MemTotal del host (BD-03).
 func TestEnriquecerStatsUsaElLimiteDelCgroup(t *testing.T) {
+	muestrasEnTemporal(t)
 	cgroupDePruebaConLimite(t, "125100032", "37154816", "1000", "268435456")
 	anteriorLectura := leerCgroup
 	leerCgroup = func(pid int) (consumo, bool) {
@@ -423,6 +437,7 @@ func TestEnriquecerStatsUsaElLimiteDelCgroup(t *testing.T) {
 
 // Sin límite ("max") se cae al MemTotal del host.
 func TestEnriquecerStatsSinLimiteUsaElTotalDelHost(t *testing.T) {
+	muestrasEnTemporal(t)
 	cgroupDePrueba(t, "125100032", "37154816", "1000")
 	anteriorLectura := leerCgroup
 	leerCgroup = func(pid int) (consumo, bool) {
@@ -502,6 +517,7 @@ func TestEnriquecerStatsPersisteLasMuestrasDeCPU(t *testing.T) {
 // imprime las filas que si existen: el enriquecimiento de las otras no se
 // puede perder (BD-02).
 func TestEnriquecerStatsConInspectParcialNoAbortaLasFilas(t *testing.T) {
+	muestrasEnTemporal(t)
 	cgroupDePrueba(t, "125100032", "37154816", "1000")
 	anteriorLectura := leerCgroup
 	leerCgroup = func(pid int) (consumo, bool) {
