@@ -209,6 +209,32 @@ func TestEnriquecerStatsSinInspectNoRompe(t *testing.T) {
 	}
 }
 
+// `Enriched` distingue la fila que salió del cgroup de la que quedó con
+// los números de `docker stats` (BD-04).
+func TestEnriquecerStatsMarcaLasFilasEnriquecidas(t *testing.T) {
+	cgroupDePrueba(t, "125100032", "37154816", "1000")
+	anteriorLectura := leerCgroup
+	leerCgroup = func(pid int) (consumo, bool) {
+		return leerCgroupEn("/system.slice/docker-abc.scope", true)
+	}
+	defer func() { leerCgroup = anteriorLectura }()
+
+	filas := []Stat{
+		{ID: "abc123def456", Name: "db"},
+		{ID: "muerto123456", Name: "muerto"},
+	}
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "abc123def4567890 4242\n", nil
+	}
+	enriquecerStats(context.Background(), run, filas)
+	if !filas[0].Enriched {
+		t.Error("la fila leída del cgroup tiene que estar enriquecida")
+	}
+	if filas[1].Enriched {
+		t.Error("la fila sin pid no se enriqueció: no puede estar marcada")
+	}
+}
+
 // Con límite en el cgroup, el denominador es el del contenedor y no el
 // MemTotal del host (BD-03).
 func TestEnriquecerStatsUsaElLimiteDelCgroup(t *testing.T) {

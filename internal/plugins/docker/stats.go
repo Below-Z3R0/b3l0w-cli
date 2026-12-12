@@ -19,6 +19,9 @@ type Stat struct {
 	NetIO    string  `json:"netIo"`
 	BlockIO  string  `json:"blockIo"`
 	PIDs     int     `json:"pids"`
+	// Enriched dice que la fila salió del cgroup y no del fallback de
+	// `docker stats`: el panel puede distinguir los dos números (BD-04).
+	Enriched bool `json:"enriched"`
 }
 
 // percent saca el número de "12.34%".

@@ -404,6 +404,7 @@ func enriquecerStats(ctx context.Context, run Runner, filas []Stat) {
 			continue
 		}
 		fila := &filas[i]
+		fila.Enriched = true
 		fila.MemUsage = formatearBytes(c.memBytes)
 		// El denominador es el límite del contenedor si lo tiene; si no,
 		// el total del host (BD-03).
