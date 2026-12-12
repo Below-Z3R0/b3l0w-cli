@@ -174,3 +174,30 @@ func TestEnriquecerStatsSinInspectNoRompe(t *testing.T) {
 		t.Errorf("los valores de docker stats tienen que quedar: %+v", fila[0])
 	}
 }
+
+// Un `docker inspect` con un id que ya no existe sale con codigo 1 pero
+// imprime las filas que si existen: el enriquecimiento de las otras no se
+// puede perder (BD-02).
+func TestEnriquecerStatsConInspectParcialNoAbortaLasFilas(t *testing.T) {
+	cgroupDePrueba(t, "125100032", "37154816", "1000")
+	anteriorLectura := leerCgroup
+	leerCgroup = func(pid int) (consumo, bool) {
+		return leerCgroupEn("/system.slice/docker-abc.scope", true)
+	}
+	defer func() { leerCgroup = anteriorLectura }()
+
+	filas := []Stat{
+		{ID: "abc123def456", Name: "db", MemUsage: "2.5MiB / 7.44GiB"},
+		{ID: "muerto123456", Name: "muerto", MemUsage: "1.0MiB / 7.44GiB"},
+	}
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "abc123def4567890 4242\n", &fs.PathError{Op: "run", Path: "docker", Err: errors.New("no such object")}
+	}
+	enriquecerStats(context.Background(), run, filas)
+	if !strings.HasPrefix(filas[0].MemUsage, "119.3MiB") {
+		t.Errorf("la fila que si se pudo inspeccionar tiene que enriquecerse: %q", filas[0].MemUsage)
+	}
+	if filas[1].MemUsage != "1.0MiB / 7.44GiB" {
+		t.Errorf("la fila sin pid tiene que quedar como la informo docker: %q", filas[1].MemUsage)
+	}
+}

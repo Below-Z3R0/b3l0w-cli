@@ -229,7 +229,9 @@ func enriquecerStats(ctx context.Context, run Runner, filas []Stat) {
 	}
 	args := append([]string{"inspect", "--format", "{{.Id}} {{.State.Pid}}"}, ids...)
 	crudo, err := run(ctx, args...)
-	if err != nil {
+	// Un inspect fallido no debe abortar el enriquecimiento de todas las filas:
+	// docker inspect sale 1 si un solo id no existe pero imprime las buenas.
+	if err != nil && strings.TrimSpace(crudo) == "" {
 		return
 	}
 
