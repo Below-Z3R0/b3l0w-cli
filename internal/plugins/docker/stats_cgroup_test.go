@@ -257,6 +257,44 @@ func TestGuardarMuestrasCPUDescartaLasViejas(t *testing.T) {
 	}
 }
 
+// El CPU% del enriquecimiento: dos lecturas separadas en el tiempo con uso
+// creciente (BD-06).
+func TestEnriquecerStatsCalculaElCPUConDosLecturas(t *testing.T) {
+	muestrasEnTemporal(t)
+	reiniciarMuestrasCPU()
+	dir := cgroupDePrueba(t, "125100032", "37154816", "1000000")
+	anteriorLectura := leerCgroup
+	leerCgroup = func(pid int) (consumo, bool) {
+		return leerCgroupEn("/system.slice/docker-abc.scope", true)
+	}
+	defer func() { leerCgroup = anteriorLectura }()
+
+	base := time.Unix(1000, 0)
+	anteriorAhora := ahora
+	ahora = func() time.Time { return base }
+	defer func() { ahora = anteriorAhora }()
+
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "abc123def4567890 4242\n", nil
+	}
+
+	// Sin muestra previa el CPU de docker no se pisa.
+	primera := []Stat{{ID: "abc123def456", Name: "db", CPUPct: 77.7}}
+	enriquecerStats(context.Background(), run, primera)
+	if primera[0].CPUPct != 77.7 {
+		t.Fatalf("sin muestra previa el CPU de docker tiene que quedar: %v", primera[0].CPUPct)
+	}
+
+	// 2 s después, 500000µs de CPU más → 25%.
+	os.WriteFile(filepath.Join(dir, "cpu.stat"), []byte("usage_usec 1500000\n"), 0o644)
+	ahora = func() time.Time { return base.Add(2 * time.Second) }
+	segunda := []Stat{{ID: "abc123def456", Name: "db", CPUPct: 77.7}}
+	enriquecerStats(context.Background(), run, segunda)
+	if segunda[0].CPUPct < 24.9 || segunda[0].CPUPct > 25.1 {
+		t.Fatalf("cpu=%v, quería 25", segunda[0].CPUPct)
+	}
+}
+
 // cgroupV1DePrueba arma un cgroup v1 falso: memoria bajo `memory/` y CPU
 // bajo `cpu,cpuacct/` (o bajo `cpuacct/`). Si `controlador` es "", no deja
 // ningún archivo de CPU: el dato tiene que faltar.
