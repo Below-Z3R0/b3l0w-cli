@@ -42,7 +42,9 @@ type muestraCPU struct {
 type consumo struct {
 	memBytes   uint64 // memory.current: incluye page cache
 	cacheBytes uint64 // inactive_file + active_file dentro de lo anterior
+	memLimit   uint64 // memory.max (v2) o memory.limit_in_bytes (v1): 0 = sin límite
 	cpuUsec    uint64 // cpu.stat usage_usec, o cpuacct.usage/1000 en v1
+	cpuOK      bool   // hay muestra de CPU: si no, no se toca el CPU de docker
 	v2         bool
 }
 
@@ -98,6 +100,12 @@ func leerCgroupEn(ruta string, v2 bool) (consumo, bool) {
 		if datos, err := os.ReadFile(base + "/memory.stat"); err == nil {
 			c.cacheBytes = cacheDeMemoryStat(string(datos))
 		}
+		// El límite del contenedor manda sobre el total del host: con
+		// `--memory=256m` el porcentaje es contra 256MiB, no contra los
+		// GiB de la máquina (BD-03).
+		if limite, ok := leerLimite(base + "/memory.max"); ok {
+			c.memLimit = limite
+		}
 		if uso, err := cpuDeStat(string(leerTexto(base + "/cpu.stat"))); err == nil {
 			c.cpuUsec = uso
 		}
@@ -109,6 +117,10 @@ func leerCgroupEn(ruta string, v2 bool) (consumo, bool) {
 		return consumo{}, false
 	}
 	c := consumo{memBytes: mem}
+	// En v1 el límite vive junto a la memoria (BD-03).
+	if limite, ok := leerLimite(base + "/memory.limit_in_bytes"); ok {
+		c.memLimit = limite
+	}
 	// cgroup v1: la caché sale de memory.stat (multilínea); se omite, el
 	// número principal ya es el usage real.
 	if uso, err := leerUint(raizCgroup + "/cpuacct" + ruta + "/cpuacct.usage"); err == nil {
@@ -148,6 +160,25 @@ func cpuDeStat(datos string) (uint64, error) {
 func leerTexto(ruta string) []byte {
 	datos, _ := os.ReadFile(ruta)
 	return datos
+}
+
+// leerLimite lee el límite de memoria del cgroup: `memory.max` en v2 (un
+// número o la palabra "max") y `memory.limit_in_bytes` en v1. Si no hay
+// archivo, o dice "max", no hay límite.
+func leerLimite(ruta string) (uint64, bool) {
+	datos, err := os.ReadFile(ruta)
+	if err != nil {
+		return 0, false
+	}
+	texto := strings.TrimSpace(string(datos))
+	if texto == "max" || texto == "" {
+		return 0, false
+	}
+	valor, err := strconv.ParseUint(texto, 10, 64)
+	if err != nil || valor == 0 {
+		return 0, false
+	}
+	return valor, true
 }
 
 func leerUint(ruta string) (uint64, error) {
@@ -211,6 +242,28 @@ func formatearBytes(b uint64) string {
 	}
 }
 
+// formatearLimite formatea el límite de memoria como lo hace docker:
+// "256MiB", sin decimales cuando el valor es un múltiplo exacto.
+func formatearLimite(b uint64) string {
+	const (
+		kib = 1024
+		mib = kib * 1024
+		gib = mib * 1024
+	)
+	switch {
+	case b == 0:
+		return "0B"
+	case b%gib == 0:
+		return fmt.Sprintf("%dGiB", b/gib)
+	case b%mib == 0:
+		return fmt.Sprintf("%dMiB", b/mib)
+	case b%kib == 0:
+		return fmt.Sprintf("%dKiB", b/kib)
+	default:
+		return formatearBytes(b)
+	}
+}
+
 // enriquecerStats reemplaza CPU y memoria de cada fila con el consumo real del
 // cgroup. Si no se puede (podman sin permisos, contenedor muerto), deja lo que
 // informó `docker stats`: es peor número, pero nunca cero inventado.
@@ -263,9 +316,17 @@ func enriquecerStats(ctx context.Context, run Runner, filas []Stat) {
 		}
 		fila := &filas[i]
 		fila.MemUsage = formatearBytes(c.memBytes)
-		if total > 0 {
-			fila.MemPct = float64(c.memBytes) / float64(total) * 100
-			fila.MemUsage = fmt.Sprintf("%s / %s", formatearBytes(c.memBytes), formatearBytes(total))
+		// El denominador es el límite del contenedor si lo tiene; si no,
+		// el total del host (BD-03).
+		denominador, texto := uint64(0), ""
+		if c.memLimit > 0 && (total == 0 || c.memLimit <= total) {
+			denominador, texto = c.memLimit, formatearLimite(c.memLimit)
+		} else if total > 0 {
+			denominador, texto = total, formatearBytes(total)
+		}
+		if denominador > 0 {
+			fila.MemPct = float64(c.memBytes) / float64(denominador) * 100
+			fila.MemUsage = fmt.Sprintf("%s / %s", formatearBytes(c.memBytes), texto)
 		}
 		if c.cacheBytes > 0 {
 			fila.MemCache = formatearBytes(c.cacheBytes)

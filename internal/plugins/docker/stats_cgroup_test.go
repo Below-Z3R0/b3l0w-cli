@@ -101,8 +101,16 @@ func TestPctCPU(t *testing.T) {
 }
 
 // cgroupDePrueba arma un cgroup v2 falso en un directorio temporal y apunta
-// raizCgroup ahí durante el test.
-func cgroupDePrueba(t *testing.T, memoria, cache, cpu string) {
+// raizCgroup ahí durante el test. Devuelve el directorio del cgroup para que
+// el test pueda retocar sus archivos.
+func cgroupDePrueba(t *testing.T, memoria, cache, cpu string) string {
+	t.Helper()
+	return cgroupDePruebaConLimite(t, memoria, cache, cpu, "max")
+}
+
+// cgroupDePruebaConLimite es cgroupDePrueba con `memory.max` controlable:
+// "max" deja el contenedor sin límite.
+func cgroupDePruebaConLimite(t *testing.T, memoria, cache, cpu, limite string) string {
 	t.Helper()
 	raiz := t.TempDir()
 	dir := filepath.Join(raiz, "system.slice", "docker-abc.scope")
@@ -117,9 +125,11 @@ func cgroupDePrueba(t *testing.T, memoria, cache, cpu string) {
 	escribir("memory.current", memoria+"\n")
 	escribir("memory.stat", "anon 1\ninactive_file "+cache+"\nactive_file 0\n")
 	escribir("cpu.stat", "usage_usec "+cpu+"\n")
+	escribir("memory.max", limite+"\n")
 	anterior := raizCgroup
 	raizCgroup = raiz
 	t.Cleanup(func() { raizCgroup = anterior })
+	return dir
 }
 
 func TestLeerCgroupEn(t *testing.T) {
@@ -172,6 +182,54 @@ func TestEnriquecerStatsSinInspectNoRompe(t *testing.T) {
 	enriquecerStats(context.Background(), run, fila)
 	if fila[0].MemUsage != "10.0MiB / 1.0GiB" || fila[0].CPUPct != 1 {
 		t.Errorf("los valores de docker stats tienen que quedar: %+v", fila[0])
+	}
+}
+
+// Con límite en el cgroup, el denominador es el del contenedor y no el
+// MemTotal del host (BD-03).
+func TestEnriquecerStatsUsaElLimiteDelCgroup(t *testing.T) {
+	cgroupDePruebaConLimite(t, "125100032", "37154816", "1000", "268435456")
+	anteriorLectura := leerCgroup
+	leerCgroup = func(pid int) (consumo, bool) {
+		return leerCgroupEn("/system.slice/docker-abc.scope", true)
+	}
+	defer func() { leerCgroup = anteriorLectura }()
+
+	fila := []Stat{{ID: "abc123def456", Name: "db", MemPct: 1.09, MemUsage: "83.37MiB / 7.445GiB"}}
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "abc123def4567890 4242\n", nil
+	}
+	enriquecerStats(context.Background(), run, fila)
+	if fila[0].MemUsage != "119.3MiB / 256MiB" {
+		t.Errorf("mem=%q, quería el límite del cgroup", fila[0].MemUsage)
+	}
+	// 125100032 de 268435456 → 46.6%.
+	if fila[0].MemPct < 46.6 || fila[0].MemPct > 46.7 {
+		t.Errorf("memPct=%v, quería 46.6", fila[0].MemPct)
+	}
+}
+
+// Sin límite ("max") se cae al MemTotal del host.
+func TestEnriquecerStatsSinLimiteUsaElTotalDelHost(t *testing.T) {
+	cgroupDePrueba(t, "125100032", "37154816", "1000")
+	anteriorLectura := leerCgroup
+	leerCgroup = func(pid int) (consumo, bool) {
+		return leerCgroupEn("/system.slice/docker-abc.scope", true)
+	}
+	defer func() { leerCgroup = anteriorLectura }()
+
+	fila := []Stat{{ID: "abc123def456", Name: "db", MemUsage: "83.37MiB / 7.445GiB"}}
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "abc123def4567890 4242\n", nil
+	}
+	enriquecerStats(context.Background(), run, fila)
+	total := memoriaDelHost()
+	if total == 0 {
+		t.Skip("sin /proc/meminfo")
+	}
+	quiere := "119.3MiB / " + formatearBytes(total)
+	if fila[0].MemUsage != quiere {
+		t.Errorf("mem=%q, quería %q", fila[0].MemUsage, quiere)
 	}
 }
 
