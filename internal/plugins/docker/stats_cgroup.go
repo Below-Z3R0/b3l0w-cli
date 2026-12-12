@@ -54,6 +54,10 @@ type muestraCPU struct {
 	cuando time.Time
 }
 
+// ventanaMuestras es cuánto se guarda una muestra de CPU: pasado ese
+// tiempo el contenedor ya no está y la muestra no sirve para nada (BD-07).
+const ventanaMuestras = 10 * time.Minute
+
 // muestraGuardada es una muestra de CPU en disco: el instante va en
 // microsegundos epoch, para no depender del formato de time.Time.
 type muestraGuardada struct {
@@ -251,7 +255,14 @@ func guardarMuestrasCPU() {
 	}
 	muCPU.Lock()
 	guardadas := make(map[string]muestraGuardada, len(prevCPU))
+	corte := ahora()
 	for id, m := range prevCPU {
+		// Las muestras viejas no sirven y hacen crecer el archivo con los
+		// ids de contenedores que ya no están (BD-07).
+		if corte.Sub(m.cuando) > ventanaMuestras {
+			delete(prevCPU, id)
+			continue
+		}
 		guardadas[id] = muestraGuardada{Uso: m.uso, Cuando: m.cuando.UnixMicro()}
 	}
 	muCPU.Unlock()

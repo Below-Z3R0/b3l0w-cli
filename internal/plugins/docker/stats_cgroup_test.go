@@ -31,6 +31,15 @@ func TestMain(m *testing.M) {
 	os.Exit(codigo)
 }
 
+// muestrasEnTemporal apunta el archivo de muestras a un temporal del test:
+// ningún test puede depender de lo que dejó otro.
+func muestrasEnTemporal(t *testing.T) {
+	t.Helper()
+	anterior := archivoMuestras
+	archivoMuestras = filepath.Join(t.TempDir(), "docker-cpu.json")
+	t.Cleanup(func() { archivoMuestras = anterior })
+}
+
 // reiniciarMuestrasCPU deja el mapa de muestras como si fuera un proceso
 // nuevo: lo que quedó en memoria se pierde, lo que está en el archivo no.
 func reiniciarMuestrasCPU() {
@@ -209,6 +218,45 @@ func TestEnriquecerStatsSinInspectNoRompe(t *testing.T) {
 	}
 }
 
+// Las muestras con más de 10 minutos se descartan al guardar: el archivo no
+// puede crecer con los ids de contenedores que ya no están (BD-07).
+func TestGuardarMuestrasCPUDescartaLasViejas(t *testing.T) {
+	muestrasEnTemporal(t)
+	base := time.Unix(1000, 0)
+	anteriorAhora := ahora
+	ahora = func() time.Time { return base }
+	defer func() { ahora = anteriorAhora }()
+
+	reiniciarMuestrasCPU()
+	muCPU.Lock()
+	prevCPU["viejo"] = muestraCPU{uso: 10, cuando: base.Add(-11 * time.Minute)}
+	prevCPU["nuevo"] = muestraCPU{uso: 20, cuando: base}
+	muCPU.Unlock()
+
+	guardarMuestrasCPU()
+	datos, err := os.ReadFile(archivoMuestras)
+	if err != nil {
+		t.Fatalf("no se guardaron las muestras: %v", err)
+	}
+	var guardadas map[string]muestraGuardada
+	if err := json.Unmarshal(datos, &guardadas); err != nil {
+		t.Fatalf("archivo inválido: %v", err)
+	}
+	if _, ok := guardadas["viejo"]; ok {
+		t.Error("la muestra vieja tiene que estar afuera")
+	}
+	if _, ok := guardadas["nuevo"]; !ok {
+		t.Error("la muestra nueva tiene que estar")
+	}
+	// Y tampoco queda en memoria.
+	muCPU.Lock()
+	_, quedo := prevCPU["viejo"]
+	muCPU.Unlock()
+	if quedo {
+		t.Error("la muestra vieja tiene que salir de la memoria")
+	}
+}
+
 // cgroupV1DePrueba arma un cgroup v1 falso: memoria bajo `memory/` y CPU
 // bajo `cpu,cpuacct/` (o bajo `cpuacct/`). Si `controlador` es "", no deja
 // ningún archivo de CPU: el dato tiene que faltar.
@@ -362,6 +410,7 @@ func TestEnriquecerStatsSinLimiteUsaElTotalDelHost(t *testing.T) {
 // Las muestras de CPU se guardan en el archivo y se vuelven a cargar: el
 // proceso del panel es nuevo en cada invocación (BD-01).
 func TestEnriquecerStatsPersisteLasMuestrasDeCPU(t *testing.T) {
+	muestrasEnTemporal(t)
 	dir := cgroupDePrueba(t, "125100032", "37154816", "1000000")
 	anteriorLectura := leerCgroup
 	leerCgroup = func(pid int) (consumo, bool) {
