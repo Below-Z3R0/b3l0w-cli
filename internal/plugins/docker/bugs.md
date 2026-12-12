@@ -1630,3 +1630,94 @@ go build -o /tmp/b3l0w-docker ./cmd/b3l0w-docker
 stat -c '%y' ~/.local/lib/b3l0w/plugins/b3l0w-docker
 ```
 
+---
+
+## Adenda 2026-12-12 — backend Go (`internal/plugins/docker`)
+
+Revisión del backend Go del plugin `containers` (el lado `b3l0w-cli` del
+plugin Noctalia), sobre `main` de `b3l0w-cli` en `c64e9b9`. Los ocho
+hallazgos están **arreglados**: la evidencia de cada uno está en
+`reviews/2026-12-12/back-docker.md` y el cierre en
+`reviews/2026-12-12/cierre-back.md`.
+
+| ID | Sev | Archivo:línea | Síntoma | Estado | Commit |
+|---|---|---|---|---|---|
+| BD-01 | ALTO | `stats_cgroup.go:298` | La muestra de CPU vivía en un mapa **de proceso**: cada `b3l0w docker stats` es un proceso nuevo, así que `ok=false` siempre y el CPU% del cgroup nunca llegaba al panel | arreglado | `9377644` |
+| BD-02 | CRIT | `stats_cgroup.go:374` | Un `docker inspect` fallido abortaba el enriquecimiento de **todas** las filas: un contenedor muerto hacía volver la memoria de todos al número sin caché | arreglado | `456ff6b` |
+| BD-03 | ALTO | `stats_cgroup.go:374` | `MemUsage`/`MemPct` se medían contra el `MemTotal` del host y pisaban el límite que informa docker | arreglado | `4cf13d0` |
+| BD-04 | MEDIO | `stats.go:24` | No había forma de distinguir la memoria real del cgroup del fallback de `docker stats` | arreglado | `7e45674` |
+| BD-05 | MEDIO | `stats_cgroup.go:119` | En cgroup v1 el CPU se buscaba sólo en `cpuacct`: si el controlador está montado como `cpu,cpuacct`, `cpuUsec` queda en 0 y **pisa** el CPU real de docker con 0 | arreglado | `836aa5e` |
+| BD-06 | MEDIO | `stats_cgroup_test.go:273` | La suite no fijaba el `CPUPct` del enriquecimiento: borrando la asignación los tests seguían verdes | arreglado | `46e3768` |
+| BD-07 | BAJO | `stats_cgroup.go:252` | El archivo de muestras guardaba una entrada por cada contenedor visto, sin caducidad | arreglado | `8a02f47` |
+| BD-08 | ALTO | `stats.go:83` | Ningún test llamaba a `Stats()` y verificaba el enriquecimiento: **anulando la llamada a `enriquecerStats` entera la suite seguía verde** | arreglado | `4d8caf9` |
+
+### BD-01 — el CPU% del cgroup nunca llegaba al panel
+
+**Arreglo.** Las muestras de CPU se persisten en
+`os.UserCacheDir()/b3l0w/docker-cpu.json` (`{id: {uso, cuando}}`, `cuando` en
+microsegundos epoch), se cargan al entrar a `enriquecerStats` y se guardan
+al salir (mkdir + temporal + rename). La ruta es `archivoMuestras`, una
+variable, para que los tests la apunten a un temporal.
+
+**Test.** `TestEnriquecerStatsPersisteLasMuestrasDeCPU`.
+
+### BD-02 — un `inspect` fallido abortaba todas las filas
+
+**Arreglo.** `docker inspect` sale 1 si un solo id no existe, pero imprime
+las buenas en stdout. Se sigue parseando la salida que vino y se enriquecen
+las filas que estén; si la salida viene vacía, ahí sí se corta.
+
+**Test.** `TestEnriquecerStatsConInspectParcialNoAbortaLasFilas`.
+
+### BD-03 — la memoria se medía contra el host, no contra el contenedor
+
+**Arreglo.** Se lee `memory.max` del cgroup (v2) y `memory.limit_in_bytes`
+(v1). Si existe y no es `"max"`, es el denominador de `MemPct` y el que
+aparece en el string (`408.0KiB / 256MiB`); sólo si es `"max"` se cae al
+`MemTotal` del host.
+
+**Test.** `TestEnriquecerStatsUsaElLimiteDelCgroup` y
+`TestEnriquecerStatsSinLimiteUsaElTotalDelHost`.
+
+### BD-04 — no se distinguía el cgroup del fallback
+
+**Arreglo.** `Stat` gana `Enriched bool` (campo aditivo: el contrato JSON
+no cambia): `true` sólo cuando la fila se enriqueció desde el cgroup.
+
+**Test.** `TestEnriquecerStatsMarcaLasFilasEnriquecidas`.
+
+### BD-05 — en v1, el CPU del cgroup pisaba el de docker con 0
+
+**Arreglo.** Se prueban los dos montajes del controlador (`cpu,cpuacct` y
+`cpuacct`). Si no se puede leer ninguno, el dato se marca como ausente:
+`pctCPU` no se aplica y queda el valor de docker.
+
+**Test.** `TestLeerCgroupEnV1BuscaElControladorCpuAcct`,
+`TestLeerCgroupEnV1BuscaElControladorCpuAcctSuelto` y
+`TestEnriquecerStatsSinCPUNoPisaElCPUDeDocker`.
+
+### BD-06 — la suite no fijaba el CPU%
+
+**Arreglo.** Test con reloj inyectable: dos llamadas separadas en el tiempo
+con uso creciente dan el `CPUPct` esperado, y sin muestra previa el valor
+de docker no se pisa.
+
+**Test.** `TestEnriquecerStatsCalculaElCPUConDosLecturas`.
+
+### BD-07 — el archivo de muestras crecía sin límite
+
+**Arreglo.** Al guardar se descartan las muestras con más de 10 minutos
+(las de contenedores que ya no están).
+
+**Test.** `TestGuardarMuestrasCPUDescartaLasViejas`.
+
+### BD-08 — `Stats()` no tenía test
+
+**Arreglo.** Test con un runner falso que devuelve la fila de `docker
+stats` y un `inspect` con pid, con `leerCgroup` apuntando a un cgroup falso
+con `memory.current`/`memory.stat`/`memory.max`: el `MemUsage` final tiene
+que ser el del cgroup. **Comprobado por reversión**: con
+`enriquecerStats` desconectado el test falla.
+
+**Test.** `TestStatsEnriqueceLaMemoriaDesdeElCgroup`.
+

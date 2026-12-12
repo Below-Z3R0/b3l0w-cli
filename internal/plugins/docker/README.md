@@ -170,9 +170,30 @@ El `Command` sale de `Path` + `Args` (lo que realmente corre), no de
 
 ### `Stat` y `DiskRow`
 
-`Stat` trae `CPUPct` y `MemPct` en porcentaje (float), `MemUsage`, `NetIO`,
-`BlockIO` y `PIDs`. Un valor ilegible (`--`, que sale en contenedores recién
-arrancados) queda en 0, no rompe la fila.
+`Stat` trae `CPUPct` y `MemPct` en porcentaje (float), `MemUsage`, `MemCache`,
+`NetIO`, `BlockIO`, `PIDs` y `Enriched`. Un valor ilegible (`--`, que sale en
+contenedores recién arrancados) queda en 0, no rompe la fila.
+
+**El enriquecimiento desde el cgroup** (`stats_cgroup.go`) reemplaza los
+números de `docker stats` por los del cgroup del proceso:
+
+- **Memoria**: `memory.current` (incluye el page cache) y `memory.stat`
+  (la caché) — el panel ve 900 MiB donde docker dice 2.4 MiB. El
+  denominador es el **límite del contenedor** (`memory.max`), no el
+  `MemTotal` del host: un contenedor con `--memory=256m` sale
+  `"408.0KiB / 256MiB"`, y su `MemPct` es contra 256 MiB.
+- **CPU**: `cpu.stat` (`usage_usec`) es un acumulado, así que el % sale del
+  delta contra la muestra anterior. Como el panel corre `b3l0w docker stats`
+  en un proceso nuevo cada pocos segundos, las muestras se persisten en
+  `os.UserCacheDir()/b3l0w/docker-cpu.json` (`{id: {uso, cuando}}`, `cuando`
+  en microsegundos epoch) y se descartan a los 10 minutos.
+- **`Enriched`**: `true` sólo cuando la fila salió del cgroup. Si no se
+  pudo leer (podman sin permisos, contenedor muerto), la fila conserva los
+  números de `docker stats`: es peor número, pero nunca uno inventado.
+
+Si `docker inspect` falla (un contenedor muere entre `stats` e `inspect`),
+el inspect igual imprime las filas buenas: el enriquecimiento sigue con las
+que están, no se pierde el de todas.
 
 `docker system df --format '{{json .}}'` trae `TotalCount` y `Active` como
 **string**, no como número: con `int` el unmarshal falla y la fila se
@@ -248,7 +269,8 @@ Cobertura: **96.7%** del paquete `docker` y **79.1%** del subpaquete `cli`.
 | `containers_test.go` | `docker ps`/`images`/`volume ls`/`network ls`, `Collect`, salud, uptime, labels, IDs |
 | `ports_test.go` | Mapeo de puertos: IPv6, UDP, dedupe, orden, internos, rotos |
 | `inspect_test.go` | `docker inspect`: estado, mounts, redes, health log, JSON roto |
-| `stats_test.go` | `docker stats`: porcentajes, PIDs, valores ilegibles |
+| `stats_test.go` | `docker stats`: porcentajes, PIDs, valores ilegibles, enriquecimiento desde el cgroup |
+| `stats_cgroup_test.go` | El cgroup: `memory.current`/`memory.max`, el CPU% entre dos lecturas, la persistencia de las muestras |
 | `system_test.go` | `docker system df`, prune y sus destinos |
 | `compose_test.go` | `GroupProjects`, `ComposeAction`, `Events` |
 | `actions_test.go` | Todas las acciones, sus validaciones y `Build` |
