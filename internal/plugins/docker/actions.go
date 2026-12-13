@@ -52,6 +52,14 @@ func idRechazado(accion string, id string) (Action, error) {
 	return Action{OK: false, Output: msg}, fmt.Errorf("%s", msg)
 }
 
+// campoRechazado arma el error de un campo con nombre (imagen, nombre, red)
+// que no puede empezar con "-": docker lo tomaría como un flag suyo y no como
+// el valor del campo (M3).
+func campoRechazado(accion string, campo string, valor string) (Action, error) {
+	msg := fmt.Sprintf("%s: %s no puede empezar con '-': %q", accion, campo, valor)
+	return Action{OK: false, Output: msg}, fmt.Errorf("%s", msg)
+}
+
 // Start arranca un contenedor detenido y devuelve la salida de docker.
 func Start(ctx context.Context, run Runner, id string) (Action, error) {
 	if idInvalido(id) {
@@ -195,6 +203,18 @@ type RunOptions struct {
 func RunImage(ctx context.Context, run Runner, opts RunOptions) (Action, error) {
 	if strings.TrimSpace(opts.Image) == "" {
 		return Action{OK: false, Output: "falta la imagen"}, fmt.Errorf("falta la imagen")
+	}
+	// M3: la imagen, el nombre y la red llegan como argumentos sueltos de
+	// `docker run`. Uno que empieza con "-" lo tomaría docker como un flag
+	// suyo (--privileged, --user root) y no como el valor del campo.
+	if idInvalido(opts.Image) {
+		return campoRechazado("run", "la imagen", opts.Image)
+	}
+	if opts.Name != "" && idInvalido(opts.Name) {
+		return campoRechazado("run", "el nombre", opts.Name)
+	}
+	if opts.Network != "" && idInvalido(opts.Network) {
+		return campoRechazado("run", "la red", opts.Network)
 	}
 	args := []string{"run"}
 	// `Detach` se respeta: la condición era `opts.Detach || true`, que
