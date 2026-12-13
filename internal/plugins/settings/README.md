@@ -29,6 +29,7 @@ Todo comando escribe **JSON en stdout**; los diagnósticos van a stderr. Exit:
 b3l0w settings doctor
 b3l0w settings umbriel schema [--refresh]
 b3l0w settings umbriel get <key>
+b3l0w settings umbriel snapshot
 b3l0w settings umbriel set <key> <json-value> [--file=<dominio>]
 b3l0w settings umbriel validate
 b3l0w settings umbriel init
@@ -88,6 +89,34 @@ valor (`config.toml`, `noctalia.toml`, `b3l0w/appearance.toml`) o `default`.
 
 Una clave que está en un archivo pero no en el schema devuelve su valor: las
 claves huérfanas se leen y se preservan, no se borran.
+
+## Snapshot
+
+`umbriel snapshot` devuelve **todos los escalares efectivos en una sola
+corrida**: el schema se lee una vez y cada TOML se parsea una vez. Es lo que
+usa el panel B2 para pintar cientos de controles sin un `get` por clave.
+
+```json
+{"revision":"v1.0.0-45-g...","count":494,"values":{
+  "appearance.blur.enabled":{"value":true,"type":"bool","default":true,"source":"default"},
+  "animation.border.duration_ms":{"value":null,"type":"int","source":"default"},
+  "b3l0w.example":{"value":7,"type":"int","source":"config.toml","orphan":true}
+}}
+```
+
+- `values` trae los tipos escalares del schema: `bool`, `enum`, `int`, `float`,
+  `string`, `color` e `int_or_string`. Las tablas, arrays, mapas, uniones de
+  tipo (`string_or_table`, `float_or_table`, …) y los patterns `<name>` quedan
+  para B3: no aparecen.
+- La precedencia es la de `get` (`config.toml` + `[include].files` +
+  `[include.optional].files`, último gana). `source` es el archivo relativo que
+  aportó el valor o `default`.
+- `default` es el del schema y se omite si no existe; en ese caso `value` puede
+  venir `null` (clave válida sin valor en disco).
+- `orphan:true` marca un escalar escrito en un TOML que el schema ya no
+  declara, con `type` inferido y `source` real. No se borra.
+- `count` es `len(values)` y `revision` la del schema. No lleva argumentos ni
+  flags y **no escribe** ningún archivo de configuración.
 
 ## Escritura TOML
 

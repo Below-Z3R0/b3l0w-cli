@@ -111,6 +111,15 @@ func (app *app) runUmbriel(args []string) int {
 			return settings.ExitUsage
 		}
 		return settings.ExitOK
+	case "snapshot":
+		if len(rest) != 0 {
+			return app.usageErr("uso: b3l0w settings umbriel snapshot")
+		}
+		result, err := app.backend.UmbrielSnapshot()
+		if err != nil {
+			return app.fail(err)
+		}
+		return app.writeJSON(result)
 	case "get":
 		flags := parseArgs(rest)
 		if len(flags.pos) != 1 {
