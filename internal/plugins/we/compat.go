@@ -76,10 +76,48 @@ func ClassifyLog(text string) string {
 
 // CompatEntry es la fila del índice: estado y MP4 asociado.
 type CompatEntry struct {
-	State   string `json:"state"`
-	Video   string `json:"video,omitempty"`
-	Updated int64  `json:"updated,omitempty"`
+	State string `json:"state"`
+	Video string `json:"video,omitempty"`
+	// Duration son los segundos del clip de compatibilidad (0 si no se sabe).
+	Duration float64 `json:"duration,omitempty"`
+	// Updated es la marca de tiempo ISO 8601. El índice viejo la guardaba
+	// como número unix: CompatTime acepta las dos formas al leer.
+	Updated CompatTime `json:"updated,omitempty"`
 }
+
+// CompatTime es una marca de tiempo ISO 8601. Al leer acepta el número unix
+// de los índices anteriores; al escribir siempre emite ISO, que es lo que el
+// front espera (`compat.updated` es un string).
+type CompatTime string
+
+// MarshalJSON escribe siempre el string ISO.
+func (t CompatTime) MarshalJSON() ([]byte, error) { return json.Marshal(string(t)) }
+
+// UnmarshalJSON acepta el número unix de los índices viejos y lo pasa a ISO.
+func (t *CompatTime) UnmarshalJSON(b []byte) error {
+	raw := strings.TrimSpace(string(b))
+	if raw == "" || raw == "null" {
+		*t = ""
+		return nil
+	}
+	if strings.HasPrefix(raw, `"`) {
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		*t = CompatTime(s)
+		return nil
+	}
+	var n int64
+	if err := json.Unmarshal(b, &n); err != nil {
+		return err
+	}
+	*t = CompatTime(time.Unix(n, 0).UTC().Format(time.RFC3339))
+	return nil
+}
+
+// ahoraISO es la marca de tiempo del índice: ISO 8601 en UTC.
+func ahoraISO() CompatTime { return CompatTime(time.Now().UTC().Format(time.RFC3339)) }
 
 // CompatIndex es el índice por id. Un JSON corrupto se rehace: perder el
 // estado es aceptable, bloquear el CLI no.
@@ -288,23 +326,81 @@ func CompatFor(id string) CompatEntry {
 	return e
 }
 
-// SetCompat fusiona una fila en el índice sin pisar las demás.
+// SetCompat fusiona una fila en el índice sin pisar las demás. El
+// read-modify-write va con un lock: dos applies concurrentes perdían filas.
 func SetCompat(id string, e CompatEntry) error {
 	path, err := CompatIndexPath()
 	if err != nil {
 		return err
 	}
+	lock, err := lockCompatIndex(path)
+	if err != nil {
+		return err
+	}
+	defer unlockCompatIndex(lock)
 	idx := LoadCompatIndex(path)
 	if e.State == "" {
 		e.State = CompatUnknown
 	}
-	// Reclasificar no borra el MP4 ya convertido.
-	if cur, ok := idx.Entries[id]; ok && e.Video == "" {
-		e.Video = cur.Video
+	// Reclasificar no borra el MP4 ya convertido ni su duración.
+	if cur, ok := idx.Entries[id]; ok {
+		if e.Video == "" {
+			e.Video = cur.Video
+		}
+		if e.Duration == 0 {
+			e.Duration = cur.Duration
+		}
 	}
-	e.Updated = time.Now().Unix()
+	// `updated` es cuándo se escribió la fila: siempre ahora, aunque el
+	// llamador traiga el `updated` de la fila anterior (reclasificar no
+	// congela la fecha).
+	e.Updated = ahoraISO()
 	idx.Entries[id] = e
 	return SaveCompatIndex(path, idx)
+}
+
+// compatIndexLockPath es el lock del índice: el read-modify-write de
+// SetCompat necesita serializarse o dos applies concurrentes se pisan.
+func compatIndexLockPath(indexPath string) string {
+	return indexPath + ".lock"
+}
+
+// lockCompatIndex toma el lock exclusivo del índice. El plazo es corto: el
+// índice es un archivo chico y no puede quedar trabado.
+func lockCompatIndex(indexPath string) (*os.File, error) {
+	path := compatIndexLockPath(indexPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, fmt.Errorf("crear %s: %w", filepath.Dir(path), err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("abrir el lock del índice: %w", err)
+	}
+	deadline := time.Now().Add(lockTimeout)
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+			f.Close()
+			return nil, fmt.Errorf("tomar el lock del índice: %w", err)
+		}
+		if !time.Now().Before(deadline) {
+			f.Close()
+			return nil, fmt.Errorf("otra operación en curso sobre el índice de compatibilidad")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// unlockCompatIndex suelta el lock del índice.
+func unlockCompatIndex(f *os.File) {
+	if f == nil {
+		return
+	}
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	_ = f.Close()
 }
 
 // AttachCompat completa el campo compat de cada item desde el índice.
@@ -317,19 +413,73 @@ func AttachCompat(items []Item) []Item {
 		return items
 	}
 	idx := LoadCompatIndex(path)
+	presentes := compatPresentes()
+	durs := compatDuraciones(idx)
 	for i := range items {
 		e, ok := idx.Entries[items[i].ID]
 		if !ok || e.State == "" {
 			e = CompatEntry{State: CompatUnknown}
 		}
-		if e.Video != "" {
-			if _, err := os.Stat(e.Video); err != nil {
-				e.Video = ""
-			}
+		if e.Video != "" && !compatVideoExiste(e.Video, presentes) {
+			e.Video = ""
+		}
+		if e.Duration == 0 {
+			e.Duration = durs[items[i].ID]
 		}
 		items[i].Compat = &e
 	}
 	return items
+}
+
+// compatPresentes lista los MP4 de la carpeta de compatibilidad con una sola
+// pasada: un stat por item en `we list --json` era un stat por item.
+func compatPresentes() map[string]bool {
+	out := map[string]bool{}
+	dir, err := CompatDir()
+	if err != nil {
+		return out
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".mp4") {
+			continue
+		}
+		out[filepath.Join(dir, e.Name())] = true
+	}
+	return out
+}
+
+// compatVideoExiste dice si el MP4 sigue en disco. Los de la carpeta de
+// compatibilidad salen de la lista; los de otra parte, de un stat.
+func compatVideoExiste(video string, presentes map[string]bool) bool {
+	if presentes[video] {
+		return true
+	}
+	dir, err := CompatDir()
+	if err == nil && filepath.Dir(video) == dir {
+		return false
+	}
+	_, err = os.Stat(video)
+	return err == nil
+}
+
+// compatDuraciones lee la duración de los sidecars de los ids del índice:
+// el front la usa para saber cuánto dura el clip de compatibilidad.
+func compatDuraciones(idx CompatIndex) map[string]float64 {
+	out := map[string]float64{}
+	for id := range idx.Entries {
+		sc, err := LoadCompatSidecar(id)
+		if err != nil {
+			continue
+		}
+		if sc.Duration > 0 {
+			out[id] = sc.Duration
+		}
+	}
+	return out
 }
 
 // AttachCompatStatus completa el campo compat de cada fila de `we status`.
@@ -339,10 +489,18 @@ func AttachCompatStatus(items []ProcStatus) []ProcStatus {
 		return items
 	}
 	idx := LoadCompatIndex(path)
+	presentes := compatPresentes()
+	durs := compatDuraciones(idx)
 	for i := range items {
 		e, ok := idx.Entries[items[i].ID]
 		if !ok || e.State == "" {
 			e = CompatEntry{State: CompatUnknown}
+		}
+		if e.Video != "" && !compatVideoExiste(e.Video, presentes) {
+			e.Video = ""
+		}
+		if e.Duration == 0 {
+			e.Duration = durs[items[i].ID]
 		}
 		items[i].Compat = &e
 	}
@@ -373,8 +531,14 @@ func RecordCompat(id, output string) (CompatEntry, error) {
 // probeDurationMeta es el seam de los tests: por defecto usa ffprobe.
 var probeDurationMeta = Probe
 
+// CompatMaxDuration es el tope de la duración de un clip de compatibilidad:
+// 600 s, el mismo límite que acepta `--duration`. Un preview de una hora
+// pedía un clip de una hora (cientos de GB de frames en /tmp).
+const CompatMaxDuration = 600
+
 // ProbeDuration devuelve la duración del preview redondeada hacia arriba, o
-// 30 s si no hay preview o ffprobe no la puede leer.
+// 30 s si no hay preview o ffprobe no la puede leer. El tope de 600 s evita
+// el clip de una hora que un preview largo pedía.
 func ProbeDuration(ctx context.Context, preview string) float64 {
 	if strings.TrimSpace(preview) == "" {
 		return CompatFallbackDuration
@@ -385,7 +549,11 @@ func ProbeDuration(ctx context.Context, preview string) float64 {
 	if err != nil || m.Duration <= 0 {
 		return CompatFallbackDuration
 	}
-	return math.Ceil(m.Duration)
+	d := math.Ceil(m.Duration)
+	if d > CompatMaxDuration {
+		return CompatMaxDuration
+	}
+	return d
 }
 
 // compatLockPath es el lock por id, junto al índice.
@@ -413,6 +581,58 @@ func compatLockPID(path string) int {
 	return pid
 }
 
+// lockVacio dice que el lock existe pero no tiene pid legible: o lo está
+// creando otro proceso ahora mismo o quedó de una corrida vieja. No se
+// borra nunca por ser "stale": un lock recién creado se respeta.
+func lockVacio(path string) bool {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	return fi.Size() == 0
+}
+
+// createLock publica el lock con su contenido (el pid) de una sola vez: el
+// contenido va primero a un temporal y el enlace al destino es atómico
+// (link falla con EEXIST si el destino ya existe). Con O_EXCL y un Fprintf
+// después había una ventana en la que el lock existía vacío y otro proceso
+// lo tomaba por stale: dos conversiones a la vez.
+//
+// Devuelve true si este proceso tomó el lock.
+func createLock(path string) (bool, error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false, fmt.Errorf("crear %s: %w", dir, err)
+	}
+	tmp, err := os.CreateTemp(dir, ".lock-*")
+	if err != nil {
+		return false, fmt.Errorf("crear el temporal del lock: %w", err)
+	}
+	name := tmp.Name()
+	if _, err := tmp.WriteString(strconv.Itoa(os.Getpid()) + "\n"); err != nil {
+		tmp.Close()
+		os.Remove(name)
+		return false, fmt.Errorf("escribir el lock: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(name)
+		return false, fmt.Errorf("cerrar el lock: %w", err)
+	}
+	if err := os.Chmod(name, 0o644); err != nil {
+		os.Remove(name)
+		return false, fmt.Errorf("permisos del lock: %w", err)
+	}
+	if err := os.Link(name, path); err != nil {
+		os.Remove(name)
+		if errors.Is(err, os.ErrExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("publicar el lock %s: %w", path, err)
+	}
+	os.Remove(name)
+	return true, nil
+}
+
 // CompatConverting dice si hay una conversión viva para el id.
 func CompatConverting(id string) bool {
 	path, err := compatLockPath(id)
@@ -428,29 +648,32 @@ type CompatLock struct {
 	path string
 }
 
-// Lock toma el lock del id con O_CREATE|O_EXCL. Un lock con pid muerto es
-// stale: se borra y se reintenta una vez.
+// Lock toma el lock del id. Un lock con pid muerto es stale: se borra y se
+// reintenta una vez. Un lock sin pid (recién creado) NO se borra: se trata
+// como conversión en curso.
 func Lock(id string) (*CompatLock, error) {
 	path, err := compatLockPath(id)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, fmt.Errorf("crear %s: %w", filepath.Dir(path), err)
-	}
 	for intento := 0; intento < 2; intento++ {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-		if err == nil {
-			_, _ = fmt.Fprintf(f, "%d\n", os.Getpid())
-			_ = f.Close()
-			return &CompatLock{path: path}, nil
-		}
-		if !errors.Is(err, os.ErrExist) {
+		tomado, err := createLock(path)
+		if err != nil {
 			return nil, fmt.Errorf("tomar el lock de %s: %w", id, err)
 		}
-		if pid := compatLockPID(path); pid > 0 && pidAlive(pid) {
+		if tomado {
+			return &CompatLock{path: path}, nil
+		}
+		pid := compatLockPID(path)
+		if pid > 0 && pidAlive(pid) {
 			return nil, fmt.Errorf("ya hay una conversión en curso para %s (pid %d)", id, pid)
 		}
+		if pid == 0 {
+			// Sin pid legible: el lock se está creando o quedó de una corrida
+			// vieja. No se borra: podría ser una conversión viva.
+			return nil, fmt.Errorf("ya hay una conversión en curso para %s (lock en curso)", id)
+		}
+		// pid muerto: stale, se puede tomar.
 		_ = os.Remove(path)
 	}
 	return nil, fmt.Errorf("no pude tomar el lock de %s", id)
@@ -566,7 +789,14 @@ func compatSourceForID(id string) CompatSource {
 	return compatSource(filepath.Join(root, id))
 }
 
-// compatFresh dice si el MP4 existe y el sidecar coincide con la fuente.
+// compatFresh dice si el MP4 existe y el sidecar lo describe: la fuente
+// coincide y el sidecar es POSTERIOR al MP4.
+//
+// El orden importa: Convert publica el MP4 con un rename y recién después
+// escribe el sidecar. Un corte entre las dos cosas deja un MP4 nuevo con el
+// sidecar de la conversión anterior: con sólo comparar la fuente, `compat
+// status` decía "fresco" y el front reproducía un clip que el sidecar no
+// describe. Con la mtime del sidecar, ese MP4 no es fresco y se reconvierte.
 func compatFresh(id string, videoPath string) bool {
 	st, err := os.Stat(videoPath)
 	if err != nil || st.IsDir() || st.Size() == 0 {
@@ -577,7 +807,18 @@ func compatFresh(id string, videoPath string) bool {
 		return false
 	}
 	src := compatSourceForID(id)
-	return src.Size != 0 && sc.Source == src
+	if src.Size == 0 || sc.Source != src {
+		return false
+	}
+	scPath, err := CompatSidecarPath(id)
+	if err != nil {
+		return false
+	}
+	scInfo, err := os.Stat(scPath)
+	if err != nil {
+		return false
+	}
+	return !scInfo.ModTime().Before(st.ModTime())
 }
 
 // CompatVideoFresh devuelve el MP4 de compatibilidad de un id si existe y el
@@ -786,13 +1027,20 @@ func Convert(ctx context.Context, item Item, opts ConvertOptions) (ConvertResult
 		_ = os.Remove(tmp)
 		return res, fmt.Errorf("probar el MP4 generado: %w", err)
 	}
+	// Los frames capturados pueden repetir el mismo cuadro: se cuentan los
+	// hashes distintos con framemd5 para no vender 121 frames de una imagen.
+	// El error no se ignora: un clip congelado se reporta, no se disimula con
+	// frames_unicos=0 (fix 4). Se cuenta sobre el temporal: si falla, no se
+	// publica ningún MP4.
+	videoFrames, uniq, err := frameStats(ctx, ffmpeg.Path, tmp)
+	if err != nil {
+		_ = os.Remove(tmp)
+		return res, fmt.Errorf("contar los frames de %s: %w", tmp, err)
+	}
 	if err := os.Rename(tmp, videoPath); err != nil {
 		_ = os.Remove(tmp)
 		return res, fmt.Errorf("publicar %s: %w", videoPath, err)
 	}
-	// Los frames capturados pueden repetir el mismo cuadro: se cuentan los
-	// hashes distintos con framemd5 para no vender 121 frames de una imagen.
-	videoFrames, uniq, _ := frameStats(ctx, ffmpeg.Path, videoPath)
 
 	src := compatSource(item.Dir)
 	state := ClassifyLog(readFileString(filepath.Join(mustStateDir(), "compat-"+item.ID+".engine.log")))
@@ -1150,29 +1398,6 @@ func readFileString(path string) string {
 		return ""
 	}
 	return string(b)
-}
-
-// stopChild baja un hijo propio: TERM al grupo, espera y KILL. Sólo toca el
-// pid que este proceso lanzó (setsid: el grupo es del hijo). El proceso que
-// salió por Pdeathsig ya no necesita este camino: el kernel lo mató.
-func stopChild(cmd *exec.Cmd) {
-	if cmd == nil || cmd.Process == nil {
-		return
-	}
-	pid := cmd.Process.Pid
-	stopGroup(pid)
-	done := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-		<-done
-	}
 }
 
 // engineVersion identifica al motor. El binario no reporta versión (cualquier
