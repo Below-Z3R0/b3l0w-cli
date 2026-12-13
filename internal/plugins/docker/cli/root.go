@@ -764,6 +764,11 @@ func composeCmd(args []string) int {
 		return 2
 	}
 	ctx, cancel := ctxDe()
+	if accion == "up" || accion == "pull" {
+		// compose up y compose pull descargan imágenes: tardan.
+		cancel()
+		ctx, cancel = ctxLargo()
+	}
 	defer cancel()
 	res, err := docker.ComposeAction(ctx, runnerActual(), args[0], accion)
 	data, _ := json.Marshal(map[string]any{"ok": err == nil && res.OK, "command": res.Command, "output": res.Output})
@@ -789,14 +794,23 @@ func infoCmd(args []string) int {
 	return 0
 }
 
+// ctxDe es el contexto de las lecturas: preguntarle el estado a docker es
+// rápido y no tiene por qué esperar.
 func ctxDe() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), 60*time.Second)
+	return context.WithTimeout(context.Background(), docker.TimeoutLectura)
+}
+
+// ctxLargo es el contexto de los comandos que mueven cosas: build, pull,
+// push, exec y compose up/pull. Con el plazo global de 60 s un build largo
+// moría con "signal: killed" y el daemon seguía compilando (A2).
+func ctxLargo() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), docker.TimeoutLargo)
 }
 
 // ctxRespaldo es el timeout del respaldo de volúmenes: empaquetar o
 // restaurar un volumen grande tarda bastante más que un comando normal.
 func ctxRespaldo() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), 30*time.Minute)
+	return context.WithTimeout(context.Background(), docker.TimeoutLargo)
 }
 
 func snapshot(args []string) int {
@@ -1152,7 +1166,7 @@ func execCmd(args []string) int {
 	if codigo := idInvalido("exec", id); codigo != 0 {
 		return codigo
 	}
-	ctx, cancel := ctxDe()
+	ctx, cancel := ctxLargo()
 	defer cancel()
 	res, err := docker.ExecInContainer(ctx, runnerActual(), id, argv)
 	if err != nil {
@@ -1430,7 +1444,7 @@ func pullCmd(args []string) int {
 	if codigo := idInvalido("pull", resto[0]); codigo != 0 {
 		return codigo
 	}
-	ctx, cancel := ctxDe()
+	ctx, cancel := ctxLargo()
 	defer cancel()
 	res, err := docker.Pull(ctx, runnerActual(), resto[0])
 	return salidaJSON(res, err, jsonFlag)
@@ -1445,7 +1459,7 @@ func pushCmd(args []string) int {
 	if codigo := idInvalido("push", resto[0]); codigo != 0 {
 		return codigo
 	}
-	ctx, cancel := ctxDe()
+	ctx, cancel := ctxLargo()
 	defer cancel()
 	res, err := docker.Push(ctx, runnerActual(), resto[0])
 	return salidaJSON(res, err, jsonFlag)
@@ -1553,7 +1567,7 @@ func buildCmd(args []string) int {
 			}
 		}
 	}
-	ctx, cancel := ctxDe()
+	ctx, cancel := ctxLargo()
 	defer cancel()
 	res, err := docker.Build(ctx, runnerActual(), etiqueta, contexto, dockerfile)
 	return salidaJSON(res, err, jsonFlag)

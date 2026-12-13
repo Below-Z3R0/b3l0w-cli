@@ -10,6 +10,16 @@ import (
 	"time"
 )
 
+// TimeoutLargo es el plazo de las operaciones que tardan de verdad: un
+// build, un pull de una imagen grande, un push, un exec o un compose.
+//
+// TimeoutLectura es el de las lecturas: preguntarle el estado a docker es
+// rápido y no tiene por qué esperar.
+const (
+	TimeoutLargo   = 30 * time.Minute
+	TimeoutLectura = 60 * time.Second
+)
+
 // Project agrupa los contenedores de un mismo stack de compose. Se arma desde
 // las etiquetas del snapshot: `docker compose ls` no dice el estado agregado y
 // obligaría a un proceso extra por refresco.
@@ -136,7 +146,7 @@ var verbosConArchivo = map[string]bool{
 // provided" (A1).
 func ComposeAction(ctx context.Context, run Runner, project, action string) (Action, error) {
 	run = runnerDe(run)
-	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, TimeoutLargo)
 	defer cancel()
 
 	archivos, err := ComposeFiles(ctx, run, project)
