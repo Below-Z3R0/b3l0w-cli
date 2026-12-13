@@ -1100,6 +1100,11 @@ func salidaJSON(res docker.Action, err error, asJSON bool) int {
 		cuerpo := map[string]any{"ok": err == nil, "command": res.Command, "output": res.Output}
 		if err != nil {
 			cuerpo["error"] = err.Error()
+			// M2: el front descarta stdout cuando el exit code no es 0 y
+			// muestra "exit N: " + stderr. Sin escribir el error a stderr,
+			// toda acción fallida llegaba al front como un error sin texto.
+			// El código de salida no cambia.
+			fmt.Fprintln(os.Stderr, "error:", err)
 		}
 		data, _ := json.Marshal(cuerpo)
 		fmt.Println(string(data))
@@ -1191,6 +1196,9 @@ func imprimirExec(res docker.ExecResult, err error, jsonFlag bool) int {
 		cuerpo := map[string]any{"ok": err == nil, "running": res.Running, "exit": res.Exit, "output": res.Output}
 		if err != nil {
 			cuerpo["error"] = err.Error()
+			// M2: mismo motivo que en salidaJSON: con exit ≠ 0 el front
+			// descarta stdout y sólo muestra stderr.
+			fmt.Fprintln(os.Stderr, "error:", err)
 		}
 		data, _ := json.Marshal(cuerpo)
 		fmt.Println(string(data))
