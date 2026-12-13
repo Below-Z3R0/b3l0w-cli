@@ -411,7 +411,7 @@ func cgroupV1DePrueba(t *testing.T, memoria, cpu string, controlador string) {
 		}
 	}
 	escribir(dirMem, "memory.usage_in_bytes", memoria+"\n")
-	escribir(dirMem, "memory.limit_in_bytes", "max\n")
+	escribir(dirMem, "memory.limit_in_bytes", "9223372036854771712\n")
 	if controlador != "" {
 		dirCPU := filepath.Join(raiz, controlador, ruta)
 		if err := os.MkdirAll(dirCPU, 0o755); err != nil {
@@ -626,5 +626,236 @@ func TestEnriquecerStatsConInspectParcialNoAbortaLasFilas(t *testing.T) {
 	}
 	if filas[1].MemUsage != "1.0MiB / 7.44GiB" {
 		t.Errorf("la fila sin pid tiene que quedar como la informo docker: %q", filas[1].MemUsage)
+	}
+}
+
+// Dos procesos a la vez se pisan el archivo de muestras: al guardar se
+// relee el archivo y se mergea por id, quedandose con la muestra mas
+// reciente. Si no, el archivo retrocede en el tiempo (RB-03).
+func TestGuardarMuestrasCPUMergeaConElArchivo(t *testing.T) {
+	muestrasEnTemporal(t)
+	base := time.Unix(1000, 0)
+	anteriorAhora := ahora
+	ahora = func() time.Time { return base }
+	defer func() { ahora = anteriorAhora }()
+
+	// Otro proceso dejo en el archivo una muestra mas reciente.
+	enDisco := map[string]muestraGuardada{
+		"abc123def456": {Uso: 2_000_000, Cuando: base.Add(10 * time.Second).UnixMicro()},
+		"otro":         {Uso: 5, Cuando: base.Add(5 * time.Second).UnixMicro()},
+	}
+	datos, err := json.Marshal(enDisco)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archivoMuestras, datos, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Este proceso tiene en memoria una muestra mas vieja del mismo id.
+	reiniciarMuestrasCPU()
+	muCPU.Lock()
+	prevCPU["abc123def456"] = muestraCPU{uso: 1_500_000, cuando: base.Add(5 * time.Second)}
+	muCPU.Unlock()
+
+	guardarMuestrasCPU()
+
+	datos, err = os.ReadFile(archivoMuestras)
+	if err != nil {
+		t.Fatalf("no se guardaron las muestras: %v", err)
+	}
+	var guardadas map[string]muestraGuardada
+	if err := json.Unmarshal(datos, &guardadas); err != nil {
+		t.Fatalf("archivo invalido: %v", err)
+	}
+	if g, ok := guardadas["abc123def456"]; !ok || g.Uso != 2_000_000 {
+		t.Errorf("muestra=%+v, tiene que quedar la mas reciente (la del archivo)", g)
+	}
+	if _, ok := guardadas["otro"]; !ok {
+		t.Error("la muestra del otro proceso no se puede perder")
+	}
+}
+
+// La ventana de 10 minutos tambien se aplica al cargar: una muestra vieja
+// no sirve para el delta (RB-01).
+func TestCargarMuestrasCPUDescartaLasViejas(t *testing.T) {
+	muestrasEnTemporal(t)
+	base := time.Unix(1000, 0)
+	anteriorAhora := ahora
+	ahora = func() time.Time { return base }
+	defer func() { ahora = anteriorAhora }()
+
+	guardadas := map[string]muestraGuardada{
+		"viejo":  {Uso: 10, Cuando: base.Add(-11 * time.Minute).UnixMicro()},
+		"nuevo":  {Uso: 20, Cuando: base.Add(-time.Minute).UnixMicro()},
+		"futuro": {Uso: 30, Cuando: base.Add(time.Minute).UnixMicro()},
+	}
+	datos, err := json.Marshal(guardadas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archivoMuestras, datos, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reiniciarMuestrasCPU()
+	cargarMuestrasCPU()
+	muCPU.Lock()
+	defer muCPU.Unlock()
+	if _, ok := prevCPU["viejo"]; ok {
+		t.Error("la muestra vieja no se puede usar: la ventana tambien aplica al cargar")
+	}
+	if _, ok := prevCPU["futuro"]; ok {
+		t.Error("una muestra del futuro no se puede usar: el reloj fue hacia atras")
+	}
+	if _, ok := prevCPU["nuevo"]; !ok {
+		t.Error("la muestra dentro de la ventana tiene que estar")
+	}
+}
+
+// Con el reloj hacia atras la muestra no se persiste: si quedara en el
+// archivo, la corrida siguiente calcularia el delta sobre una ventana
+// enorme (RB-02).
+func TestPctCPUConRelojAtrasNoPersisteLaMuestra(t *testing.T) {
+	muestrasEnTemporal(t)
+	base := time.Unix(1000, 0)
+	anteriorAhora := ahora
+	ahora = func() time.Time { return base }
+	defer func() { ahora = anteriorAhora }()
+
+	reiniciarMuestrasCPU()
+	muCPU.Lock()
+	prevCPU["a"] = muestraCPU{uso: 1_000_000, cuando: base}
+	muCPU.Unlock()
+
+	// El reloj se atrasa una hora: la muestra es anterior a la previa.
+	if _, ok := pctCPU("a", 2_000_000, base.Add(-time.Hour)); ok {
+		t.Fatal("con el reloj hacia atras no hay porcentaje")
+	}
+	muCPU.Lock()
+	previa, quedo := prevCPU["a"]
+	muCPU.Unlock()
+	if !quedo || previa.cuando != base || previa.uso != 1_000_000 {
+		t.Errorf("la muestra previa tiene que quedar intacta: %+v", previa)
+	}
+
+	// Y una muestra en el futuro tampoco se persiste.
+	if _, ok := pctCPU("b", 3_000_000, base.Add(time.Hour)); ok {
+		t.Fatal("una muestra del futuro no da porcentaje")
+	}
+	muCPU.Lock()
+	_, hayB := prevCPU["b"]
+	muCPU.Unlock()
+	if hayB {
+		t.Error("una muestra del futuro no se puede persistir")
+	}
+}
+
+// En cgroup v1 real, sin límite, `memory.limit_in_bytes` vale
+// 9223372036854771712 (no "max"): es un número enorme y el guard
+// `c.memLimit <= total` lo descarta. Si el guard desaparece, ese número
+// pasa a ser el denominador y el MemUsage sale "1.0MiB /
+// 9007199254740988KiB" (RB-04).
+func TestEnriquecerStatsConLimiteRealDeV1UsaElTotalDelHost(t *testing.T) {
+	muestrasEnTemporal(t)
+	cgroupV1DePrueba(t, "1048576", "0", "")
+	anteriorLectura := leerCgroup
+	leerCgroup = func(pid int) (consumo, bool) {
+		return leerCgroupEn("/docker/abc", false)
+	}
+	defer func() { leerCgroup = anteriorLectura }()
+
+	fila := []Stat{{ID: "abc123def456", Name: "db", MemUsage: "83.37MiB / 7.445GiB"}}
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "abc123def4567890 4242\n", nil
+	}
+	enriquecerStats(context.Background(), run, fila)
+	total := memoriaDelHost()
+	if total == 0 {
+		t.Skip("sin /proc/meminfo")
+	}
+	quiere := "1.0MiB / " + formatearBytes(total)
+	if fila[0].MemUsage != quiere {
+		t.Errorf("mem=%q, quería %q: el límite real de v1 no puede ser el denominador", fila[0].MemUsage, quiere)
+	}
+	if strings.Contains(fila[0].MemUsage, "9007199254740988KiB") {
+		t.Errorf("mem=%q: el límite de v1 sin límite se coló en el denominador", fila[0].MemUsage)
+	}
+}
+
+// En una instalación limpia el directorio de caché no existe: guardar las
+// muestras tiene que crearlo. Sin el MkdirAll, os.CreateTemp falla y no
+// queda ninguna muestra: el CPU% del cgroup nunca llega al panel (RB-05).
+func TestGuardarMuestrasCPUCreaElDirectorioDeCache(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), "cache-inexistente")
+	t.Setenv("XDG_CACHE_HOME", cache)
+	ruta := rutaArchivoMuestras()
+	if ruta == "" {
+		t.Fatal("no se pudo resolver la ruta del archivo de muestras")
+	}
+	dir := filepath.Dir(ruta)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("el directorio %q tiene que no existir antes de guardar: %v", dir, err)
+	}
+	anteriorArchivo := archivoMuestras
+	anteriorMapa := prevCPU
+	archivoMuestras = ruta
+	muCPU.Lock()
+	prevCPU = map[string]muestraCPU{}
+	muCPU.Unlock()
+	t.Cleanup(func() {
+		archivoMuestras = anteriorArchivo
+		muCPU.Lock()
+		prevCPU = anteriorMapa
+		muCPU.Unlock()
+	})
+
+	muCPU.Lock()
+	prevCPU["abc123def456"] = muestraCPU{uso: 1_000_000, cuando: ahora()}
+	muCPU.Unlock()
+	guardarMuestrasCPU()
+
+	datos, err := os.ReadFile(ruta)
+	if err != nil {
+		t.Fatalf("guardarMuestrasCPU tiene que crear el directorio y dejar el archivo: %v", err)
+	}
+	var guardadas map[string]muestraGuardada
+	if err := json.Unmarshal(datos, &guardadas); err != nil {
+		t.Fatalf("archivo invalido: %v", err)
+	}
+	if g, ok := guardadas["abc123def456"]; !ok || g.Uso != 1_000_000 {
+		t.Errorf("muestra=%+v, tiene que quedar guardada", g)
+	}
+}
+
+// Sin /proc/meminfo no hay denominador: la fila conserva el MemUsage que
+// informó docker (con su " / X") en vez de quedar el número pelado, y
+// `Enriched` queda en false porque no se aplicó la memoria del cgroup
+// (RB-06).
+func TestEnriquecerStatsSinTotalConservaElMemUsageDeDocker(t *testing.T) {
+	muestrasEnTemporal(t)
+	cgroupDePrueba(t, "125100032", "37154816", "1000")
+	anteriorLectura := leerCgroup
+	leerCgroup = func(pid int) (consumo, bool) {
+		return leerCgroupEn("/system.slice/docker-abc.scope", true)
+	}
+	defer func() { leerCgroup = anteriorLectura }()
+	anteriorTotal := memoriaDelHost
+	memoriaDelHost = func() uint64 { return 0 }
+	defer func() { memoriaDelHost = anteriorTotal }()
+
+	fila := []Stat{{ID: "abc123def456", Name: "db", MemPct: 1.09, MemUsage: "83.37MiB / 7.445GiB"}}
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "abc123def4567890 4242\n", nil
+	}
+	enriquecerStats(context.Background(), run, fila)
+	if fila[0].MemUsage != "83.37MiB / 7.445GiB" {
+		t.Errorf("mem=%q, tenía que quedar como la informó docker (con su \" / X\")", fila[0].MemUsage)
+	}
+	if fila[0].MemPct != 1.09 {
+		t.Errorf("memPct=%v, el de docker tiene que quedar", fila[0].MemPct)
+	}
+	if fila[0].Enriched {
+		t.Error("sin denominador no se aplicó la memoria del cgroup: no puede estar enriquecida")
 	}
 }

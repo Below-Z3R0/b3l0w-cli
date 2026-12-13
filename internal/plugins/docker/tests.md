@@ -167,6 +167,9 @@ esperaba, en vez de devolver vacío en silencio.
 | `TestEnriquecerStatsMarcaLasFilasEnriquecidas` | `Enriched` va `true` en la fila que salió del cgroup y `false` en la que no. Cierra **BD-04**. |
 | `TestEnriquecerStatsUsaElLimiteDelCgroup` | Con `memory.max` de 256MiB, el `MemUsage` es `"119.3MiB / 256MiB"` y el `MemPct` es contra 256MiB. Cierra **BD-03**. |
 | `TestEnriquecerStatsSinLimiteUsaElTotalDelHost` | Sin límite (`"max"`), el denominador es el `MemTotal` del host. Cierra **BD-03**. |
+| `TestEnriquecerStatsConLimiteRealDeV1UsaElTotalDelHost` | En cgroup v1 real, sin límite, `memory.limit_in_bytes` vale `9223372036854771712`: el denominador es el `MemTotal` del host y el `MemUsage` nunca dice `9007199254740988KiB`. Cierra **RB-04**. |
+| `TestGuardarMuestrasCPUCreaElDirectorioDeCache` | Con `XDG_CACHE_HOME` en un directorio inexistente, `guardarMuestrasCPU` crea el directorio y deja el archivo de muestras. Cierra **RB-05**. |
+| `TestEnriquecerStatsSinTotalConservaElMemUsageDeDocker` | Sin `/proc/meminfo` la fila conserva el `MemUsage` de docker (con su `" / X"`), el `MemPct` de docker y `Enriched` queda en `false`. Cierra **RB-06**. |
 | `TestEnriquecerStatsCalculaElCPUConDosLecturas` | Dos lecturas separadas en el tiempo (reloj inyectable) con uso creciente dan el `CPUPct` esperado; sin muestra previa el valor de docker no se pisa. Cierra **BD-06**. |
 | `TestEnriquecerStatsPersisteLasMuestrasDeCPU` | La muestra queda en el archivo y la corrida siguiente la carga: el CPU% sale del delta entre procesos. Cierra **BD-01**. |
 | `TestGuardarMuestrasCPUDescartaLasViejas` | Las muestras con más de 10 minutos se descartan al guardar (y salen de la memoria). Cierra **BD-07**. |

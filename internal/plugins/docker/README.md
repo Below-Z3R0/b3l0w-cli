@@ -181,15 +181,24 @@ números de `docker stats` por los del cgroup del proceso:
   (la caché) — el panel ve 900 MiB donde docker dice 2.4 MiB. El
   denominador es el **límite del contenedor** (`memory.max`), no el
   `MemTotal` del host: un contenedor con `--memory=256m` sale
-  `"408.0KiB / 256MiB"`, y su `MemPct` es contra 256 MiB.
+  `"408.0KiB / 256MiB"`, y su `MemPct` es contra 256 MiB. Que `MemPct`
+  sea el % del límite del contenedor y no de la RAM del host es un cambio
+  de significado **deliberado y aceptado** (RB-07): se reporta por
+  contrato con el consumidor. En cgroup v1, sin límite,
+  `memory.limit_in_bytes` vale `9223372036854771712` y el guard
+  `c.memLimit <= total` lo descarta, así que el denominador cae al
+  `MemTotal` del host (RB-04).
 - **CPU**: `cpu.stat` (`usage_usec`) es un acumulado, así que el % sale del
   delta contra la muestra anterior. Como el panel corre `b3l0w docker stats`
   en un proceso nuevo cada pocos segundos, las muestras se persisten en
   `os.UserCacheDir()/b3l0w/docker-cpu.json` (`{id: {uso, cuando}}`, `cuando`
   en microsegundos epoch) y se descartan a los 10 minutos.
-- **`Enriched`**: `true` sólo cuando la fila salió del cgroup. Si no se
-  pudo leer (podman sin permisos, contenedor muerto), la fila conserva los
-  números de `docker stats`: es peor número, pero nunca uno inventado.
+- **`Enriched`**: `true` sólo cuando el `MemUsage` y el `MemPct` de la
+  fila salieron del cgroup (RB-06); el `cpuPct` puede seguir siendo el de
+  `docker stats` si el cgroup no expone el contador (cgroup v1 sin
+  `cpuacct`). Si no se pudo leer (podman sin permisos, contenedor muerto),
+  la fila conserva los números de `docker stats`: es peor número, pero
+  nunca uno inventado.
 
 Si `docker inspect` falla (un contenedor muere entre `stats` e `inspect`),
 el inspect igual imprime las filas buenas: el enriquecimiento sigue con las

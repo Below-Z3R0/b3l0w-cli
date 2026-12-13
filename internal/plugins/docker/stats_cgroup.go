@@ -239,11 +239,19 @@ func cargarMuestrasCPU() {
 	}
 	muCPU.Lock()
 	defer muCPU.Unlock()
+	corte := ahora()
 	for id, g := range guardadas {
 		if _, hay := prevCPU[id]; hay {
 			continue
 		}
-		prevCPU[id] = muestraCPU{uso: g.Uso, cuando: time.UnixMicro(g.Cuando)}
+		m := time.UnixMicro(g.Cuando)
+		// La ventana de muestras se aplica tambien al cargar (RB-01): una
+		// muestra vieja no sirve para el delta, y una muestra en el futuro
+		// delata un reloj que fue hacia atras.
+		if corte.Sub(m) > ventanaMuestras || m.After(corte) {
+			continue
+		}
+		prevCPU[id] = muestraCPU{uso: g.Uso, cuando: m}
 	}
 }
 
@@ -266,6 +274,12 @@ func guardarMuestrasCPU() {
 		guardadas[id] = muestraGuardada{Uso: m.uso, Cuando: m.cuando.UnixMicro()}
 	}
 	muCPU.Unlock()
+	// Otro proceso puede haber guardado una muestra mas nueva del mismo
+	// contenedor (el panel refresca cada pocos segundos y el usuario
+	// corre `b3l0w docker stats` a mano): sin merge, el ultimo en
+	// escribir deja el archivo mas viejo y la corrida siguiente promedia
+	// sobre una ventana doble (RB-03).
+	guardadas = mezclarConArchivo(guardadas, corte)
 	datos, err := json.Marshal(guardadas)
 	if err != nil {
 		return
@@ -293,14 +307,49 @@ func guardarMuestrasCPU() {
 	}
 }
 
-// pctCPU calcula el % de CPU desde la lectura anterior (100% = un núcleo).
+// mezclarConArchivo relee el archivo de muestras y lo fusiona con las
+// muestras en memoria: por id queda la mas reciente de las dos. Las
+// muestras del archivo que ya superaron la ventana se descartan, asi que
+// el archivo tampoco crece con contenedores que ya no estan.
+func mezclarConArchivo(guardadas map[string]muestraGuardada, corte time.Time) map[string]muestraGuardada {
+	datos, err := os.ReadFile(archivoMuestras)
+	if err != nil {
+		return guardadas
+	}
+	var enDisco map[string]muestraGuardada
+	if err := json.Unmarshal(datos, &enDisco); err != nil {
+		return guardadas
+	}
+	for id, g := range enDisco {
+		if m, ok := guardadas[id]; ok && m.Cuando >= g.Cuando {
+			continue
+		}
+		if corte.Sub(time.UnixMicro(g.Cuando)) > ventanaMuestras {
+			continue
+		}
+		guardadas[id] = g
+	}
+	return guardadas
+}
+
+// pctCPU calcula el % de CPU desde la lectura anterior (100% = un nucleo).
 // Devuelve ok=false en la primera lectura o si el contenedor se reinició.
 func pctCPU(id string, uso uint64, cuando time.Time) (float64, bool) {
 	muCPU.Lock()
 	defer muCPU.Unlock()
 	previo, hay := prevCPU[id]
+	// La muestra se valida antes de persistirse (RB-02): con el reloj hacia
+	// atras (NTP en step, reloj manual, VM restaurada) guardar un
+	// timestamp viejo envenena el archivo y la corrida siguiente calcula el
+	// delta sobre una ventana enorme.
+	if hay && !cuando.After(previo.cuando) {
+		return 0, false
+	}
+	if cuando.After(ahora()) {
+		return 0, false
+	}
 	prevCPU[id] = muestraCPU{uso: uso, cuando: cuando}
-	if !hay || !cuando.After(previo.cuando) || uso < previo.uso {
+	if !hay || uso < previo.uso {
 		return 0, false
 	}
 	transcurrido := cuando.Sub(previo.cuando).Seconds()
@@ -311,7 +360,9 @@ func pctCPU(id string, uso uint64, cuando time.Time) (float64, bool) {
 }
 
 // memoriaDelHost lee MemTotal de /proc/meminfo, para el % sobre el total.
-func memoriaDelHost() uint64 {
+// Es una variable para que los tests puedan simular un host sin
+// /proc/meminfo (RB-06).
+var memoriaDelHost = func() uint64 {
 	datos, err := os.ReadFile("/proc/meminfo")
 	if err != nil {
 		return 0
@@ -422,8 +473,6 @@ func enriquecerStats(ctx context.Context, run Runner, filas []Stat) {
 			continue
 		}
 		fila := &filas[i]
-		fila.Enriched = true
-		fila.MemUsage = formatearBytes(c.memBytes)
 		// El denominador es el límite del contenedor si lo tiene; si no,
 		// el total del host (BD-03).
 		denominador, texto := uint64(0), ""
@@ -432,7 +481,12 @@ func enriquecerStats(ctx context.Context, run Runner, filas []Stat) {
 		} else if total > 0 {
 			denominador, texto = total, formatearBytes(total)
 		}
+		// Sin denominador no hay " / X" que armar: la fila conserva el
+		// MemUsage de docker (con su formato) y no se marca como
+		// enriquecida. `Enriched` tiene que significar que los números de
+		// memoria salieron del cgroup, no que se lo leyó (RB-06).
 		if denominador > 0 {
+			fila.Enriched = true
 			fila.MemPct = float64(c.memBytes) / float64(denominador) * 100
 			fila.MemUsage = fmt.Sprintf("%s / %s", formatearBytes(c.memBytes), texto)
 		}
