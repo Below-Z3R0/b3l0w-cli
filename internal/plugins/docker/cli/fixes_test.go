@@ -258,6 +258,51 @@ func TestVolumeImportConRutaRelativaNoMontaLaRaiz(t *testing.T) {
 
 // ── D5 ───────────────────────────────────────────────────────────────────
 
+// runnerCompose responde el `compose ls` con un stack y anota los pedidos:
+// el comando de compose va con el archivo del proyecto resuelto (A1).
+type runnerCompose struct {
+	pedidos []string
+	archivo string
+}
+
+func (g *runnerCompose) run(ctx context.Context, args ...string) (string, error) {
+	g.pedidos = append(g.pedidos, strings.Join(args, " "))
+	if len(args) >= 2 && args[0] == "compose" && args[1] == "ls" {
+		return `[{"Name":"shop","Status":"running(1)","ConfigFiles":"` + g.archivo + `"}]`, nil
+	}
+	return "salida", nil
+}
+
+// ultimo devuelve el último pedido al runner.
+func (g *runnerCompose) ultimo() string {
+	if len(g.pedidos) == 0 {
+		return ""
+	}
+	return g.pedidos[len(g.pedidos)-1]
+}
+
+func conRunnerCompose(t *testing.T, g *runnerCompose) func() {
+	t.Helper()
+	anterior := runner
+	anteriorPodman := runnerPodman
+	runner = g.run
+	runnerPodman = g.run
+	return func() {
+		runner = anterior
+		runnerPodman = anteriorPodman
+	}
+}
+
+// composeDePrueba escribe un compose.yaml de mentira y devuelve su ruta.
+func composeDePrueba(t *testing.T) string {
+	t.Helper()
+	ruta := filepath.Join(t.TempDir(), "compose.yaml")
+	if err := os.WriteFile(ruta, []byte("services: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return ruta
+}
+
 // TestComposeAceptaElActionDespuesDelProyecto es el D5: el flag puede
 // venir en cualquier posición.
 func TestComposeAceptaElActionDespuesDelProyecto(t *testing.T) {
@@ -267,35 +312,36 @@ func TestComposeAceptaElActionDespuesDelProyecto(t *testing.T) {
 		{"compose", "shop", "--action=up"},
 	}
 	for _, args := range casos {
-		g := &runnerGrabador{}
-		restaurar := conRunnerGrabador(t, g)
+		archivo := composeDePrueba(t)
+		g := &runnerCompose{archivo: archivo}
+		restaurar := conRunnerCompose(t, g)
 		capturaStdout(t, func() {
 			if codigo := Run(args); codigo != 0 {
 				t.Errorf("%v: código = %d, quería 0", args, codigo)
 			}
 		})
 		restaurar()
-		if len(g.pedidos) != 1 {
-			t.Fatalf("%v: pedidos = %v", args, g.pedidos)
-		}
-		if g.pedidos[0] != "compose -p shop up -d" {
-			t.Errorf("%v: comando = %q, quería 'compose -p shop up -d'", args, g.pedidos[0])
+		querido := "compose -p shop -f " + archivo + " up -d"
+		if g.ultimo() != querido {
+			t.Errorf("%v: comando = %q, quería %q", args, g.ultimo(), querido)
 		}
 	}
 }
 
 // TestComposeSinActionUsaRestart: el default sigue siendo restart.
 func TestComposeSinActionUsaRestart(t *testing.T) {
-	g := &runnerGrabador{}
-	restaurar := conRunnerGrabador(t, g)
+	archivo := composeDePrueba(t)
+	g := &runnerCompose{archivo: archivo}
+	restaurar := conRunnerCompose(t, g)
 	defer restaurar()
 	capturaStdout(t, func() {
 		if codigo := Run([]string{"compose", "shop"}); codigo != 0 {
 			t.Errorf("código = %d, quería 0", codigo)
 		}
 	})
-	if len(g.pedidos) != 1 || g.pedidos[0] != "compose -p shop restart" {
-		t.Errorf("pedidos = %v, quería 'compose -p shop restart'", g.pedidos)
+	querido := "compose -p shop -f " + archivo + " restart"
+	if g.ultimo() != querido {
+		t.Errorf("pedidos = %v, quería %q", g.pedidos, querido)
 	}
 }
 

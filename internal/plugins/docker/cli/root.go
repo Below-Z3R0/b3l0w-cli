@@ -716,6 +716,11 @@ func eventsCmd(args []string) int {
 	return 0
 }
 
+// verbosCompose son las acciones de compose que el CLI acepta.
+var verbosCompose = map[string]bool{
+	"up": true, "down": true, "restart": true, "stop": true, "pull": true,
+}
+
 func composeCmd(args []string) int {
 	args, jsonFlag := sacarFlag(args, "--json")
 	_ = jsonFlag
@@ -723,6 +728,17 @@ func composeCmd(args []string) int {
 	// posicional, así que `compose <proyecto> --action up` perdía la acción
 	// y corría la de por defecto (D5).
 	args, accion, hayAccion := extraerValor(args, "--action")
+	// `compose up <proyecto>` también se acepta: el verbo puede ir antes
+	// del proyecto, como en la línea de comandos de docker.
+	if !hayAccion && len(args) >= 2 && verbosCompose[args[0]] {
+		accion = args[0]
+		args = append([]string{args[1]}, args[2:]...)
+		hayAccion = true
+	}
+	if !hayAccion && len(args) == 1 && verbosCompose[args[0]] {
+		fmt.Fprintln(os.Stderr, "compose: falta el nombre del proyecto")
+		return 2
+	}
 	if !hayAccion || accion == "" {
 		accion = "restart"
 	}
