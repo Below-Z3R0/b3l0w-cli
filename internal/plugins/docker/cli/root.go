@@ -838,6 +838,11 @@ func snapshot(args []string) int {
 		if snap.Error != "" {
 			return 1
 		}
+		// Las filas que no se pudieron leer no se descartan en silencio:
+		// van en el snapshot (warnings) y también a stderr (M1).
+		for _, aviso := range snap.Warnings {
+			fmt.Fprintln(os.Stderr, "aviso:", aviso)
+		}
 		return 0
 	}
 	fmt.Printf("contenedores %d (running %d · parados %d · unhealthy %d)\n",
@@ -852,6 +857,11 @@ func snapshot(args []string) int {
 	fmt.Printf("imágenes %d · volúmenes %d · redes %d\n", len(snap.Images), len(snap.Volumes), len(snap.Networks))
 	if snap.Error != "" {
 		fmt.Fprintln(os.Stderr, "aviso:", snap.Error)
+	}
+	// M1: las filas que no se pudieron leer se avisan, sin tirar el
+	// snapshot: las buenas se muestran igual.
+	for _, aviso := range snap.Warnings {
+		fmt.Fprintln(os.Stderr, "aviso:", aviso)
 	}
 	return 0
 }

@@ -80,7 +80,7 @@ func TestVersionDePrefiereElServidor(t *testing.T) {
 
 func TestCollectEngineEtiquetaCadaRecurso(t *testing.T) {
 	run := nuevoFake().
-		con("ps -a --no-trunc --format {{json .}}", filaPS+"\n").
+		con("ps -a --no-trunc --format "+FormatoPS, filaPS+"\n").
 		con("images --format {{json .}}", `{"ID":"sha256:abc","Repository":"nginx","Tag":"latest","Size":"10MB","CreatedAt":"2024-01-01","Dangling":false}`+"\n").
 		con("volume ls --format {{json .}}", `{"Name":"datos","Driver":"local","Mountpoint":"/var/lib/docker/volumes/datos/_data"}`+"\n").
 		con("network ls --format {{json .}}", `{"ID":"net1","Name":"bridge","Driver":"bridge","Scope":"local"}`+"\n")

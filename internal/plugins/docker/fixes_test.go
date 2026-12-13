@@ -71,7 +71,7 @@ func TestHealthLogTomaLasUltimasCinco(t *testing.T) {
 // lista puede salir `null`.
 func TestListasDelSnapshotNoSonNull(t *testing.T) {
 	f := nuevoFake().
-		con("ps --no-trunc --format {{json .}}", `{"ID":"c1","Names":"web","State":"running","Status":"Up 1 hour"}`+"\n").
+		con("ps --no-trunc --format " + FormatoPS, `{"ID":"c1","Names":"web","State":"running","Status":"Up 1 hour"}`+"\n").
 		con("images --format {{json .}}", "").
 		con("volume ls --format {{json .}}", "").
 		con("network ls --format {{json .}}", "")

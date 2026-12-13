@@ -11,7 +11,7 @@ import (
 const filaPS = `{"ID":"abc123def456789","Names":"web","Image":"nginx:latest","State":"running","Status":"Up 3 hours (healthy)","Command":"nginx","Ports":"0.0.0.0:8080->80/tcp","CreatedAt":"2024-01-01 10:00:00 +0000 UTC","Labels":"com.docker.compose.project=shop,com.docker.compose.service=web"}`
 
 func TestContainersParseaLaFila(t *testing.T) {
-	run := nuevoFake().con("ps --no-trunc --format {{json .}}", filaPS+"\n")
+	run := nuevoFake().con("ps --no-trunc --format "+FormatoPS, filaPS+"\n")
 	lista, err := Containers(context.Background(), run.run, false)
 	if err != nil {
 		t.Fatalf("Containers: %v", err)
@@ -44,7 +44,7 @@ func TestContainersParseaLaFila(t *testing.T) {
 }
 
 func TestContainersContenedorParado(t *testing.T) {
-	run := nuevoFake().con("ps -a --no-trunc --format {{json .}}",
+	run := nuevoFake().con("ps -a --no-trunc --format "+FormatoPS,
 		`{"ID":"deadbeefcafe","Names":"viejo","Image":"alpine","State":"exited","Status":"Exited (0) 2 hours ago","Ports":""}`+"\n")
 	lista, err := Containers(context.Background(), run.run, true)
 	if err != nil {
@@ -74,7 +74,7 @@ func TestContainersContenedorParado(t *testing.T) {
 }
 
 func TestContainersOrdenaPorProyectoYNombre(t *testing.T) {
-	run := nuevoFake().con("ps --no-trunc --format {{json .}}", strings.Join([]string{
+	run := nuevoFake().con("ps --no-trunc --format "+FormatoPS, strings.Join([]string{
 		`{"ID":"c3","Names":"zebra","State":"running","Status":"Up 1 minute","Labels":"com.docker.compose.project=zoo"}`,
 		`{"ID":"c2","Names":"alfa","State":"running","Status":"Up 1 minute","Labels":"com.docker.compose.project=zoo"}`,
 		`{"ID":"c1","Names":"solo","State":"running","Status":"Up 1 minute"}`,
@@ -95,7 +95,7 @@ func TestContainersOrdenaPorProyectoYNombre(t *testing.T) {
 func TestContainersNombreConComaSeCorta(t *testing.T) {
 	// `docker ps` separa con coma los nombres de los contenedores que
 	// comparten alias de red.
-	run := nuevoFake().con("ps --no-trunc --format {{json .}}",
+	run := nuevoFake().con("ps --no-trunc --format "+FormatoPS,
 		`{"ID":"c1","Names":"web,web2","State":"running","Status":"Up 1 minute"}`+"\n")
 	lista, err := Containers(context.Background(), run.run, false)
 	if err != nil {
@@ -107,7 +107,7 @@ func TestContainersNombreConComaSeCorta(t *testing.T) {
 }
 
 func TestContainersDeduceEstadoSiVieneVacio(t *testing.T) {
-	run := nuevoFake().con("ps --no-trunc --format {{json .}}", strings.Join([]string{
+	run := nuevoFake().con("ps --no-trunc --format "+FormatoPS, strings.Join([]string{
 		`{"ID":"c1","Names":"a","Status":"Up 5 seconds"}`,
 		`{"ID":"c2","Names":"b","Status":"Created"}`,
 	}, "\n")+"\n")
@@ -124,7 +124,7 @@ func TestContainersDeduceEstadoSiVieneVacio(t *testing.T) {
 }
 
 func TestContainersSaltaLineasBasura(t *testing.T) {
-	run := nuevoFake().con("ps --no-trunc --format {{json .}}", strings.Join([]string{
+	run := nuevoFake().con("ps --no-trunc --format "+FormatoPS, strings.Join([]string{
 		"",
 		"Cannot connect to the Docker daemon",
 		`{"ID":"roto","Names":`,
@@ -137,10 +137,21 @@ func TestContainersSaltaLineasBasura(t *testing.T) {
 	if len(lista) != 1 || lista[0].Name != "bueno" {
 		t.Fatalf("solo debía quedar la fila válida: %+v", lista)
 	}
+	// M1: la fila rota no se descarta en silencio: el snapshot avisa.
+	run.con("images --format {{json .}}", "").
+		con("volume ls --format {{json .}}", "").
+		con("network ls --format {{json .}}", "")
+	snap := Collect(context.Background(), run.run, false)
+	if len(snap.Warnings) == 0 {
+		t.Error("la fila que no se pudo leer tiene que quedar avisada")
+	}
+	if snap.Error != "" {
+		t.Errorf("una fila rota no puede tirar el snapshot: %s", snap.Error)
+	}
 }
 
 func TestContainersPropagaElError(t *testing.T) {
-	run := nuevoFake().falla("ps --no-trunc --format {{json .}}", "", errors.New("daemon caído"))
+	run := nuevoFake().falla("ps --no-trunc --format "+FormatoPS, "", errors.New("daemon caído"))
 	if _, err := Containers(context.Background(), run.run, false); err == nil {
 		t.Fatal("el error del daemon debería volver")
 	}
@@ -203,7 +214,7 @@ func TestVolumesYRedes(t *testing.T) {
 
 func TestCollectCuentaYAgrupa(t *testing.T) {
 	run := nuevoFake().
-		con("ps --no-trunc --format {{json .}}", strings.Join([]string{
+		con("ps --no-trunc --format "+FormatoPS, strings.Join([]string{
 			`{"ID":"c1","Names":"web","State":"running","Status":"Up 3 hours (healthy)","Labels":"com.docker.compose.project=shop,com.docker.compose.service=web"}`,
 			`{"ID":"c2","Names":"db","State":"running","Status":"Up 1 hour (unhealthy)","Labels":"com.docker.compose.project=shop,com.docker.compose.service=db"}`,
 			`{"ID":"c3","Names":"cache","State":"exited","Status":"Exited (0) 1 hour ago","Labels":"com.docker.compose.project=shop,com.docker.compose.service=cache"}`,
@@ -241,7 +252,7 @@ func TestCollectCuentaYAgrupa(t *testing.T) {
 }
 
 func TestCollectPropagaElError(t *testing.T) {
-	run := nuevoFake().falla("ps --no-trunc --format {{json .}}", "", errors.New("daemon caído"))
+	run := nuevoFake().falla("ps --no-trunc --format "+FormatoPS, "", errors.New("daemon caído"))
 	snap := Collect(context.Background(), run.run, false)
 	if snap.Error == "" {
 		t.Fatal("el snapshot debería llevar el error")
