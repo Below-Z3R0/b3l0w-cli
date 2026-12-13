@@ -411,7 +411,7 @@ func cgroupV1DePrueba(t *testing.T, memoria, cpu string, controlador string) {
 		}
 	}
 	escribir(dirMem, "memory.usage_in_bytes", memoria+"\n")
-	escribir(dirMem, "memory.limit_in_bytes", "max\n")
+	escribir(dirMem, "memory.limit_in_bytes", "9223372036854771712\n")
 	if controlador != "" {
 		dirCPU := filepath.Join(raiz, controlador, ruta)
 		if err := os.MkdirAll(dirCPU, 0o755); err != nil {
@@ -748,5 +748,37 @@ func TestPctCPUConRelojAtrasNoPersisteLaMuestra(t *testing.T) {
 	muCPU.Unlock()
 	if hayB {
 		t.Error("una muestra del futuro no se puede persistir")
+	}
+}
+
+// En cgroup v1 real, sin límite, `memory.limit_in_bytes` vale
+// 9223372036854771712 (no "max"): es un número enorme y el guard
+// `c.memLimit <= total` lo descarta. Si el guard desaparece, ese número
+// pasa a ser el denominador y el MemUsage sale "1.0MiB /
+// 9007199254740988KiB" (RB-04).
+func TestEnriquecerStatsConLimiteRealDeV1UsaElTotalDelHost(t *testing.T) {
+	muestrasEnTemporal(t)
+	cgroupV1DePrueba(t, "1048576", "0", "")
+	anteriorLectura := leerCgroup
+	leerCgroup = func(pid int) (consumo, bool) {
+		return leerCgroupEn("/docker/abc", false)
+	}
+	defer func() { leerCgroup = anteriorLectura }()
+
+	fila := []Stat{{ID: "abc123def456", Name: "db", MemUsage: "83.37MiB / 7.445GiB"}}
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "abc123def4567890 4242\n", nil
+	}
+	enriquecerStats(context.Background(), run, fila)
+	total := memoriaDelHost()
+	if total == 0 {
+		t.Skip("sin /proc/meminfo")
+	}
+	quiere := "1.0MiB / " + formatearBytes(total)
+	if fila[0].MemUsage != quiere {
+		t.Errorf("mem=%q, quería %q: el límite real de v1 no puede ser el denominador", fila[0].MemUsage, quiere)
+	}
+	if strings.Contains(fila[0].MemUsage, "9007199254740988KiB") {
+		t.Errorf("mem=%q: el límite de v1 sin límite se coló en el denominador", fila[0].MemUsage)
 	}
 }
