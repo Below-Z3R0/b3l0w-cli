@@ -360,7 +360,9 @@ func pctCPU(id string, uso uint64, cuando time.Time) (float64, bool) {
 }
 
 // memoriaDelHost lee MemTotal de /proc/meminfo, para el % sobre el total.
-func memoriaDelHost() uint64 {
+// Es una variable para que los tests puedan simular un host sin
+// /proc/meminfo (RB-06).
+var memoriaDelHost = func() uint64 {
 	datos, err := os.ReadFile("/proc/meminfo")
 	if err != nil {
 		return 0
@@ -471,8 +473,6 @@ func enriquecerStats(ctx context.Context, run Runner, filas []Stat) {
 			continue
 		}
 		fila := &filas[i]
-		fila.Enriched = true
-		fila.MemUsage = formatearBytes(c.memBytes)
 		// El denominador es el límite del contenedor si lo tiene; si no,
 		// el total del host (BD-03).
 		denominador, texto := uint64(0), ""
@@ -481,7 +481,12 @@ func enriquecerStats(ctx context.Context, run Runner, filas []Stat) {
 		} else if total > 0 {
 			denominador, texto = total, formatearBytes(total)
 		}
+		// Sin denominador no hay " / X" que armar: la fila conserva el
+		// MemUsage de docker (con su formato) y no se marca como
+		// enriquecida. `Enriched` tiene que significar que los números de
+		// memoria salieron del cgroup, no que se lo leyó (RB-06).
 		if denominador > 0 {
+			fila.Enriched = true
 			fila.MemPct = float64(c.memBytes) / float64(denominador) * 100
 			fila.MemUsage = fmt.Sprintf("%s / %s", formatearBytes(c.memBytes), texto)
 		}

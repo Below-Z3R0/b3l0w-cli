@@ -827,3 +827,35 @@ func TestGuardarMuestrasCPUCreaElDirectorioDeCache(t *testing.T) {
 		t.Errorf("muestra=%+v, tiene que quedar guardada", g)
 	}
 }
+
+// Sin /proc/meminfo no hay denominador: la fila conserva el MemUsage que
+// informó docker (con su " / X") en vez de quedar el número pelado, y
+// `Enriched` queda en false porque no se aplicó la memoria del cgroup
+// (RB-06).
+func TestEnriquecerStatsSinTotalConservaElMemUsageDeDocker(t *testing.T) {
+	muestrasEnTemporal(t)
+	cgroupDePrueba(t, "125100032", "37154816", "1000")
+	anteriorLectura := leerCgroup
+	leerCgroup = func(pid int) (consumo, bool) {
+		return leerCgroupEn("/system.slice/docker-abc.scope", true)
+	}
+	defer func() { leerCgroup = anteriorLectura }()
+	anteriorTotal := memoriaDelHost
+	memoriaDelHost = func() uint64 { return 0 }
+	defer func() { memoriaDelHost = anteriorTotal }()
+
+	fila := []Stat{{ID: "abc123def456", Name: "db", MemPct: 1.09, MemUsage: "83.37MiB / 7.445GiB"}}
+	run := func(ctx context.Context, args ...string) (string, error) {
+		return "abc123def4567890 4242\n", nil
+	}
+	enriquecerStats(context.Background(), run, fila)
+	if fila[0].MemUsage != "83.37MiB / 7.445GiB" {
+		t.Errorf("mem=%q, tenía que quedar como la informó docker (con su \" / X\")", fila[0].MemUsage)
+	}
+	if fila[0].MemPct != 1.09 {
+		t.Errorf("memPct=%v, el de docker tiene que quedar", fila[0].MemPct)
+	}
+	if fila[0].Enriched {
+		t.Error("sin denominador no se aplicó la memoria del cgroup: no puede estar enriquecida")
+	}
+}
