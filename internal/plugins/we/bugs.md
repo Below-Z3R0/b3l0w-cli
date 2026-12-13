@@ -1900,3 +1900,26 @@ nunca lo vio) más el binario real para los caminos que no tocan la red:
 Siempre con `FAKE-KEY-PROBE-…`: la key real del usuario no se usó en ninguna
 sonda. No se corrió la suite (la verifica el orquestador) ni se tocó código,
 tests o README.
+
+---
+
+# Cierre de la revisión `fix/we-review` (2026-12-13)
+
+Los 16 hallazgos del informe `docs/reviews/revision-2026-12-12.md` (backend)
+quedaron así:
+
+- **Cerrados con test:** 1 (lock atómico), 2 (fresh por mtime), 3 (XDG por
+  comando y log en el estado real), 4 (frameStats propaga el error), 5
+  (Owner/uid en el reaper), 6 (flock del índice), 7 (tope de 600 s), 8
+  (tmp/loop huérfanos), 9 (lock fuera de la espera de gracia), 10 (barrido con
+  environ/starttime), 11 (`paused`/`started`/`duration` en el contrato; `kind`
+  sólo en status), 13 (stopChild fuera), 14 (id numérico para engine), 15
+  (frames en el camino de caché), 16 (ReadDir en una pasada).
+- **12 sigue pendiente:** emitir `unsupported` cuando el motor muere al
+  arrancar; el enum existe pero no se emite y el front tendría que consumirlo
+  (coordinar antes de tocarlo).
+- **RM2** (de la Ronda A: `stop` borra el pidfile aunque no haya podido matar)
+  sigue abierto, fuera del alcance de este cierre.
+
+Verificación: `go build ./...`, `go vet ./...`, `go test -short
+./internal/plugins/we/...` (419 tests) y `go test -race`, los cuatro verdes.

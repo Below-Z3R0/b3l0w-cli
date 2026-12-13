@@ -357,7 +357,10 @@ type ProcStatus struct {
 	Kind    string `json:"kind"`
 	Alive   bool   `json:"alive"`
 	Started int64  `json:"started"`
-	Log     string `json:"log"`
+	// Paused es el proceso detenido (SIGSTOP): mpvpaper y el motor en pausa
+	// quedan en estado T y el contrato lo publica.
+	Paused bool   `json:"paused"`
+	Log    string `json:"log"`
 	// Compat es el estado del índice para el id de la fila.
 	Compat *CompatEntry `json:"compat,omitempty"`
 }
@@ -823,6 +826,13 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 		return res, errors.New("falta --id (el motor necesita un wallpaper)")
 	}
 	res.ID = id
+	// El workshop identifica la escena por número: un id de texto no es una
+	// escena válida y el motor falla sin decir por qué.
+	if kind == KindEngine {
+		if _, err := strconv.Atoi(id); err != nil {
+			return res, fmt.Errorf("kind engine: el id debe ser numérico (recibí %q)", id)
+		}
+	}
 
 	// Toda escena va por su MP4: el tipo del catálogo manda, no el log ni el
 	// índice. Si el catálogo falla o el tipo es video/web se sigue con el motor.
@@ -876,7 +886,12 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 	if err != nil {
 		return res, err
 	}
-	defer unlockState(lock)
+	locked := true
+	defer func() {
+		if locked {
+			unlockState(lock)
+		}
+	}()
 
 	// Una sola salida, un solo proceso: se baja el de ESTA salida y no se toca
 	// el de otro monitor.
@@ -938,7 +953,10 @@ func Apply(req ApplyRequest) (ApplyResult, error) {
 		wait = applyGrace
 	}
 	// La espera es la ventana en la que una escena que no carga se delata:
-	// arranca, crea el contexto y muere. Con 400 ms pasaba por sana.
+	// arranca, crea el contexto y muere. Con 400 ms pasaba por sana. El lock
+	// se suelta antes: el pidfile ya está escrito y otro apply no espera la gracia.
+	unlockState(lock)
+	locked = false
 	if wait > 0 {
 		time.Sleep(wait)
 	}
@@ -1219,15 +1237,34 @@ func Status(outputs []string) ([]ProcStatus, error) {
 	sort.Slice(states, func(i, j int) bool { return states[i].Output < states[j].Output })
 	items := make([]ProcStatus, 0, len(states))
 	for _, st := range states {
+		alive := pidAlive(st.PID) && cmdlineMatches(st)
 		items = append(items, ProcStatus{
 			Output:  st.Output,
 			PID:     st.PID,
 			ID:      st.ID,
 			Kind:    st.Kind,
-			Alive:   pidAlive(st.PID) && cmdlineMatches(st),
+			Alive:   alive,
 			Started: st.Started,
+			Paused:  alive && procPaused(st.PID),
 			Log:     logPath(dir, st.Output),
 		})
 	}
 	return items, nil
+}
+
+// procPaused lee el estado del proceso: en pausa queda en "T" (stopped).
+func procPaused(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(line, "State:") {
+			return strings.Contains(line, "T")
+		}
+	}
+	return false
 }

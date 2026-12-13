@@ -32,6 +32,9 @@ type headlessTarget struct {
 	Output  string
 	Width   int
 	Height  int
+	// RuntimeDir es el XDG_RUNTIME_DIR de la sesión privada; va en el env de
+	// cada comando, no en el global del proceso.
+	RuntimeDir string
 }
 
 // renderInfo describe cómo salió el clip: método, output, frames y fps reales.
@@ -45,13 +48,26 @@ type renderInfo struct {
 // waylandEnv arma el entorno del motor y de las herramientas en la sesión
 // headless: Wayland puro, sin DISPLAY heredado de la terminal.
 func waylandEnv(display string) []string {
+	return waylandEnvIn(display, "")
+}
+
+// waylandEnvIn es waylandEnv con el XDG_RUNTIME_DIR de una sesión privada: el
+// compositor headless corre con el suyo y el proceso que convierte no puede
+// cambiar el global (la sesión del usuario sigue en el original).
+func waylandEnvIn(display, runtimeDir string) []string {
 	drop := map[string]bool{"DISPLAY": true, "XDG_SESSION_TYPE": true}
-	env := make([]string, 0, len(os.Environ())+2)
+	if runtimeDir != "" {
+		drop["XDG_RUNTIME_DIR"] = true
+	}
+	env := make([]string, 0, len(os.Environ())+3)
 	for _, kv := range os.Environ() {
 		if k, _, ok := strings.Cut(kv, "="); ok && drop[k] {
 			continue
 		}
 		env = append(env, kv)
+	}
+	if runtimeDir != "" {
+		env = append(env, "XDG_RUNTIME_DIR="+runtimeDir)
 	}
 	return append(env, "WAYLAND_DISPLAY="+display, "XDG_SESSION_TYPE=wayland")
 }
@@ -106,10 +122,15 @@ func headlessOutputs(raw []byte) ([]headlessTarget, error) {
 // probeOutputs corre `wlr-randr --json` contra una sesión y devuelve sus
 // outputs headless.
 func probeOutputs(ctx context.Context, wlr, display string) []headlessTarget {
+	return probeOutputsIn(ctx, wlr, display, "")
+}
+
+// probeOutputsIn es probeOutputs con el runtime de una sesión privada.
+func probeOutputsIn(ctx context.Context, wlr, display, runtimeDir string) []headlessTarget {
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, wlr, "--json")
-	cmd.Env = waylandEnv(display)
+	cmd.Env = waylandEnvIn(display, runtimeDir)
 	out, err := cmd.Output()
 	if err != nil {
 		return nil
@@ -165,7 +186,7 @@ func forceMode(ctx context.Context, wlr string, t *headlessTarget) {
 	defer cancel()
 	modo := fmt.Sprintf("%dx%d", CompatWidth, CompatHeight)
 	cmd := exec.CommandContext(cctx, wlr, "--output", t.Output, "--custom-mode", modo)
-	cmd.Env = waylandEnv(t.Display)
+	cmd.Env = waylandEnvIn(t.Display, t.RuntimeDir)
 	if err := cmd.Run(); err != nil {
 		return
 	}
@@ -241,7 +262,7 @@ func waitRenderGrim(ctx context.Context, grimPath string, t headlessTarget, id s
 		}
 		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		cmd := exec.CommandContext(cctx, grimPath, grimArgs(t.Output, probe)...)
-		cmd.Env = waylandEnv(t.Display)
+		cmd.Env = waylandEnvIn(t.Display, t.RuntimeDir)
 		err := runGuarded(cmd)
 		cancel()
 		if err == nil {
@@ -296,7 +317,7 @@ func runGrim(ctx context.Context, grimPath string, t headlessTarget, path string
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, grimPath, grimArgs(t.Output, path)...)
-	cmd.Env = waylandEnv(t.Display)
+	cmd.Env = waylandEnvIn(t.Display, t.RuntimeDir)
 	return runGuarded(cmd)
 }
 
@@ -304,7 +325,7 @@ func runGrim(ctx context.Context, grimPath string, t headlessTarget, path string
 // como cierra el MP4. Sólo se usa si el binario existe.
 func captureWfRecorder(ctx context.Context, bin string, t headlessTarget, out string, duration int) error {
 	cmd := exec.Command(bin, wfRecorderArgs(t.Output, out, CompatFPS)...)
-	cmd.Env = waylandEnv(t.Display)
+	cmd.Env = waylandEnvIn(t.Display, t.RuntimeDir)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	proc, err := startGuarded(cmd)
 	if err != nil {
@@ -373,10 +394,8 @@ func privateHeadless(ctx context.Context, id string) (headlessTarget, func(), bo
 	// El compositor es su propio grupo (setsid): el pidfile global lo
 	// publica para que el reaper lo baje si este proceso muere.
 	recordCompatGroup(proc.pid(), id)
-	prevRT := os.Getenv("XDG_RUNTIME_DIR")
 	stop := func() {
 		proc.stop()
-		os.Setenv("XDG_RUNTIME_DIR", prevRT)
 		logf.Close()
 		os.RemoveAll(rt)
 	}
@@ -385,10 +404,10 @@ func privateHeadless(ctx context.Context, id string) (headlessTarget, func(), bo
 	var target headlessTarget
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(filepath.Join(rt, "wayland-0")); err == nil {
-			os.Setenv("XDG_RUNTIME_DIR", rt)
-			if ts := probeOutputs(ctx, mustWlr(), "wayland-0"); len(ts) > 0 {
+			if ts := probeOutputsIn(ctx, mustWlr(), "wayland-0", rt); len(ts) > 0 {
 				target = ts[0]
 				target.Display = "wayland-0"
+				target.RuntimeDir = rt
 				break
 			}
 		}
@@ -431,7 +450,7 @@ func renderWayland(ctx context.Context, item Item, t headlessTarget, duration in
 	}
 	defer engineLog.Close()
 	engine := exec.Command(enginePath, compatWaylandEngineArgs(item.ID, t.Output)...)
-	engine.Env = waylandEnv(t.Display)
+	engine.Env = waylandEnvIn(t.Display, t.RuntimeDir)
 	engine.Stdout = engineLog
 	engine.Stderr = engineLog
 	engine.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

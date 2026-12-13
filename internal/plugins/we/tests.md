@@ -397,4 +397,20 @@ son 19 en `wallhaven_edge_test.go` y 15 en `cli/wallhaven_edge_test.go`.
 
 Los conteos salen de contar las funciones `Test*` de cada archivo:
 `grep -rhoE '^func (Test[A-Za-z0-9_]+)' internal/plugins/we/*_test.go | wc -l`
-→ 150, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 206.
+→ 203, y lo mismo sobre `internal/plugins/we/cli/*_test.go` → 216.
+
+## Cierre de la revisión `fix/we-review` (2026-12-13)
+
+Los seis tests nuevos de `review_fixes_test.go`, uno por hallazgo del cierre:
+
+| Test | Qué fija |
+|---|---|
+| `TestWaylandEnvInForzaRuntime` | El XDG_RUNTIME_DIR de la sesión headless va en el env del comando y el global no cambia |
+| `TestCompatLogEnStateDir` | El log de compat escribe en `WE_STATE_DIR` |
+| `TestProcPausedLeeState` | SIGSTOP deja el proceso en T y SIGCONT lo limpia |
+| `TestStatusExponePaused` | `status` publica `paused` junto con `alive` |
+| `TestApplyIdEngineNoNumerico` | `kind engine` rechaza un id no numérico |
+| `TestApplySueltaLockAntesDeLaEspera` | El lock se suelta antes de la gracia: un segundo apply no espera |
+
+Totales: **419 tests** (203 en `we`, 216 en `wecli`), 0 rojos. `go test -short`,
+`go test -race`, `go vet` y `gofmt` limpios.

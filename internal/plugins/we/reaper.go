@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -205,10 +206,17 @@ func ReapCompatOrphans() (int, error) {
 	if !compatGlobalLockFree() {
 		return 0, nil
 	}
+	a, ok := LoadCompatActive()
+	// El dueño de la conversión sigue en pie: su conversión no es huérfana.
+	// El lock global puede haber desaparecido (borrado a mano, crashed de su
+	// proceso) y el pidfile seguir ahí: matar sus grupos sería matar una
+	// conversión viva.
+	if ok && a.Owner > 1 && a.Owner != os.Getpid() && pidAlive(a.Owner) {
+		return 0, nil
+	}
 	// Los temporales no tienen dueño vivo: el padre no corre sus defers si lo
 	// matan. Con el lock global libre, cualquier dir es de una conversión muerta.
 	cleanCompatTemp()
-	a, ok := LoadCompatActive()
 	if !ok {
 		return 0, nil
 	}
@@ -235,6 +243,11 @@ func ReapCompatOrphans() (int, error) {
 		if pidAlive(g.PGID) && g.StartTime != 0 && procStartTime(g.PGID) != g.StartTime {
 			continue
 		}
+		// Un grupo de otro usuario no se toca: sólo se bajan los grupos
+		// nuestros (mismo uid), aunque el pidfile los mencione.
+		if uid := procUID(g.PGID); uid > 0 && uid != os.Getuid() {
+			continue
+		}
 		if !groupAlive(g.PGID) {
 			continue
 		}
@@ -247,9 +260,34 @@ func ReapCompatOrphans() (int, error) {
 	return bajados, nil
 }
 
+// procUID devuelve el uid real del proceso (campo Uid de /proc/<pid>/status);
+// 0 si no se puede leer.
+func procUID(pid int) int {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if !strings.HasPrefix(line, "Uid:") {
+			continue
+		}
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			return 0
+		}
+		uid, err := strconv.Atoi(f[1])
+		if err != nil {
+			return 0
+		}
+		return uid
+	}
+	return 0
+}
+
 // cleanCompatTemp borra los directorios temporales que dejó una conversión
 // muerta: los frames PPM de 1080p son cientos de MB en tmpfs y el defer del
-// padre no corre si lo matan.
+// padre no corre si lo matan. Sólo borra los de este usuario: en /tmp
+// conviven los de los demás.
 func cleanCompatTemp() {
 	for _, pat := range []string{
 		filepath.Join(os.TempDir(), "we-compat-frames-*"),
@@ -257,9 +295,25 @@ func cleanCompatTemp() {
 	} {
 		matches, _ := filepath.Glob(pat)
 		for _, dir := range matches {
+			if !dirOwnedByUID(dir, os.Getuid()) {
+				continue
+			}
 			_ = os.RemoveAll(dir)
 		}
 	}
+}
+
+// dirOwnedByUID dice si el directorio pertenece al uid dado.
+func dirOwnedByUID(path string, uid int) bool {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false
+	}
+	return int(st.Uid) == uid
 }
 
 // compatGlobalLockFree dice que no hay ninguna conversión viva en otro
@@ -294,25 +348,29 @@ func LockGlobal(wait time.Duration) (*CompatLock, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, fmt.Errorf("crear %s: %w", filepath.Dir(path), err)
-	}
 	deadline := time.Now().Add(wait)
 	stales := 0
 	for {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-		if err == nil {
-			_, _ = fmt.Fprintf(f, "%d\n", os.Getpid())
-			_ = f.Close()
-			return &CompatLock{path: path}, nil
-		}
-		if !errors.Is(err, os.ErrExist) {
+		tomado, err := createLock(path)
+		if err != nil {
 			return nil, fmt.Errorf("tomar el lock global de conversión: %w", err)
+		}
+		if tomado {
+			return &CompatLock{path: path}, nil
 		}
 		pid := compatLockPID(path)
 		if pid > 0 && pidAlive(pid) {
 			if wait <= 0 || !time.Now().Before(deadline) {
 				return nil, fmt.Errorf("ya hay una conversión en curso (pid %d)", pid)
+			}
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+		if pid == 0 {
+			// Lock sin pid legible: lo está creando otro proceso o quedó de
+			// una corrida vieja. No se borra: se espera al deadline.
+			if wait <= 0 || !time.Now().Before(deadline) {
+				return nil, fmt.Errorf("ya hay una conversión en curso (lock en curso)")
 			}
 			time.Sleep(200 * time.Millisecond)
 			continue
