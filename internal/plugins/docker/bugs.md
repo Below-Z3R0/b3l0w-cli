@@ -1721,3 +1721,81 @@ que ser el del cgroup. **Comprobado por reversión**: con
 
 **Test.** `TestStatsEnriqueceLaMemoriaDesdeElCgroup`.
 
+
+---
+
+## Adenda 2026-12-12 — regresión del backend Go (`internal/plugins/docker`)
+
+Revisión de regresión en contexto cero sobre el backend Go del plugin
+`containers`, sobre `main` de `b3l0w-cli` en `2e2e489` (PR #53). Siete
+hallazgos: **seis arreglados** (RB-01 a RB-06) y **uno aceptado** (RB-07).
+La evidencia de la revisión está en `reviews/2026-12-12/regresion-back.md`
+y el cierre en `reviews/2026-12-12/cierre-regresion-back.md`.
+
+| ID | Sev | Archivo:línea | Síntoma | Estado | Commit |
+|---|---|---|---|---|---|
+| RB-01 | MEDIO | `stats_cgroup.go:228` | La ventana de 10 min de las muestras de CPU se aplicaba **sólo al guardar**: al cargar, una muestra de 30 min promediaba el CPU% del panel | arreglado | `fa10f40` |
+| RB-02 | MEDIO | `stats_cgroup.go:302` | `pctCPU` guardaba la muestra **antes** de validar: con el reloj hacia atrás el timestamp viejo quedaba en el archivo y la corrida siguiente promediaba sobre una ventana enorme | arreglado | `fa10f40` |
+| RB-03 | MEDIO | `stats_cgroup.go:274` | Al guardar no se mergeaba con el archivo: dos procesos a la vez se pisaban y el archivo **retrocedía** en el tiempo | arreglado | `78ad505` |
+| RB-04 | MEDIO | `stats_cgroup_test.go:414` | El fixture de cgroup v1 escribía `"max"`, que un v1 real **nunca** escribe: el guard `c.memLimit <= total` quedaba sin ejercitar y la suite no detectaba quitarlo | arreglado | `170fdf1` |
+| RB-05 | MEDIO | `stats_cgroup.go:274` | La suite no detectaba quitar el `MkdirAll` del directorio de caché: en una instalación limpia no se guardaba ninguna muestra y el CPU% del cgroup nunca llegaba al panel | arreglado | `d4cc4d6` |
+| RB-06 | BAJO | `stats_cgroup.go:425` | `enriched:true` no significaba que los números vinieran del cgroup, y sin `/proc/meminfo` el `MemUsage` perdía el sufijo `" / X"` que documenta el README | arreglado | `fdcaf18` |
+| RB-07 | BAJO | `stats_cgroup.go:436` | `MemPct` pasó a ser el % del **límite del contenedor** y no de la RAM del host: cambio de significado sin cambio de tipo | **aceptado** | — |
+
+### RB-04 — el fixture de v1 no ejercitaba el guard del límite
+
+**Síntoma.** El fixture de cgroup v1 escribía `"max"` en
+`memory.limit_in_bytes`, pero un v1 real sin límite escribe
+`9223372036854771712`. Con `"max"`, `leerLimite` devolvía `ok=false` y
+`c.memLimit` quedaba en 0: el guard `c.memLimit <= total` **nunca se
+ejercitaba**, así que la suite seguía verde con el guard borrado y el
+backend mostraría `memUsage="1.0MiB / 9007199254740988KiB"` con un
+`memPct` de 1.1e-11.
+
+**Arreglo.** El fixture usa el valor real y hay un test que fija que, sin
+límite real, el denominador es el `MemTotal` del host (y que el `MemUsage`
+no dice `9007199254740988KiB`).
+
+**Test.** `TestEnriquecerStatsConLimiteRealDeV1UsaElTotalDelHost`.
+
+### RB-05 — quitar el `MkdirAll` no rompía la suite
+
+**Síntoma.** `guardarMuestrasCPU` crea el directorio de caché con
+`os.MkdirAll`: es lo único que garantiza que exista donde se guarda el
+archivo de muestras. Sin él, `os.CreateTemp` falla en una instalación
+limpia, no se guarda ninguna muestra y el CPU% del cgroup nunca llega al
+panel (BD-01 roto entero) — y la suite seguía verde.
+
+**Arreglo.** Test con `XDG_CACHE_HOME` apuntando a un directorio
+inexistente: `guardarMuestrasCPU` tiene que crear el directorio y dejar el
+archivo.
+
+**Test.** `TestGuardarMuestrasCPUCreaElDirectorioDeCache`.
+
+### RB-06 — `enriched` no decía si los números venían del cgroup
+
+**Síntoma.** `Enriched` se ponía en `true` apenas se leía el cgroup,
+antes de decidir qué números se tomaban. Con `total == 0` (sin
+`/proc/meminfo`) el denominador queda en 0: el `memPct` conserva el de
+docker y el `MemUsage` pierde el sufijo `" / X"` (se escribía el número
+pelado), rompiendo el formato que documenta el README.
+
+**Arreglo.** `Enriched` se pone sólo cuando se aplica la memoria del
+cgroup (hay denominador) y, sin denominador, la fila conserva el
+`MemUsage` de docker tal cual. `memoriaDelHost` pasa a ser variable para
+que el test pueda simular un host sin `/proc/meminfo`.
+
+**Test.** `TestEnriquecerStatsSinTotalConservaElMemUsageDeDocker`.
+
+### RB-07 — `MemPct` es el % del límite del contenedor (ACEPTADO)
+
+**Decisión.** `MemPct` pasó de "porcentaje de RAM del host" (el
+`MemPerc` de docker) a "porcentaje del límite del contenedor". Es un
+cambio de significado **deliberado**, sin cambio de tipo, y se reporta
+por contrato con el consumidor: en la misma columna conviven filas con
+denominador = límite del contenedor y filas sin límite con denominador =
+RAM del host. No es un error de implementación: no cambia código.
+
+**Nota.** El README lo documenta: "`MemPct` sea el % del límite del
+contenedor y no de la RAM del host es un cambio de significado
+deliberado y aceptado (RB-07)".
