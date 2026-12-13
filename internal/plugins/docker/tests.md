@@ -57,6 +57,11 @@ esperaba, en vez de devolver vacío en silencio.
 | `TestBuildSinContextoUsaElActual` | Con contexto vacío ⇒ `docker build -t app .` (el "." implícito). |
 | `TestAccionesConArchivoArmanElComando` | Las tres acciones con archivo: `save -o /tmp/x.tar img`, `load -i /tmp/x.tar`, `export -o /tmp/x.tar web`. |
 | `TestAllowedActions` | Las acciones de la lista están permitidas y una inventada no. **Fija la lista como contrato**, aunque nadie la use (ver `bugs.md` D17). |
+| `TestComposeActionPasaLosArchivosDelProyecto` | `compose up` lleva `-f` con los dos archivos del proyecto. |
+| `TestComposeActionSinComposeFileDaErrorPropio` | Sin compose file: error propio y **no** se invoca al binario. |
+| `TestComposeActionIgnoraLosArchivosQueNoExisten` | Sólo se pasan los archivos que existen en disco. |
+| `TestComposeActionProyectoDesconocidoDaErrorPropio` | Un proyecto que no está en `compose ls` no tiene archivo. |
+| `TestComposeActionDownSinArchivoNoFalla` | `down` se resuelve por etiqueta: sigue funcionando sin archivo. |
 
 ## `containers_test.go` — `docker ps`, `images`, `volume ls`, `network ls`, `Collect`
 

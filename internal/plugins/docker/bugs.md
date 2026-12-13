@@ -1797,5 +1797,42 @@ denominador = límite del contenedor y filas sin límite con denominador =
 RAM del host. No es un error de implementación: no cambia código.
 
 **Nota.** El README lo documenta: "`MemPct` sea el % del límite del
-contenedor y no de la RAM del host es un cambio de significado
+contenedor y no el de la RAM del host es un cambio de significado
 deliberado y aceptado (RB-07)".
+
+### A1 — `compose up`/`pull` corrían sin `-f`
+
+**Síntoma.** `ComposeAction` armaba `docker compose -p <proyecto> <up|pull>`
+sin archivo de compose y desde el CWD del proceso (el del plugin, no el del
+proyecto): docker respondía `no configuration file provided: not found` y los
+dos verbos que el panel ofrece por stack estaban rotos. `down`/`restart`
+sobrevivían sólo porque docker los resuelve por la etiqueta del proyecto.
+
+**Arreglo.** `ComposeFiles` resuelve `docker compose ls --all --format json`
+→ `ConfigFiles`, se queda con los que existen en disco y `ComposeAction`
+pasa `-f <archivo>` por cada uno antes de la acción. Si el proyecto no
+tiene ningún archivo, el error es propio (`no encontré el compose file de
+<proyecto>`) y **no** se invoca al binario. Los verbos que no necesitan el
+archivo (`down`, `restart`, `stop`) siguen sin `-f`.
+
+**Test.** `TestComposeActionPasaLosArchivosDelProyecto`,
+`TestComposeActionSinComposeFileDaErrorPropio`,
+`TestComposeActionIgnoraLosArchivosQueNoExisten`,
+`TestComposeActionProyectoDesconocidoDaErrorPropio`,
+`TestComposeActionDownSinArchivoNoFalla`.
+
+### A2 — timeout global de 60 s para todos los subcomandos
+
+**Síntoma.** `ctxDe()` imponía 60 s a todo: `build`, `pull`, `push` y `exec`
+largos morían con `signal: killed` y el build quedaba a medias (el daemon
+seguía compilando). `ctxRespaldo` (30 min) sólo alcanzaba a
+`volume-export`/`volume-import`.
+
+**Arreglo.** Timeouts nombrados: `ctxDe()` (60 s) para las lecturas y
+`ctxLargo()` (30 min) para `build`, `pull`, `push`, `exec` y `compose
+up/pull`, que descargan imágenes. Los números viven en un solo lugar
+(`docker.TimeoutLectura` y `docker.TimeoutLargo`); `ctxRespaldo()` reusa el
+de 30 min.
+
+**Test.** `TestTimeoutPorComando` (tabla verbo → duración: cada comando
+tiene el plazo que le corresponde).

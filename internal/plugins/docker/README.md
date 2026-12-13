@@ -255,11 +255,17 @@ un mutex (`bufferSeguro`). Sin eso, `go test -race` reporta la carrera.
   capa del CLI y en la del paquete, y el motivo va en `Output`.
 - **Slices vacíos, nunca `nil`**: el plugin Luau indexa las listas sin
   preguntar.
-- **Timeout por comando**: `GetInfo` usa 10s, `Events` 20s y `ComposeAction`
-  120s. `docker events` sin `--until` no termina nunca: se acota la ventana
-  con `--until 0s`.
+- **Timeout por comando**: `GetInfo` usa 10s, `Events` 20s, las lecturas del
+  CLI 60s (`ctxDe`) y las que mueven datos (`build`, `pull`, `push`, `exec`,
+  `compose up`/`pull`) 30 min (`ctxLargo`). `docker events` sin `--until` no
+  termina nunca: se acota la ventana con `--until 0s`.
 - **`ComposeAction` corta la salida a 400 caracteres**: el panel muestra un
   resumen, no el log entero.
+- **`compose up`/`pull` llevan el archivo del proyecto**: `ComposeFiles`
+  resuelve `docker compose ls --all --format json` → `ConfigFiles` y pasa
+  `-f <archivo>` por cada uno. Sin archivo, el error es propio
+  (`no encontré el compose file de <proyecto>`) y no el de docker
+  (`no configuration file provided`).
 - **La salida de `docker compose` va sin decodificar**: el plugin la muestra
   como texto.
 
