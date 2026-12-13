@@ -782,3 +782,48 @@ func TestEnriquecerStatsConLimiteRealDeV1UsaElTotalDelHost(t *testing.T) {
 		t.Errorf("mem=%q: el límite de v1 sin límite se coló en el denominador", fila[0].MemUsage)
 	}
 }
+
+// En una instalación limpia el directorio de caché no existe: guardar las
+// muestras tiene que crearlo. Sin el MkdirAll, os.CreateTemp falla y no
+// queda ninguna muestra: el CPU% del cgroup nunca llega al panel (RB-05).
+func TestGuardarMuestrasCPUCreaElDirectorioDeCache(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), "cache-inexistente")
+	t.Setenv("XDG_CACHE_HOME", cache)
+	ruta := rutaArchivoMuestras()
+	if ruta == "" {
+		t.Fatal("no se pudo resolver la ruta del archivo de muestras")
+	}
+	dir := filepath.Dir(ruta)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("el directorio %q tiene que no existir antes de guardar: %v", dir, err)
+	}
+	anteriorArchivo := archivoMuestras
+	anteriorMapa := prevCPU
+	archivoMuestras = ruta
+	muCPU.Lock()
+	prevCPU = map[string]muestraCPU{}
+	muCPU.Unlock()
+	t.Cleanup(func() {
+		archivoMuestras = anteriorArchivo
+		muCPU.Lock()
+		prevCPU = anteriorMapa
+		muCPU.Unlock()
+	})
+
+	muCPU.Lock()
+	prevCPU["abc123def456"] = muestraCPU{uso: 1_000_000, cuando: ahora()}
+	muCPU.Unlock()
+	guardarMuestrasCPU()
+
+	datos, err := os.ReadFile(ruta)
+	if err != nil {
+		t.Fatalf("guardarMuestrasCPU tiene que crear el directorio y dejar el archivo: %v", err)
+	}
+	var guardadas map[string]muestraGuardada
+	if err := json.Unmarshal(datos, &guardadas); err != nil {
+		t.Fatalf("archivo invalido: %v", err)
+	}
+	if g, ok := guardadas["abc123def456"]; !ok || g.Uso != 1_000_000 {
+		t.Errorf("muestra=%+v, tiene que quedar guardada", g)
+	}
+}
