@@ -198,6 +198,8 @@ var comandosMutantes = map[string]bool{
 }
 
 func Run(args []string) int {
+	// B2: al arrancar se limpian los logs huérfanos de la caché.
+	limpiarLogsHuerfanos(dirLogs())
 	if len(args) == 0 {
 		fmt.Print(usage)
 		return 2
@@ -315,6 +317,8 @@ func Run(args []string) int {
 		return logsFollowCmd(resto[1:])
 	case "logs-stream":
 		return logsStreamCmd(resto[1:])
+	case "logs-trim":
+		return logsTrimCmd(resto[1:])
 	case "logs-stop":
 		return logsStopCmd(resto[1:])
 	case "compose-file":
@@ -352,6 +356,119 @@ func dirLogs() string {
 	_ = os.MkdirAll(dir, 0o755)
 	return dir
 }
+
+// topeLogBytes es el tamaño máximo del archivo de log de un seguimiento.
+//
+// Pasado el tope el archivo se recorta: `docker logs -f` escribe para
+// siempre y sin tope el archivo crecía para siempre (104 KB y subiendo en
+// la caché) (B2).
+const topeLogBytes = 1 << 20 // 1 MiB
+
+// recortarSiSupera deja el archivo en cero si pasó del tope.
+//
+// Devuelve si lo recortó. El archivo se abre con O_APPEND, así que el
+// seguimiento sigue escribiendo al final y no queda un hueco.
+func recortarSiSupera(archivo string, max int64) (bool, error) {
+	info, err := os.Stat(archivo)
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() || info.Size() <= max {
+		return false, nil
+	}
+	return true, os.Truncate(archivo, 0)
+}
+
+// logsTrimCmd recorta el archivo de log de un seguimiento mientras el
+// seguimiento sigue vivo.
+//
+// Es un proceso aparte (lo arranca el CLI con setsid): el seguimiento de
+// `docker logs -f` es eterno y el CLI que lo arranca se va, así que el tope
+// lo tiene que aplicar alguien que quede vivo.
+func logsTrimCmd(args []string) int {
+	if len(args) < 3 {
+		fmt.Fprintln(os.Stderr, "uso: logs-trim <archivo> <pidfile> <tope>")
+		return 2
+	}
+	archivo, pidFile := args[0], args[1]
+	max, err := strconv.ParseInt(args[2], 10, 64)
+	if err != nil || max <= 0 {
+		fmt.Fprintln(os.Stderr, "tope inválido")
+		return 2
+	}
+	for {
+		time.Sleep(2 * time.Second)
+		// Si el seguimiento ya no está, el podador se va también: si no,
+		// queda un proceso vivo para siempre.
+		pid, start := leerSeguimiento(pidFile)
+		if pid <= 0 || !esSeguimiento(pid, start) {
+			return 0
+		}
+		_, _ = recortarSiSupera(archivo, max)
+	}
+}
+
+// arrancarPodador lanza el podador del log (setsid: sobrevive al CLI).
+func arrancarPodador(archivo, pidFile string) {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	// En los tests el ejecutable es el binario de pruebas: no se puede
+	// relanzar (volvería a correr la suite).
+	if strings.HasSuffix(filepath.Base(exe), ".test") {
+		return
+	}
+	cmd := exec.Command(exe, "logs-trim", archivo, pidFile, strconv.FormatInt(topeLogBytes, 10))
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	// Sin stdout/stderr: si el podador hereda el pipe del CLI, el front
+	// espera su EOF y queda esperando hasta que el podador muera.
+	cmd.Stdin = nil
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	if err := cmd.Start(); err != nil {
+		return
+	}
+	_ = cmd.Process.Release()
+}
+
+// limpiarLogsHuerfanos borra los archivos de log cuyo seguimiento ya no
+// existe (el contenedor se fue o el proceso murió).
+//
+// B2: la caché iba llenándose de logs de contenedores que ya no estaban.
+// Sólo se borran los archivos viejos: uno recién creado puede estar
+// esperando su pidfile.
+func limpiarLogsHuerfanos(dir string) int {
+	entradas, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	borrados := 0
+	for _, entrada := range entradas {
+		if entrada.IsDir() || !strings.HasSuffix(entrada.Name(), ".log") {
+			continue
+		}
+		info, err := entrada.Info()
+		if err != nil || time.Since(info.ModTime()) < tiempoLogHuerfano {
+			continue
+		}
+		base := strings.TrimSuffix(entrada.Name(), ".log")
+		pid, start := leerSeguimiento(filepath.Join(dir, base+".pid"))
+		if pid > 0 && esSeguimiento(pid, start) {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, entrada.Name()))
+		if pid <= 0 {
+			_ = os.Remove(filepath.Join(dir, base+".pid"))
+		}
+		borrados++
+	}
+	return borrados
+}
+
+// tiempoLogHuerfano es la antiguedad mínima para considerar huérfano un
+// log: un seguimiento que acaba de arrancar todavía no tiene pidfile.
+const tiempoLogHuerfano = time.Minute
 
 // rutaLog devuelve el archivo y el pid de un contenedor.
 //
@@ -403,7 +520,10 @@ func logsStreamCmd(args []string) int {
 	borrarPidfile(pidFile)
 	// El archivo lo abre Go y el hijo escribe en él: el id nunca pasa por
 	// un shell (un id con `$(...)` ejecutaba comandos, D2).
-	salida, err := os.OpenFile(archivo, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	// O_APPEND: el seguimiento escribe siempre al final, así un recorte
+	// del podador deja el archivo coherente (sin huecos) en vez de dejar
+	// el hijo escribiendo en un offset viejo (B2).
+	salida, err := os.OpenFile(archivo, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|os.O_APPEND, 0o644)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "no pude crear %s: %v\n", archivo, err)
 		return 1
@@ -466,9 +586,13 @@ func logsStreamCmd(args []string) int {
 		fmt.Fprintf(os.Stderr, "no pude guardar el pidfile %s: %v\n", pidFile, err)
 		return 1
 	}
-	// El padre no espera al hijo: queda huérfano a propósito. El Wait de
-	// la goroutine lo recoge cuando termine.
+	// El padre no espera al hijo: queda huérfano a propósito. El Wait
+	// en una goroutine lo recoge cuando termine.
 	// Sólo la ruta: el service la publica y el panel la lee con readFile.
+	//
+	// B2: el podador recorta el archivo cuando pasa del tope. Va aparte
+	// (setsid) porque el seguimiento vive más que este proceso.
+	arrancarPodador(archivo, pidFile)
 	fmt.Println(archivo)
 	return 0
 }
