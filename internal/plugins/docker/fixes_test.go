@@ -71,7 +71,7 @@ func TestHealthLogTomaLasUltimasCinco(t *testing.T) {
 // lista puede salir `null`.
 func TestListasDelSnapshotNoSonNull(t *testing.T) {
 	f := nuevoFake().
-		con("ps --no-trunc --format {{json .}}", `{"ID":"c1","Names":"web","State":"running","Status":"Up 1 hour"}`+"\n").
+		con("ps --no-trunc --format "+FormatoPS, `{"ID":"c1","Names":"web","State":"running","Status":"Up 1 hour"}`+"\n").
 		con("images --format {{json .}}", "").
 		con("volume ls --format {{json .}}", "").
 		con("network ls --format {{json .}}", "")
@@ -243,21 +243,27 @@ func TestEventsPropagaElErrorConSalidaParcial(t *testing.T) {
 	}
 }
 
-// TestDiskUsagePropagaElErrorDelTotal es el D10: el segundo `system df`
-// (el del total) también puede fallar y hay que avisar.
-func TestDiskUsagePropagaElErrorDelTotal(t *testing.T) {
+// TestDiskUsageNoCorreElDfDosVeces es el B3: `df` no puede depender de una
+// segunda lectura de `docker system df` (que además podía fallar y tirar el
+// df entero). El total sale de las mismas filas.
+func TestDiskUsageNoCorreElDfDosVeces(t *testing.T) {
 	f := nuevoFake().
-		con("system df --format {{json .}}", `{"Type":"Images","TotalCount":"12","Active":"3"}`).
+		con("system df --format {{json .}}", `{"Type":"Images","TotalCount":"12","Active":"3","Reclaimable":"1.2GB (27%)"}`).
 		falla("system df", "", errors.New("daemon caido"))
 	filas, total, err := DiskUsage(context.Background(), f.run)
-	if err == nil {
-		t.Fatal("el error del total debería volver")
-	}
-	if total != "" {
-		t.Errorf("total = %q, quería vacío", total)
+	if err != nil {
+		t.Fatalf("DiskUsage: %v", err)
 	}
 	if len(filas) != 1 {
 		t.Errorf("filas = %+v", filas)
+	}
+	if total != "1.2GB" {
+		t.Errorf("total = %q, quería 1.2GB (de las mismas filas)", total)
+	}
+	for _, pedido := range f.pedidos() {
+		if pedido == "system df" {
+			t.Errorf("df no tiene que correr `system df` sin --format: %v", f.pedidos())
+		}
 	}
 }
 
@@ -369,8 +375,8 @@ func TestAllowedActionsIncluyeLasAccionesDelPaquete(t *testing.T) {
 func TestLasAccionesRechazanIdsConGuion(t *testing.T) {
 	f := nuevoFake()
 	acciones := []struct {
-		nombre  string
-		llamar  func(Runner) (Action, error)
+		nombre string
+		llamar func(Runner) (Action, error)
 	}{
 		{"start", func(r Runner) (Action, error) { return Start(context.Background(), r, "--privileged") }},
 		{"stop", func(r Runner) (Action, error) { return Stop(context.Background(), r, "--privileged") }},
@@ -383,9 +389,13 @@ func TestLasAccionesRechazanIdsConGuion(t *testing.T) {
 		{"push", func(r Runner) (Action, error) { return Push(context.Background(), r, "--privileged") }},
 		{"volume-create", func(r Runner) (Action, error) { return CreateVolume(context.Background(), r, "--privileged") }},
 		{"network-create", func(r Runner) (Action, error) { return CreateNetwork(context.Background(), r, "--privileged") }},
-		{"save", func(r Runner) (Action, error) { return SaveImage(context.Background(), r, "--privileged", "/tmp/x.tar") }},
+		{"save", func(r Runner) (Action, error) {
+			return SaveImage(context.Background(), r, "--privileged", "/tmp/x.tar")
+		}},
 		{"load", func(r Runner) (Action, error) { return LoadImage(context.Background(), r, "--privileged") }},
-		{"export", func(r Runner) (Action, error) { return ExportContainer(context.Background(), r, "--privileged", "/tmp/x.tar") }},
+		{"export", func(r Runner) (Action, error) {
+			return ExportContainer(context.Background(), r, "--privileged", "/tmp/x.tar")
+		}},
 		{"diff", func(r Runner) (Action, error) { return Diff(context.Background(), r, "--privileged") }},
 		{"pause", func(r Runner) (Action, error) { return Pause(context.Background(), r, "--privileged") }},
 		{"unpause", func(r Runner) (Action, error) { return Unpause(context.Background(), r, "--privileged") }},
@@ -393,7 +403,9 @@ func TestLasAccionesRechazanIdsConGuion(t *testing.T) {
 		{"tag", func(r Runner) (Action, error) { return Tag(context.Background(), r, "--privileged", "repo", "1") }},
 		{"top", func(r Runner) (Action, error) { return Top(context.Background(), r, "--privileged") }},
 		{"history", func(r Runner) (Action, error) { return History(context.Background(), r, "--privileged") }},
-		{"commit", func(r Runner) (Action, error) { return Commit(context.Background(), r, "--privileged", "repo", "1", "") }},
+		{"commit", func(r Runner) (Action, error) {
+			return Commit(context.Background(), r, "--privileged", "repo", "1", "")
+		}},
 	}
 	for _, a := range acciones {
 		res, err := a.llamar(f.run)

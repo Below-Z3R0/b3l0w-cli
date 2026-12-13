@@ -33,9 +33,13 @@ func TestDiskUsageParseaLasFilas(t *testing.T) {
 	if filas[1].Size != "100MB" {
 		t.Errorf("Size = %q", filas[1].Size)
 	}
-	// El total es la última línea del `docker system df` en texto.
-	if !strings.Contains(total, "Containers") {
-		t.Errorf("total = %q, quería la última línea", total)
+	// B3: el total sale de las MISMAS filas (la suma de lo recuperable),
+	// sin una segunda llamada a `docker system df`.
+	if total != "1.2GB" {
+		t.Errorf("total = %q, quería 1.2GB", total)
+	}
+	if f.pedidos() != nil && len(f.pedidos()) != 1 {
+		t.Errorf("df tiene que correr una sola vez, corrió %v", f.pedidos())
 	}
 }
 

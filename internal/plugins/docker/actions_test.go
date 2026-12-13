@@ -249,3 +249,29 @@ func TestAllowedActions(t *testing.T) {
 		t.Error("una acción que no existe no debería estar permitida")
 	}
 }
+
+// M3: la imagen, el nombre y la red no pueden empezar con "-": docker los
+// tomaría como flags suyos.
+func TestRunImageRechazaValoresQueEmpiezanConGuion(t *testing.T) {
+	f := nuevoFake()
+	casos := []struct {
+		nombre string
+		opts   RunOptions
+	}{
+		{"imagen", RunOptions{Image: "--help"}},
+		{"nombre", RunOptions{Image: "nginx:latest", Name: "--privileged"}},
+		{"red", RunOptions{Image: "nginx:latest", Network: "--host"}},
+	}
+	for _, c := range casos {
+		res, err := RunImage(context.Background(), f.run, c.opts)
+		if err == nil {
+			t.Errorf("%s: RunImage %+v no devolvió error", c.nombre, c.opts)
+		}
+		if res.OK {
+			t.Errorf("%s: RunImage %+v devolvió OK=true", c.nombre, c.opts)
+		}
+		if pedidos := f.pedidos(); len(pedidos) != 0 {
+			t.Errorf("%s: se ejecutó %v (no debía tocar docker)", c.nombre, pedidos)
+		}
+	}
+}
