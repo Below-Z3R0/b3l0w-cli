@@ -1,0 +1,164 @@
+# settings — backend de `b3l0w/settings`
+
+Extensión privada de `b3l0w` que es **el único escritor** de configuración del
+plugin `b3l0w/settings`. Cubre Umbriel (schema, lectura, escritura, validación e
+`init` de includes) y Noctalia (lectura/escritura por IPC, export y presets con
+copy-on-write), más backups y `doctor`.
+
+Se invoca como `b3l0w settings <grupo> <comando>`: `b3l0w` despacha al binario
+instalado `~/.local/lib/b3l0w/plugins/b3l0w-settings`, que sólo llama a
+`settingscli.Run(os.Args[1:])`.
+
+## Qué NO hace
+
+- No implementa UI ni el plugin Luau (eso es B1+).
+- No toca el catálogo (`b3l0w list`, `services`, `plugins`), la tienda ni las
+  actualizaciones: eso es P4–P6 y en B0 no se invoca `b3l0w`.
+- No ejecuta `pacman`, `docker`, `sudo` ni shells: `exec.Command(bin, args...)`
+  con allowlist `noctalia`/`umbriel`.
+- No edita el Settings nativo de Noctalia ni su código C.
+- No escribe opciones de hardware.
+
+## Contrato
+
+Todo comando escribe **JSON en stdout**; los diagnósticos van a stderr. Exit:
+`0` ok, `1` uso/IO, `2` validación/conflicto. Ante error se emite
+`{"ok":false,"error":"..."}` en stdout y el texto en stderr.
+
+```text
+b3l0w settings doctor
+b3l0w settings umbriel schema [--refresh]
+b3l0w settings umbriel get <key>
+b3l0w settings umbriel set <key> <json-value> [--file=<dominio>]
+b3l0w settings umbriel validate
+b3l0w settings umbriel init
+b3l0w settings noctalia get <key>
+b3l0w settings noctalia set <key> <json-value>
+b3l0w settings noctalia export [--sanitized] [--json]
+b3l0w settings preset list|show|apply|save|delete
+b3l0w settings backup list|restore
+```
+
+`noctalia export` sin `--json` devuelve `{"toml":"..."}`; con `--json` devuelve
+`{"config":{...}}` (el TOML parseado). `--sanitized` aplica la misma limpieza que
+`preset save`.
+
+## Paths
+
+```text
+~/.config/umbriel/config.toml                raíz; sólo se toca [include.optional]
+~/.config/umbriel/b3l0w/*.toml               un archivo por dominio
+~/.local/state/noctalia/settings.toml        state de Noctalia
+~/.local/state/b3l0w/settings/presets/       shipped copiados
+~/.local/state/b3l0w/settings/user/          copias del usuario
+~/.local/state/b3l0w/settings/backups/       <timestamp>/<archivo> + manifest.json
+~/.local/state/b3l0w/settings/schema-cache/  umbriel-<revision>.json
+```
+
+Overrides, pensados para tests (los tests nunca tocan la config real del usuario):
+
+```text
+B3L0W_SETTINGS_HOME              raíz de estado (~/.local/state/b3l0w/settings)
+B3L0W_SETTINGS_UMBRIEL_DIR       ~/.config/umbriel
+B3L0W_SETTINGS_NOCTALIA_STATE    archivo settings.toml de Noctalia
+B3L0W_SETTINGS_NOCTALIA_BIN      binario noctalia
+B3L0W_SETTINGS_UMBRIEL_BIN       binario umbriel
+B3L0W_SETTINGS_PRESETS_DIR       presets shipped
+```
+
+Mapa de dominios (`umbriel set` elige el archivo por prefijo; `--file` lo fuerza):
+
+| Prefijo | Archivo |
+|---|---|
+| `appearance.`, `animation.`, `effects.`, `colors.` | `b3l0w/appearance.toml` |
+| `window_rule`, `layer_rule` | `b3l0w/rules.toml` |
+| `keybinds`, `global_shortcuts.` | `b3l0w/keybinds.toml` |
+| `input.` | `b3l0w/input.toml` |
+| `layout.`, `workspace`, `scratchpad`, `overview.` | `b3l0w/windows.toml` |
+| resto | `b3l0w/general.toml` |
+
+## Lectura efectiva
+
+`umbriel get` no lee un solo archivo: arma la lista real que Umbriel carga —
+`config.toml` primero, después `[include].files` y `[include.optional].files`
+en ese orden— y aplica **último gana**. Los includes se resuelven relativos a
+`~/.config/umbriel`, con `~` y `$VAR` expandidos; un include ausente se saltea
+sin error (optional). `source` es la ruta relativa del archivo que aportó el
+valor (`config.toml`, `noctalia.toml`, `b3l0w/appearance.toml`) o `default`.
+
+Una clave que está en un archivo pero no en el schema devuelve su valor: las
+claves huérfanas se leen y se preservan, no se borran.
+
+## Escritura TOML
+
+El escritor es propio (`toml.go`); sólo se usa `github.com/pelletier/go-toml/v2`
+para **parsear** y para serializar bloques de tabla/array.
+
+- **Escalar:** se localiza la tabla y la clave y se reemplaza **sólo esa línea**.
+  Comentarios (de línea y de fin de línea), orden, indentación, el token citado
+  original (`"Mod+Return"`) y claves desconocidas quedan intactos. Test de
+  round-trip byte-idéntico salvo la línea.
+- **Claves citadas:** la ruta se compara por segmentos TOML, así que
+  `keybinds."Mod+Return"` y `[output."eDP-1"]` se reconocen; al insertar, un
+  segmento que no es bare key se cita con `strconv.Quote`.
+- **Arrays de escalares** (`position = [0, 0]`) se escriben en una línea. Sólo
+  tablas y arrays de tablas (`window_rule`, `layer_rule`, `keybinds`,
+  `scratchpad`, `workspace`) se serializan como bloque completo; los comentarios
+  internos de ese bloque se pierden (avisado en el panel).
+- **Cambio de forma:** pasar un valor inline a tabla (o al revés) borra la forma
+  anterior —el bloque `[keybinds."Mod+T"]` o la línea `"Mod+T" = ...`— antes de
+  escribir la nueva. Sin eso TOML falla con `cannot redefine existing table`. Si
+  el padre ya existe no se repite su header; el bloque hijo se inserta al final
+  de su sección. Los comentarios internos del bloque borrado se pierden.
+
+- Escritura atómica (temporal en el mismo directorio + `rename`) y backup
+  `<archivo>.bak-<timestamp>` más una copia en `backups/<timestamp>/`.
+- Antes de escribir, `umbriel set` **asegura el include**: si
+  `b3l0w/<dominio>.toml` no está en `[include.optional].files`, lo agrega
+  (idempotente, con backup de `config.toml`). Sin eso `validate` pasaba y el
+  valor no tenía efecto.
+- Después de escribir se corre `umbriel config validate --json`; si falla se
+  restaura el backup y se sale con exit 2. Si valida, se recarga con
+  `umbriel msg config-reload`.
+- `umbriel init` hace backup de `config.toml` antes de tocar los includes.
+- Una clave que el schema ya no conoce se preserva: nunca se borra.
+
+## Presets
+
+- `preset list` lee los shipped (`B3L0W_SETTINGS_PRESETS_DIR`) y los del usuario.
+- `preset apply` hace backup de `settings.toml`, escribe el preset de forma
+  atómica y recarga Noctalia. Con `--keep-overrides` mergea las claves que el
+  usuario ya tenía distintas, comparando el state actual contra el snapshot del
+  último preset aplicado (`preset-state.json`). Si no hay snapshot previo no se
+  pueden detectar overrides: se aplica el preset y se informa
+  `overrides_kept:false` por stderr.
+- `preset save` guarda una copia **saneada** en `user/<slug>.toml`.
+- `preset delete` sólo borra `kind=user`; los shipped dan exit 2.
+- Sanitización: fuera `[wallpaper]`, `[calendar.account.*]`, `[plugin_settings.*]`,
+  segmentos de clave explícitos `secret|token|password|api_key|access_key|
+  private_key|client_secret` (con límites `^`, `_`, `-`, `.`) y cualquier valor
+  con una ruta `/home/...`. `keybinds` y `keyboard_layout` **no** se tocan.
+
+## Noctalia
+
+- `noctalia get` parsea la respuesta: JSON primero y, si viene `'light'` (TOML
+  con comillas simples), saca una capa y desescapa.
+- `noctalia set` hace `config-set` y después `msg config-reload`; el valor no se
+  aplica hasta la recarga.
+
+
+## Dependencia
+
+`github.com/pelletier/go-toml/v2` — sólo parseo y serialización de bloques. El
+patcher de líneas es propio. Es la única dependencia nueva de este módulo.
+
+## Claves del módulo
+
+| Archivo | Contenido |
+|---|---|
+| `backend.go` | paths y env, runner con allowlist/timeouts, errores y códigos, backups, `doctor` |
+| `toml.go` | lectura/parseo, patcher de línea, reemplazo de bloque, escritura atómica |
+| `umbriel.go` | schema cacheado, `get`/`set`/`validate`/`init`, mapa de dominios |
+| `noctalia.go` | `get`/`set`/`export` por IPC y sanitización compartida |
+| `presets.go` | list/show/apply (COW y overrides)/save/delete |
+| `cli/` | parseo de argumentos, dispatch y shapes JSON |

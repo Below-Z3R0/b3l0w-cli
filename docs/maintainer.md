@@ -20,6 +20,7 @@ go build -o ~/.local/lib/b3l0w/plugins/b3l0w-we      ./cmd/b3l0w-we
 go build -o ~/.local/lib/b3l0w/plugins/b3l0w-docker  ./cmd/b3l0w-docker
 go build -o ~/.local/lib/b3l0w/plugins/b3l0w-anilist ./cmd/b3l0w-anilist
 go build -o ~/.local/lib/b3l0w/plugins/b3l0w-ytmusic ./cmd/b3l0w-ytmusic
+go build -o ~/.local/lib/b3l0w/plugins/b3l0w-settings ./cmd/b3l0w-settings
 go test ./...
 bash scripts/smoke-test.sh ./b3l0w
 ```
