@@ -7,6 +7,7 @@ uso: b3l0w settings <comando> [opciones]
   doctor                          versiones, schema y directorio de estado
   umbriel schema [--refresh]      schema de Umbriel (cacheado por revisión)
   umbriel get <key>               valor, tipo, default y archivo de origen
+  umbriel snapshot                todos los escalares efectivos en una corrida
   umbriel set <key> <json>        escribe un valor (--file=<dominio> lo fuerza)
   umbriel validate                valida la config de Umbriel
   umbriel init                    crea b3l0w/*.toml y sus includes

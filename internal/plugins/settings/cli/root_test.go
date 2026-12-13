@@ -587,6 +587,64 @@ func TestNoctaliaGetQuitaComillasSimples(t *testing.T) {
 	}
 }
 
+// TestUmbrielSnapshot: el comando devuelve todos los escalares en un JSON, con
+// default/source/orphan, saltea tablas, arrays y patterns, y no escribe config.
+func TestUmbrielSnapshot(t *testing.T) {
+	sandbox := newSandbox(t)
+	root := filepath.Join(sandbox.Umbriel, "config.toml")
+	sandbox.writeFile(root, "[appearance.blur]\nenabled = false\n\n[general]\nvieja = 7\n\n[include]\nfiles = [\"b3l0w/general.toml\"]\n")
+	sandbox.writeFile(filepath.Join(sandbox.Umbriel, "b3l0w", "general.toml"), "[input.keyboard]\nlayout = \"es\"\n")
+	before := sandbox.readFile(root)
+
+	code, payload, stderr := sandbox.run("umbriel", "snapshot")
+	if code != 0 {
+		t.Fatalf("código = %d (stderr: %s)", code, stderr)
+	}
+	if payload["revision"] != "rev-test" {
+		t.Fatalf("revision = %v", payload["revision"])
+	}
+	values, _ := payload["values"].(map[string]any)
+	if count, _ := payload["count"].(float64); int(count) != len(values) || len(values) != 4 {
+		t.Fatalf("count = %v, values = %v, quería 4 escalares", payload["count"], values)
+	}
+
+	blur, _ := values["appearance.blur.enabled"].(map[string]any)
+	if blur["value"] != false || blur["source"] != "config.toml" || blur["default"] != true {
+		t.Fatalf("appearance.blur.enabled = %v", blur)
+	}
+	duration, _ := values["animation.border.duration_ms"].(map[string]any)
+	if duration["value"] != nil || duration["source"] != "default" {
+		t.Fatalf("animation.border.duration_ms = %v", duration)
+	}
+	layout, _ := values["input.keyboard.layout"].(map[string]any)
+	if layout["value"] != "es" || layout["source"] != "b3l0w/general.toml" {
+		t.Fatalf("input.keyboard.layout = %v", layout)
+	}
+	orphan, _ := values["general.vieja"].(map[string]any)
+	if orphan["orphan"] != true || orphan["type"] != "int" || orphan["source"] != "config.toml" {
+		t.Fatalf("general.vieja = %v, quería huérfana int desde config.toml", orphan)
+	}
+	for _, skipped := range []string{"window_rule", "keybinds.<name>", "output.<name>", "output.<name>.position"} {
+		if _, exists := values[skipped]; exists {
+			t.Fatalf("%s no debería estar en el snapshot: %v", skipped, values)
+		}
+	}
+
+	if sandbox.readFile(root) != before {
+		t.Fatal("snapshot escribió config.toml")
+	}
+	if sidecars, _ := filepath.Glob(root + ".bak-*"); len(sidecars) != 0 {
+		t.Fatalf("snapshot dejó backups: %v", sidecars)
+	}
+
+	if code, _, _ := sandbox.run("umbriel", "snapshot", "extra"); code != 1 {
+		t.Fatalf("snapshot con argumentos: código = %d, quería 1", code)
+	}
+	if code, _, _ := sandbox.run("umbriel", "snapshot", "--refresh"); code != 1 {
+		t.Fatalf("snapshot con flag: código = %d, quería 1", code)
+	}
+}
+
 // TestNoctaliaSetRecarga: después de config-set se llama config-reload, con los
 // argumentos exactos y separados.
 func TestNoctaliaSetRecarga(t *testing.T) {

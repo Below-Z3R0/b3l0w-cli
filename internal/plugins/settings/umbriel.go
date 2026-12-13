@@ -276,6 +276,137 @@ func (b *Backend) UmbrielGet(key string) (GetResult, error) {
 	return result, nil
 }
 
+// SnapshotEntry es un valor efectivo escalar de Umbriel. `Source` es el archivo
+// que aportó el valor o `default`; `Orphan` marca una clave que ya no está en
+// el schema pero sigue escrita en un TOML (se preserva, nunca se borra).
+type SnapshotEntry struct {
+	Value   any    `json:"value"`
+	Type    string `json:"type"`
+	Default any    `json:"default,omitempty"`
+	Source  string `json:"source"`
+	Orphan  bool   `json:"orphan,omitempty"`
+}
+
+// SnapshotResult es la salida de `umbriel snapshot`: todos los escalares en una
+// sola corrida, con la revisión del schema como versión de cache.
+type SnapshotResult struct {
+	Revision string                   `json:"revision"`
+	Count    int                      `json:"count"`
+	Values   map[string]SnapshotEntry `json:"values"`
+}
+
+// snapshotScalarTypes son los tipos del schema que el panel B2 pinta como
+// controles simples. Tablas, arrays, mapas y los uniones de tipo son B3.
+var snapshotScalarTypes = map[string]bool{
+	"bool": true, "enum": true, "int": true, "float": true,
+	"string": true, "color": true, "int_or_string": true,
+}
+
+// snapshotScalar dice si una opción del schema es un escalar concreto. Los
+// patterns con `<name>` no son claves: se saltean enteros.
+func snapshotScalar(option Option) bool {
+	if strings.ContainsAny(option.Path, "<>") {
+		return false
+	}
+	return snapshotScalarTypes[strings.ToLower(option.Type)]
+}
+
+// snapshotKnown dice si el schema ya conoce la clave: ruta exacta, pattern
+// `<name>` del mismo largo o hijo de un map contenedor. Es lo que separa una
+// clave huérfana de una que el schema sigue declarando (aunque sea B3).
+func snapshotKnown(options []Option, key string) bool {
+	segments := splitKeySegments(key)
+	for index := range options {
+		if patternScore(segments, splitKeySegments(options[index].Path)) >= 0 {
+			return true
+		}
+	}
+	for index := range options {
+		if !strings.EqualFold(options[index].Type, "map") {
+			continue
+		}
+		optionSegments := splitKeySegments(options[index].Path)
+		if len(optionSegments) < len(segments) && sameSegments(segments[:len(optionSegments)], optionSegments) {
+			return true
+		}
+	}
+	return false
+}
+
+// snapshotSource es un archivo ya parseado, con su nombre relativo.
+type snapshotSource struct {
+	relative string
+	doc      map[string]any
+}
+
+// UmbrielSnapshot devuelve todos los valores efectivos escalares en un solo
+// proceso: schema cacheado una vez, cada TOML parseado una vez y precedencia
+// último-gana sobre `config.toml` + includes. No escribe config.
+func (b *Backend) UmbrielSnapshot() (SnapshotResult, error) {
+	raw, err := b.UmbrielSchema(false)
+	if err != nil {
+		return SnapshotResult{}, err
+	}
+	var schema Schema
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return SnapshotResult{}, Usagef("schema cacheado ilegible: %v", err)
+	}
+	sources, err := b.effectiveSources()
+	if err != nil {
+		return SnapshotResult{}, err
+	}
+	docs := make([]snapshotSource, 0, len(sources))
+	for _, source := range sources {
+		content, exists, err := readFileOrEmpty(source.Path)
+		if err != nil {
+			return SnapshotResult{}, Usagef("leyendo %s: %v", source.Relative, err)
+		}
+		if !exists {
+			continue
+		}
+		doc, err := parseTOML(content)
+		if err != nil {
+			return SnapshotResult{}, Conflictf("%s no es TOML válido: %v", source.Relative, err)
+		}
+		docs = append(docs, snapshotSource{relative: source.Relative, doc: doc})
+	}
+
+	result := SnapshotResult{Revision: schema.Revision, Values: map[string]SnapshotEntry{}}
+	for _, option := range schema.Options {
+		if !snapshotScalar(option) {
+			continue
+		}
+		entry := SnapshotEntry{Value: option.Default, Type: option.Type, Default: option.Default, Source: "default"}
+		for _, doc := range docs {
+			if value, ok := lookupPath(doc.doc, option.Path); ok {
+				entry.Value = value
+				entry.Source = doc.relative
+			}
+		}
+		result.Values[option.Path] = entry
+	}
+
+	// Claves escalares escritas en un TOML que el schema ya no declara: se
+	// devuelven como huérfanas con su tipo inferido y source real, para que el
+	// panel las muestre en vez de esconderlas.
+	for _, doc := range docs {
+		flat := map[string]any{}
+		flatten("", doc.doc, flat)
+		for key, value := range flat {
+			if existing, done := result.Values[key]; done && !existing.Orphan {
+				continue
+			}
+			kind := inferType(value)
+			if !snapshotScalarTypes[kind] || snapshotKnown(schema.Options, key) {
+				continue
+			}
+			result.Values[key] = SnapshotEntry{Value: value, Type: kind, Source: doc.relative, Orphan: true}
+		}
+	}
+	result.Count = len(result.Values)
+	return result, nil
+}
+
 // configSource es un archivo que Umbriel lee, con la ruta que se informa en
 // `source` (relativa a la raíz de Umbriel).
 type configSource struct {
