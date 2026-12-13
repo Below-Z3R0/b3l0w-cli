@@ -38,6 +38,9 @@ a `t.TempDir()`, con `$XDG_CACHE_HOME` y `$PATH` temporales.
 | `TestRutaLogAcortaElNombre` | Un id larguísimo no produce un nombre de más de 45 caracteres. |
 | `TestLeerPid` | `leerPid` lee un pid, devuelve 0 con un archivo inexistente y también con basura. |
 | `TestProcesoVivo` | `procesoVivo` es falso para 0 y para negativos, y verdadero para el proceso actual. |
+| `TestTimeoutPorComando` | Tabla verbo → duración: lecturas a 60 s, `build`/`pull`/`push`/`exec`/`compose up\|pull` a 30 min. |
+| `TestComposeAceptaElVerboAntesDelProyecto` | `compose up <proyecto>` es lo mismo que `compose <proyecto> --action up`. |
+| `TestComposeVerboSinProyectoFalla` | `compose up` sin proyecto es error de uso (código 2). |
 
 ## `commands_test.go` — despacho, ayuda y códigos de salida
 

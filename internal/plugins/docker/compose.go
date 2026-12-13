@@ -3,9 +3,21 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"time"
+)
+
+// TimeoutLargo es el plazo de las operaciones que tardan de verdad: un
+// build, un pull de una imagen grande, un push, un exec o un compose.
+//
+// TimeoutLectura es el de las lecturas: preguntarle el estado a docker es
+// rápido y no tiene por qué esperar.
+const (
+	TimeoutLargo   = 30 * time.Minute
+	TimeoutLectura = 60 * time.Second
 )
 
 // Project agrupa los contenedores de un mismo stack de compose. Se arma desde
@@ -78,14 +90,79 @@ func GroupProjects(containers []Container) []Project {
 	return out
 }
 
-// ComposeAction corre `docker compose -p <proyecto> <accion>` resolviendo el
-// archivo desde `docker compose ls`.
+// ComposeFiles devuelve los archivos de compose de un proyecto que existen
+// en disco.
+//
+// `docker compose ls --all --format json` los publica en ConfigFiles: puede
+// ser más de uno (el compose base y el override), separados por comas. Los
+// que ya no están en el disco se descartan: pasarlos a docker es un error.
+func ComposeFiles(ctx context.Context, run Runner, project string) ([]string, error) {
+	run = runnerDe(run)
+	salida, err := run(ctx, "compose", "ls", "--all", "--format", "json")
+	if err != nil {
+		return nil, fmt.Errorf("docker compose ls: %w", err)
+	}
+	var proyectos []struct {
+		Name        string `json:"Name"`
+		Status      string `json:"Status"`
+		ConfigFiles string `json:"ConfigFiles"`
+	}
+	if err := json.Unmarshal([]byte(salida), &proyectos); err != nil {
+		return nil, fmt.Errorf("salida inesperada de compose ls: %w", err)
+	}
+	for _, p := range proyectos {
+		if !strings.EqualFold(p.Name, project) {
+			continue
+		}
+		archivos := []string{}
+		for _, ruta := range strings.Split(p.ConfigFiles, ",") {
+			ruta = strings.TrimSpace(ruta)
+			if ruta == "" {
+				continue
+			}
+			if _, err := os.Stat(ruta); err != nil {
+				continue
+			}
+			archivos = append(archivos, ruta)
+		}
+		return archivos, nil
+	}
+	return nil, nil
+}
+
+// verbosConArchivo son los verbos que no funcionan sin el archivo de
+// compose: sin él docker no sabe qué servicios levantar ni qué imágenes
+// descargar. Los demás (down, restart, stop) se resuelven por la etiqueta
+// del proyecto y siguen funcionando aunque los archivos ya no estén.
+var verbosConArchivo = map[string]bool{
+	"up": true, "pull": true, "create": true, "build": true, "run": true,
+}
+
+// ComposeAction corre `docker compose -p <proyecto> [-f ...] <accion>`.
+//
+// Los archivos de compose se resuelven con `docker compose ls`: sin `-f`,
+// docker busca un compose.yaml en el directorio de trabajo del proceso (el
+// del plugin, no el del proyecto) y responde "no configuration file
+// provided" (A1).
 func ComposeAction(ctx context.Context, run Runner, project, action string) (Action, error) {
 	run = runnerDe(run)
-	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, TimeoutLargo)
 	defer cancel()
 
-	args := []string{"compose", "-p", project, action}
+	archivos, err := ComposeFiles(ctx, run, project)
+	if err != nil && verbosConArchivo[action] {
+		return Action{OK: false, Command: CommandPrefix + " compose -p " + project + " " + action, Output: err.Error()}, err
+	}
+	if len(archivos) == 0 && verbosConArchivo[action] {
+		msg := fmt.Sprintf("no encontré el compose file de %s", project)
+		return Action{OK: false, Command: CommandPrefix + " compose -p " + project + " " + action, Output: msg}, fmt.Errorf("%s", msg)
+	}
+
+	args := []string{"compose", "-p", project}
+	for _, archivo := range archivos {
+		args = append(args, "-f", archivo)
+	}
+	args = append(args, action)
 	if action == "up" {
 		args = append(args, "-d")
 	}
