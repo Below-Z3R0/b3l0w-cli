@@ -18,7 +18,10 @@ uso: b3l0w settings <comando> [opciones]
   preset apply <id>               aplica (--keep-overrides conserva cambios)
   preset save <name>              guarda una copia saneada del state actual
   preset delete <id>              borra un preset de usuario
-  backup list | restore <id>      backups de la config
+  backup list | restore <id>      backups de la config (restore hace pre-backup)
+  trial get                       trial persistido (null si no hay)
+  trial set <json>                persiste el trial (id, kind, target, previous)
+  trial clear                     borra el trial persistido
 
 Todo sale como JSON por stdout; los diagnósticos van a stderr.
 Exit: 0 ok, 1 uso/IO, 2 validación/conflicto.

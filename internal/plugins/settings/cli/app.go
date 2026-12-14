@@ -49,6 +49,8 @@ func (app *app) run(args []string) int {
 		return app.runPreset(rest)
 	case "backup":
 		return app.runBackup(rest)
+	case "trial":
+		return app.runTrial(rest)
 	default:
 		return app.usageErr(fmt.Sprintf("comando desconocido: %s", command))
 	}
@@ -292,12 +294,55 @@ func (app *app) runBackup(args []string) int {
 		if len(flags.pos) != 1 {
 			return app.usageErr("uso: b3l0w settings backup restore <id>")
 		}
-		restored, err := app.backend.BackupRestore(flags.pos[0])
+		result, err := app.backend.BackupRestore(flags.pos[0])
 		if err != nil {
 			return app.fail(err)
 		}
-		return app.writeJSON(map[string]any{"ok": true, "id": flags.pos[0], "restored": restored})
+		return app.writeJSON(result)
 	default:
 		return app.usageErr(fmt.Sprintf("subcomando de backup desconocido: %s", command))
+	}
+}
+
+// runTrial despacha `settings trial get|set|clear`. El JSON del trial viaja
+// como un único argumento (argv separado, sin shell) para que un `previous`
+// con comillas o saltos de línea no se rompa.
+func (app *app) runTrial(args []string) int {
+	if len(args) == 0 {
+		return app.usageErr("falta el subcomando de trial")
+	}
+	command, rest := args[0], args[1:]
+	switch command {
+	case "get":
+		if len(parseArgs(rest).pos) != 0 {
+			return app.usageErr("uso: b3l0w settings trial get")
+		}
+		trial, err := app.backend.TrialGet()
+		if err != nil {
+			return app.fail(err)
+		}
+		if trial == nil {
+			return app.writeJSON(map[string]any{"trial": nil})
+		}
+		return app.writeJSON(map[string]any{"trial": trial})
+	case "set":
+		flags := parseArgs(rest)
+		if len(flags.pos) != 1 {
+			return app.usageErr("uso: b3l0w settings trial set <json>")
+		}
+		if err := app.backend.TrialSet(flags.pos[0]); err != nil {
+			return app.fail(err)
+		}
+		return app.writeJSON(map[string]any{"ok": true})
+	case "clear":
+		if len(parseArgs(rest).pos) != 0 {
+			return app.usageErr("uso: b3l0w settings trial clear")
+		}
+		if err := app.backend.TrialClear(); err != nil {
+			return app.fail(err)
+		}
+		return app.writeJSON(map[string]any{"ok": true})
+	default:
+		return app.usageErr(fmt.Sprintf("subcomando de trial desconocido: %s", command))
 	}
 }

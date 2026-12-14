@@ -38,6 +38,7 @@ b3l0w settings noctalia set <key> <json-value>
 b3l0w settings noctalia export [--sanitized] [--json]
 b3l0w settings preset list|show|apply|save|delete
 b3l0w settings backup list|restore
+b3l0w settings trial get|set|clear
 ```
 
 `noctalia export` sin `--json` devuelve `{"toml":"..."}`; con `--json` devuelve
@@ -54,6 +55,7 @@ b3l0w settings backup list|restore
 ~/.local/state/b3l0w/settings/user/          copias del usuario
 ~/.local/state/b3l0w/settings/backups/       <timestamp>/<archivo> + manifest.json
 ~/.local/state/b3l0w/settings/schema-cache/  umbriel-<revision>.json
+~/.local/state/b3l0w/settings/trial.json      trial general (auto-revert 15 s)
 ```
 
 Overrides, pensados para tests (los tests nunca tocan la config real del usuario):
@@ -176,6 +178,79 @@ para **parsear** y para serializar bloques de tabla/array.
   aplica hasta la recarga.
 
 
+## Trial
+
+El trial es el auto-revert: el panel guarda un cambio, avisa y lo revierte a
+los 15 s si el usuario no dice "Keep". Para que sobreviva a que la VM del
+panel se caiga, el estado del trial se persiste en el backend.
+
+```text
+b3l0w settings trial get
+b3l0w settings trial set <json>
+b3l0w settings trial clear
+```
+
+- `trial.json` vive en `~/.local/state/b3l0w/settings/trial.json` (en el
+  estado, no en la config: es un estado del panel, no un ajuste del usuario).
+  La escritura es atómica (temporal + rename) y tiene un timeout de 5 s.
+- `previous` se guarda como **JSON crudo** (`json.RawMessage`): el backend no
+  lo reinterpreta ni lo reordena. El valor vuelve idéntico (mismas claves,
+  mismos tipos, mismos números); sólo se le normaliza el espacio en blanco.
+  La serialización **no escapa el HTML** (`<`, `>` y `&`): con el escape
+  default un `previous` con `&` volvería como `\u0026` y el panel dejaría de
+  reconocer su propio valor.
+
+```json
+{
+  "id": "trial-<ms>-<target>",
+  "kind": "structure",
+  "target": "output",
+  "previous": {},
+  "created_at": 1760000000,
+  "expires_at": 1760000015000
+}
+```
+
+- `get` sin archivo devuelve `{"trial":null}` con exit 0: no hay trial y el
+  panel sigue normal. Un `trial.json` ilegible o incompleto sale con **exit 2**
+  (`trial.json ilegible: ...`): el panel no puede auto-revertir algo que no
+  entiende, y un exit 1 (IO) lo haría pensar que es un problema de escritura.
+- `set` exige `id`, `kind` (`structure` o `keybinds`), `target`, `previous` y
+  `expires_at > 0`. JSON inválido, kind desconocido o un campo faltante salen
+  con **exit 2** y no dejan archivo escrito. `created_at` es opcional: si el
+  panel no lo manda, lo completa el reloj del backend.
+- `clear` borra el archivo y **no falla** si no existe: el panel limpia el
+  estado best-effort y no debe frenar por eso.
+- El JSON viaja como **un único argumento** (argv separado, sin shell): un
+  `previous` con comillas o saltos de línea no se rompe.
+
+## Backups y restore
+
+- `backup list` devuelve `id`, `created_at`, `files` y **`targets`**: los
+  destinos reales de cada archivo del backup. Sin `targets` la UI no puede
+  mostrar a dónde restaura.
+- `backup restore <id>` **antes de escribir** valida todos los targets del
+  manifest (target no vacío, legible si existe) y lee los bytes actuales de
+  los que existen. Después crea un **backup previo** del estado actual
+  (`pre_backup`) y recién entonces escribe. Si la validación o el backup
+  previo fallan, no se escribe un solo archivo: un restore a medias es peor
+  que un restore que no ocurre.
+
+```json
+{"ok":true,"id":"20260113-101500","restored":["appearance.toml"],
+ "targets":["/home/u/.config/umbriel/b3l0w/appearance.toml"],
+ "pre_backup":"20260113-101500-2"}
+```
+
+- `pre_backup` es un id de backup más: con él el restore se deshace (volver a
+  restaurar ese backup devuelve el estado previo al restore).
+- Si una escritura falla a mitad, el backend revierte los targets ya
+  escritos con los bytes que había leído y borra los que el restore creó. Si
+  el rollback también falla, el error original manda y el `pre_backup` queda
+  en disco para deshacer a mano.
+- El pre-backup se crea aunque no haya archivos que preservar: siempre hay un
+  id al que volver.
+
 ## Dependencia
 
 `github.com/pelletier/go-toml/v2` — sólo parseo y serialización de bloques. El
@@ -185,7 +260,7 @@ patcher de líneas es propio. Es la única dependencia nueva de este módulo.
 
 | Archivo | Contenido |
 |---|---|
-| `backend.go` | paths y env, runner con allowlist/timeouts, errores y códigos, backups, `doctor` |
+| `backend.go` | paths y env, runner con allowlist/timeouts, errores y códigos, trial (get/set/clear), backups, restore con pre-backup, `doctor` |
 | `toml.go` | lectura/parseo, patcher de línea, reemplazo de bloque, escritura atómica |
 | `umbriel.go` | schema cacheado, `get`/`set`/`validate`/`init`, mapa de dominios |
 | `noctalia.go` | `get`/`set`/`export` por IPC y sanitización compartida |

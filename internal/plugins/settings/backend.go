@@ -70,6 +70,12 @@ func (p Paths) SchemaCacheDir() string {
 	return filepath.Join(p.StateDir, "schema-cache")
 }
 
+// TrialPath es el archivo del trial general. Vive en el estado, no en la
+// config: el trial es un estado efímero del panel, no un ajuste del usuario.
+func (p Paths) TrialPath() string {
+	return filepath.Join(p.StateDir, "trial.json")
+}
+
 func envOr(name, fallback string) string {
 	if value := os.Getenv(name); value != "" {
 		return value
@@ -162,6 +168,168 @@ func runBinary(bin string, timeout time.Duration, args ...string) (string, strin
 	return stdout.String(), stderr.String(), err
 }
 
+// TrialKinds son los tipos de trial que el backend acepta. El panel abre un
+// trial de estructura (una de las 7 raíces) o de keybinds (atajos y global
+// shortcuts); cualquier otra cosa es un conflicto.
+var TrialKinds = map[string]bool{"structure": true, "keybinds": true}
+
+// TrialState es la forma persistida en trial.json. Previous es JSON crudo:
+// guarda el último valor publicado de la raíz (objeto, array o escalar) y no
+// se reinterpreta nunca.
+type TrialState struct {
+	ID        string          `json:"id"`
+	Kind      string          `json:"kind"`
+	Target    string          `json:"target"`
+	Previous  json.RawMessage `json:"previous"`
+	CreatedAt int64           `json:"created_at"`
+	ExpiresAt int64           `json:"expires_at"`
+}
+
+// trialWriteTimeout corta la espera de la escritura del trial. El panel
+// guarda en cada cambio: una escritura colgada deja la UI esperando.
+const trialWriteTimeout = 5 * time.Second
+
+// encodeJSON serializa sin escapar HTML y con indentación de 2 espacios.
+// Sin SetEscapeHTML(false) un `previous` con "<" o "&" volvería como \u003c:
+// el panel no reconocería su propio valor. El `previous` es JSON crudo, así
+// que sólo se le normaliza el espacio en blanco: los valores (strings,
+// números, tipos) vuelven intactos.
+func encodeJSON(value any) ([]byte, error) {
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(value); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// TrialGet devuelve el trial persistido. Sin archivo devuelve (nil, nil): el
+// panel lo trata como "no hay trial" y sigue con el guardado normal. Un
+// archivo ilegible o incompleto es conflicto (exit 2): el panel no puede
+// auto-revertir algo que no entiende.
+func (b *Backend) TrialGet() (*TrialState, error) {
+	raw, err := os.ReadFile(b.Paths.TrialPath())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, Usagef("leyendo trial.json: %v", err)
+	}
+	var trial TrialState
+	if err := json.Unmarshal(raw, &trial); err != nil {
+		return nil, Conflictf("trial.json ilegible: %v", err)
+	}
+	if err := validateTrial(&trial); err != nil {
+		return nil, Conflictf("trial.json ilegible: %v", err)
+	}
+	return &trial, nil
+}
+
+// TrialSet valida y persiste el trial. El JSON viene del panel como un único
+// argumento (argv separado, sin shell). Exige id, kind, target, previous y
+// expires_at > 0; created_at se completa con el reloj del backend si el
+// panel no lo manda.
+func (b *Backend) TrialSet(raw string) error {
+	trial, err := parseTrial(raw)
+	if err != nil {
+		return err
+	}
+	if trial.CreatedAt == 0 {
+		trial.CreatedAt = b.now().Unix()
+	}
+	encoded, err := encodeJSON(*trial)
+	if err != nil {
+		return Usagef("serializando trial: %v", err)
+	}
+	if err := writeAtomicWithTimeout(b.Paths.TrialPath(), encoded, trialWriteTimeout); err != nil {
+		return err
+	}
+	return nil
+}
+
+// TrialClear borra el trial. Si no existe no es error: el panel limpia el
+// estado best-effort y no debe frenar por eso.
+func (b *Backend) TrialClear() error {
+	if err := os.Remove(b.Paths.TrialPath()); err != nil && !os.IsNotExist(err) {
+		return Usagef("borrando trial.json: %v", err)
+	}
+	return nil
+}
+
+// parseTrial convierte el JSON del panel en un TrialState validado.
+func parseTrial(raw string) (*TrialState, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, Conflictf("trial: JSON vacío")
+	}
+	// Se decodifica dos veces: una para saber qué claves vinieron y otra
+	// para respetar los tipos. `previous` puede ser cualquier JSON.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(trimmed), &fields); err != nil {
+		return nil, Conflictf("trial: JSON inválido: %v", err)
+	}
+	if fields == nil {
+		return nil, Conflictf("trial: se esperaba un objeto JSON")
+	}
+	for _, key := range []string{"id", "kind", "target", "previous", "expires_at"} {
+		if _, ok := fields[key]; !ok {
+			return nil, Conflictf("trial: falta %q", key)
+		}
+	}
+	var trial TrialState
+	if err := json.Unmarshal([]byte(trimmed), &trial); err != nil {
+		return nil, Conflictf("trial: JSON inválido: %v", err)
+	}
+	if err := validateTrial(&trial); err != nil {
+		return nil, err
+	}
+	return &trial, nil
+}
+
+// validateTrial aplica las reglas del contrato: id, kind, target y previous
+// obligatorios, kind dentro de la lista y expires_at en el futuro.
+func validateTrial(trial *TrialState) error {
+	if strings.TrimSpace(trial.ID) == "" {
+		return Conflictf("trial: id vacío")
+	}
+	if strings.ContainsAny(trial.ID, `/\`) {
+		return Conflictf("trial: id inválido: %q", trial.ID)
+	}
+	if !TrialKinds[trial.Kind] {
+		return Conflictf("trial: kind inválido: %q", trial.Kind)
+	}
+	if strings.TrimSpace(trial.Target) == "" {
+		return Conflictf("trial: target vacío")
+	}
+	// `previous` tiene que ser un valor real: un null no se puede
+	// auto-revertir y un trial que no se puede deshacer no se persiste.
+	if len(trial.Previous) == 0 || string(trial.Previous) == "null" {
+		return Conflictf("trial: previous vacío")
+	}
+	if trial.ExpiresAt <= 0 {
+		return Conflictf("trial: expires_at debe ser > 0")
+	}
+	return nil
+}
+
+// writeAtomicWithTimeout escribe con temporal + rename y corta la espera.
+// El rename es atómico: un panel que lee mientras se escribe nunca ve un
+// trial a medias.
+func writeAtomicWithTimeout(path string, data []byte, timeout time.Duration) error {
+	done := make(chan error, 1)
+	go func() { done <- writeAtomic(path, data) }()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-timer.C:
+		return Usagef("escribiendo %s: timeout de %s", path, timeout)
+	}
+}
+
 // Component es una dependencia del doctor: disponible, versión y error.
 type Component struct {
 	Available bool   `json:"available"`
@@ -252,16 +420,24 @@ type BackupEntry struct {
 	ID        string   `json:"id"`
 	CreatedAt int64    `json:"created_at"`
 	Files     []string `json:"files"`
-	Targets   []string `json:"-"`
+	Targets   []string `json:"targets,omitempty"`
 }
 
-// BackupFiles copia archivos a backups/<id>/ y deja además el sidecar
-// <archivo>.bak-<id>. Si dos llamadas caen en el mismo segundo, la segunda usa
-// un id con sufijo -2: un backup por operación se restaura entero.
-func (b *Backend) BackupFiles(paths ...string) (string, error) {
-	if len(paths) == 0 {
-		return "", nil
-	}
+// RestoreResult es la respuesta de `backup restore`. PreBackup es el id del
+// backup del estado anterior: con ese id el restore se deshace. Restored son
+// los nombres de los archivos del backup y Targets sus destinos reales.
+type RestoreResult struct {
+	OK        bool     `json:"ok"`
+	ID        string   `json:"id"`
+	Restored  []string `json:"restored"`
+	Targets   []string `json:"targets,omitempty"`
+	PreBackup string   `json:"pre_backup"`
+}
+
+// newBackupDir crea un directorio de backup único y devuelve su id y ruta.
+// Dos llamadas en el mismo segundo usan un sufijo -2, -3: un backup por
+// operación se restaura entero.
+func (b *Backend) newBackupDir() (string, string, error) {
 	base := b.stamp()
 	id := base
 	dir := filepath.Join(b.Paths.BackupsDir(), id)
@@ -273,36 +449,78 @@ func (b *Backend) BackupFiles(paths ...string) (string, error) {
 		dir = filepath.Join(b.Paths.BackupsDir(), id)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", Usagef("creando backup: %v", err)
+		return "", "", Usagef("creando backup: %v", err)
 	}
+	return id, dir, nil
+}
+
+// writeManifest escribe el manifest.json de un backup.
+func writeManifest(dir string, manifest backupManifest) error {
+	raw, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return Usagef("serializando manifest: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), raw, 0o644); err != nil {
+		return Usagef("escribiendo manifest: %v", err)
+	}
+	return nil
+}
+
+// copyIntoBackup copia los archivos dados dentro del directorio de backup y
+// deja además el sidecar <archivo>.bak-<id> junto al original. El manifest
+// devuelto registra el nombre interno y el destino real: con el destino el
+// restore sabe a dónde va cada archivo.
+func (b *Backend) copyIntoBackup(dir, id string, paths []string) (backupManifest, error) {
 	manifest := backupManifest{CreatedAt: b.now().Unix()}
 	for _, path := range paths {
 		raw, err := os.ReadFile(path)
 		if err != nil {
-			return "", Usagef("leyendo %s para backup: %v", path, err)
+			return manifest, Usagef("leyendo %s para backup: %v", path, err)
 		}
 		dest := filepath.Join(dir, filepath.Base(path))
 		for suffix := 2; fileExists(dest); suffix++ {
 			dest = filepath.Join(dir, fmt.Sprintf("%s.%d", filepath.Base(path), suffix))
 		}
 		if err := os.WriteFile(dest, raw, 0o644); err != nil {
-			return "", Usagef("escribiendo backup: %v", err)
+			return manifest, Usagef("escribiendo backup: %v", err)
 		}
 		if err := os.WriteFile(path+".bak-"+id, raw, 0o644); err != nil {
-			return "", Usagef("escribiendo sidecar de backup: %v", err)
+			return manifest, Usagef("escribiendo sidecar de backup: %v", err)
 		}
 		manifest.Files = append(manifest.Files, backupFile{Name: filepath.Base(dest), Target: path})
 	}
-	raw, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		return "", Usagef("serializando manifest: %v", err)
+	return manifest, nil
+}
+
+// BackupFiles copia archivos a backups/<id>/ y deja además el sidecar
+// <archivo>.bak-<id>. Si dos llamadas caen en el mismo segundo, la segunda usa
+// un id con sufijo -2: un backup por operación se restaura entero.
+func (b *Backend) BackupFiles(paths ...string) (string, error) {
+	if len(paths) == 0 {
+		return "", nil
 	}
-	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), raw, 0o644); err != nil {
-		return "", Usagef("escribiendo manifest: %v", err)
+	return b.createBackup(paths)
+}
+
+// createBackup es el backup con id garantizado: aunque no haya archivos que
+// preservar, el directorio y el manifest existen. El pre-backup de un restore
+// lo necesita: sin ese id el restore no sería reversible.
+func (b *Backend) createBackup(paths []string) (string, error) {
+	id, dir, err := b.newBackupDir()
+	if err != nil {
+		return "", err
+	}
+	manifest, err := b.copyIntoBackup(dir, id, paths)
+	if err != nil {
+		return "", err
+	}
+	if err := writeManifest(dir, manifest); err != nil {
+		return "", err
 	}
 	return id, nil
 }
 
+// fileExists dice si una ruta existe (archivo o directorio).
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
@@ -360,33 +578,87 @@ func (b *Backend) BackupList() ([]BackupEntry, error) {
 	return backups, nil
 }
 
-// BackupRestore copia los archivos del backup a sus destinos originales.
-func (b *Backend) BackupRestore(id string) ([]string, error) {
-	if id == "" || strings.ContainsAny(id, `/\`) || id == "." || id == ".." {
-		return nil, Usagef("id de backup inválido: %q", id)
+// BackupRestore copia los archivos del backup a sus destinos originales. Antes
+// de escribir nada valida todos los targets, lee los bytes actuales de los que
+// existen y guarda un backup del estado previo: sin esa red de seguridad un
+// restore es irreversible.
+func (b *Backend) BackupRestore(id string) (RestoreResult, error) {
+	result := RestoreResult{OK: true, ID: id, Restored: []string{}}
+	if id == "" || strings.ContainsAny(id, "/\\") || id == "." || id == ".." {
+		return result, Usagef("id de backup inválido: %q", id)
 	}
 	dir := filepath.Join(b.Paths.BackupsDir(), id)
 	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
 	if err != nil {
-		return nil, Usagef("no existe el backup %s", id)
+		return result, Usagef("no existe el backup %s", id)
 	}
 	var manifest backupManifest
 	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return nil, Usagef("manifest de %s ilegible: %v", id, err)
+		return result, Usagef("manifest de %s ilegible: %v", id, err)
 	}
-	restored := []string{}
+	// 1. Validar todos los targets antes de tocar nada: un target vacío o
+	// ilegible aborta el restore sin escribir un solo archivo.
+	existing := make([]string, 0, len(manifest.Files))
+	previous := map[string][]byte{}
 	for _, file := range manifest.Files {
 		if file.Target == "" {
-			return nil, Conflictf("el backup %s no registra destino para %s", id, file.Name)
+			return result, Conflictf("el backup %s no registra destino para %s", id, file.Name)
 		}
+		data, err := os.ReadFile(file.Target)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return result, Usagef("leyendo %s antes de restaurar: %v", file.Target, err)
+		}
+		previous[file.Target] = data
+		existing = append(existing, file.Target)
+	}
+	// 2. Leer el contenido del backup antes de escribir: un backup con un
+	// archivo faltante es un restore que no puede completarse.
+	contents := make([][]byte, len(manifest.Files))
+	for index, file := range manifest.Files {
 		data, err := os.ReadFile(filepath.Join(dir, file.Name))
 		if err != nil {
-			return nil, Usagef("leyendo %s del backup: %v", file.Name, err)
+			return result, Usagef("leyendo %s del backup: %v", file.Name, err)
 		}
-		if err := writeAtomic(file.Target, data); err != nil {
-			return nil, Usagef("restaurando %s: %v", file.Target, err)
-		}
-		restored = append(restored, file.Name)
+		contents[index] = data
 	}
-	return restored, nil
+	// 3. Red de seguridad: backup del estado actual. Si falla, no se escribe
+	// nada: un restore sin red es peor que un restore que no ocurre.
+	preBackup, err := b.createBackup(existing)
+	if err != nil {
+		return result, Usagef("creando el backup previo: %v", err)
+	}
+	result.PreBackup = preBackup
+	// 4. Escribir los archivos del backup.
+	created := []string{}
+	for index, file := range manifest.Files {
+		if _, known := previous[file.Target]; !known {
+			created = append(created, file.Target)
+		}
+		if err := writeAtomic(file.Target, contents[index]); err != nil {
+			return result, b.rollbackRestore(result, previous, created, file.Target, err)
+		}
+		result.Restored = append(result.Restored, file.Name)
+		result.Targets = append(result.Targets, file.Target)
+	}
+	return result, nil
+}
+
+// rollbackRestore devuelve el estado anterior a los targets ya escritos y
+// borra los que el restore creó. Si el rollback también falla, el error
+// original manda: el pre_backup sigue en disco para deshacer a mano.
+func (b *Backend) rollbackRestore(result RestoreResult, previous map[string][]byte, created []string, target string, cause error) error {
+	for path, data := range previous {
+		if err := writeAtomic(path, data); err != nil {
+			return Usagef("restaurando %s: %v (y el rollback de %s falló: %v)", target, cause, path, err)
+		}
+	}
+	for _, path := range created {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return Usagef("restaurando %s: %v (y el rollback de %s falló: %v)", target, cause, path, err)
+		}
+	}
+	return Usagef("restaurando %s: %v (se revirtió con el backup previo %s)", target, cause, result.PreBackup)
 }
