@@ -183,7 +183,7 @@ func domainFileFor(key string) string {
 		{"window_rule", "rules.toml"},
 		{"layer_rule", "rules.toml"},
 		{"keybinds", "keybinds.toml"},
-		{"global_shortcuts.", "keybinds.toml"},
+		{"global_shortcuts", "keybinds.toml"},
 		{"input.", "input.toml"},
 		{"layout.", "windows.toml"},
 		{"workspace", "windows.toml"},

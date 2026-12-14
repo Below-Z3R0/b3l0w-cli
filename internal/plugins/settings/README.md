@@ -75,7 +75,7 @@ Mapa de dominios (`umbriel set` elige el archivo por prefijo; `--file` lo fuerza
 |---|---|
 | `appearance.`, `animation.`, `effects.`, `colors.` | `b3l0w/appearance.toml` |
 | `window_rule`, `layer_rule` | `b3l0w/rules.toml` |
-| `keybinds`, `global_shortcuts.` | `b3l0w/keybinds.toml` |
+| `keybinds`, `global_shortcuts` | `b3l0w/keybinds.toml` |
 | `input.` | `b3l0w/input.toml` |
 | `layout.`, `workspace`, `scratchpad`, `overview.` | `b3l0w/windows.toml` |
 | resto | `b3l0w/general.toml` |
