@@ -96,6 +96,7 @@
         "gamemode",
         "gamescope",
         "gammastep",
+        "gifski",
         "git",
         "git-lfs",
         "github-cli",
@@ -283,6 +284,7 @@
         "xorg-xsetroot",
         "xwayland-satellite",
         "yt-dlp",
+        "zbar",
         "zip",
         "orca"
       ],
