@@ -186,3 +186,32 @@ func repairSourceRepo(name string) {
 		}
 	}
 }
+
+// MaterializedDir es donde Noctalia deja los plugins de un source ya
+// copiados al state. Ahí apunta el lint: el repo clonado tiene tests,
+// docs y fixtures que no forman parte del plugin cargado.
+func MaterializedDir(source string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".local", "state", "noctalia", "plugins", "materialized", source)
+}
+
+// Lint corre `noctalia plugins lint` sobre los plugins materializados de un
+// source. Noctalia sale 1 si hay errores de manifiesto: settings leídas y no
+// declaradas, entries apuntando a archivos inexistentes, claves
+// desconocidas. Devuelve la salida combinada para mostrarla tal cual.
+//
+// Sin plugins materializados no hay nada que validar: devuelve "" y nil.
+func Lint(source string) (string, error) {
+	dir := MaterializedDir(source)
+	if dir == "" {
+		return "", fmt.Errorf("no se pudo resolver el HOME")
+	}
+	if _, err := os.Stat(dir); err != nil {
+		return "", nil
+	}
+	out, err := system.RunCombined("noctalia", "plugins", "lint", dir)
+	return out, err
+}
