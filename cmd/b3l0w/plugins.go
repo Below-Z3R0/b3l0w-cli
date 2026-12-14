@@ -290,6 +290,10 @@ func pluginsList(args []string) int {
 		switch {
 		case local == "":
 			fmt.Printf("  %-24s %-8s %s\n", entry.ID, entry.Version, output.Dim("no instalado"))
+		case plugins.VersionIsOlder(entry.Version, local):
+			// Lo instalado es más nuevo que el catálogo: no es un
+			// update ofrecible, es catálogo atrasado.
+			fmt.Printf("  %-24s %-8s %s\n", entry.ID, local, output.Dim(fmt.Sprintf("%s/%s (catálogo atrasado %s)", origin, state, entry.Version)))
 		case local != entry.Version:
 			// La versión instalada difiere de la del catálogo: Noctalia
 			// chose una revisión compatible con su rango de API.
