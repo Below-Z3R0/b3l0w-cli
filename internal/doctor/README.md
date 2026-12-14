@@ -29,6 +29,7 @@ contador de errores. Los avisos no cuentan para el código de salida.
 | `backends` | los backends embebidos en el binario | no se pudieron leer los scripts embebidos | — |
 | `noctalia` | que Noctalia esté, con su source y `auto_update` | no está en el PATH / falta el source `b3l0w` / no se pudo leer `auto_update` | `auto_update` con un valor distinto de `"none"` |
 | `dependencias` | las dependencias declaradas por los plugins | falta una dependencia / no se pudieron leer | — |
+| `configs` | los doctores de las apps externas: `hermes` (5 perfiles), `umbriel`, `noctalia`, `kitty`, `fish`, `nvim` | el doctor no reportó el estado de las claves / nvim con hallazgos | clave deprecada en `hermes` / config inválida en `umbriel`, `noctalia`, `kitty` o `fish` |
 | `firmas` | que los releases tengan firma GPG | no se pudo consultar un release | release SIN FIRMA |
 
 ### Aviso vs error

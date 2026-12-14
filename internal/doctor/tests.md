@@ -37,6 +37,20 @@ incluido "dos errores del mismo chequeo" que debe dar 2 y no 4.
 `helpers_test.go` define el `Env` falso y `capturarSalida`, que redirige stdout
 y stderr a buffers.
 
+## Chequeo `configs` (apps externas)
+
+`apps.go` corre los validadores de config de las apps que el doctor no conoce:
+`hermes doctor` en cada perfil, `umbriel config validate`, `noctalia config
+validate`, `kitty +runpy` (parser), `fish -n` y `nvim checkhealth vim.deprecated`.
+Los lanza en goroutines (paralelo) porque `hermes doctor` tarda ~18 s por
+perfil: secuencial el bloque pasaba los 2 minutos, en paralelo queda en ~40 s.
+Una app sin binario o sin config se omite (no es un problema de la máquina).
+El cartel sano `No deprecated config keys or env vars` contiene la palabra
+"deprecated": `lineaDeprecada` lo excluye para no marcar un falso error.
+
+Tests: `apps_test.go` prueba cada validador con un `commandRunner` falso
+(salidas canned) y `homeConConfigs` para el `os.Stat` de las configs.
+
 ## Sin cubrir
 
 | Qué | Por qué |

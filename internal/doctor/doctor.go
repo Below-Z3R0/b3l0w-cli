@@ -75,6 +75,9 @@ type Env struct {
 	ReleaseStatus func(m *config.Manifest) []releases.Status
 	// PluginsDir devuelve el directorio de extensiones.
 	PluginsDir func() string
+	// AppDoctors corre los validadores de config de las apps externas
+	// (hermes, umbriel, noctalia, kitty, fish, nvim).
+	AppDoctors func() []Result
 	// PackageInstalled dice si un paquete está instalado.
 	//
 	// Es la consulta a pacman (-Q): entra por acá para que un test
@@ -97,6 +100,7 @@ func defaultEnv() *Env {
 		Dependencies:     plugins.Dependencies,
 		ReleaseStatus:    releases.Check,
 		PluginsDir:       paths.PluginsDir,
+		AppDoctors:       func() []Result { return checkAppConfigs(runCommand) },
 		PackageInstalled: packageInstalled,
 	}
 	// La disponibilidad de una dependencia se decide con lo que el Env
@@ -286,6 +290,13 @@ func (e *Env) checks(m *config.Manifest) []Check {
 				}
 				return out, 0
 			},
+		},
+		{
+			// Doctores de las apps: tras una actualización grande una
+			// clave deprecada rompe la app sin aviso, y no hay que
+			// acordarse de correr cada doctor a mano.
+			Name: "configs",
+			Run:  func() ([]Result, int) { return e.AppDoctors(), 0 },
 		},
 		{
 			// Firmas de los releases: sin SHA256SUMS.asc, install y
