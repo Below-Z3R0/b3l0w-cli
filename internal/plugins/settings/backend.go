@@ -121,6 +121,7 @@ type Backend struct {
 	Paths       Paths
 	NoctaliaBin string
 	UmbrielBin  string
+	B3L0WBin    string
 	Now         func() time.Time
 }
 
@@ -130,6 +131,7 @@ func New() *Backend {
 		Paths:       ResolvePaths(),
 		NoctaliaBin: envOr("B3L0W_SETTINGS_NOCTALIA_BIN", "noctalia"),
 		UmbrielBin:  envOr("B3L0W_SETTINGS_UMBRIEL_BIN", "umbriel"),
+		B3L0WBin:    envOr("B3L0W_SETTINGS_B3L0W_BIN", "b3l0w"),
 		Now:         time.Now,
 	}
 }
@@ -144,8 +146,9 @@ func (b *Backend) now() time.Time {
 func (b *Backend) stamp() string { return b.now().Format("20060102-150405") }
 
 // allowedBins es la allowlist de procesos. El backend nunca ejecuta otra cosa:
-// nada de sh, bash, pacman ni docker desde acá.
-var allowedBins = map[string]bool{"noctalia": true, "umbriel": true}
+// nada de sh, bash, pacman ni docker desde acá. b3l0w se llama con argumentos
+// separados solo para los comandos de la tienda y actualizaciones.
+var allowedBins = map[string]bool{"noctalia": true, "umbriel": true, "b3l0w": true}
 
 // runBinary ejecuta un binario con argumentos separados y timeout, y devuelve
 // stdout y stderr. Sin shell: exec.Command(bin, args...).

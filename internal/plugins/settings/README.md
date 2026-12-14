@@ -12,10 +12,11 @@ instalado `~/.local/lib/b3l0w/plugins/b3l0w-settings`, que sólo llama a
 ## Qué NO hace
 
 - No implementa UI ni el plugin Luau (eso es B1+).
-- No toca el catálogo (`b3l0w list`, `services`, `plugins`), la tienda ni las
-  actualizaciones: eso es P4–P6 y en B0 no se invoca `b3l0w`.
+- No parsea tablas humanas del CLI: la tienda y las actualizaciones consumen
+  `b3l0w ... --json` y las mutaciones invocan `b3l0w install|uninstall` con argv
+  separado (`catalog`/`update`).
 - No ejecuta `pacman`, `docker`, `sudo` ni shells: `exec.Command(bin, args...)`
-  con allowlist `noctalia`/`umbriel`.
+  con allowlist `noctalia`/`umbriel`/`b3l0w`.
 - No edita el Settings nativo de Noctalia ni su código C.
 - No escribe opciones de hardware.
 
@@ -39,6 +40,10 @@ b3l0w settings noctalia export [--sanitized] [--json]
 b3l0w settings preset list|show|apply|save|delete
 b3l0w settings backup list|restore
 b3l0w settings trial get|set|clear
+b3l0w settings catalog apps|plugins|services|system
+b3l0w settings catalog install|uninstall <name> [--yes]
+b3l0w settings update check|status|doctor
+b3l0w settings update channel [stable|edge]
 ```
 
 `noctalia export` sin `--json` devuelve `{"toml":"..."}`; con `--json` devuelve
@@ -67,6 +72,7 @@ B3L0W_SETTINGS_NOCTALIA_STATE    archivo settings.toml de Noctalia
 B3L0W_SETTINGS_NOCTALIA_BIN      binario noctalia
 B3L0W_SETTINGS_UMBRIEL_BIN       binario umbriel
 B3L0W_SETTINGS_PRESETS_DIR       presets shipped
+B3L0W_SETTINGS_B3L0W_BIN         binario b3l0w (default `b3l0w` del PATH)
 ```
 
 Mapa de dominios (`umbriel set` elige el archivo por prefijo; `--file` lo fuerza):
@@ -251,6 +257,39 @@ b3l0w settings trial clear
 - El pre-backup se crea aunque no haya archivos que preservar: siempre hay un
   id al que volver.
 
+## Tienda y actualizaciones (`catalog` / `update`)
+
+Los comandos nuevos ejecutan el CLI con `exec.Command(bin, args...)` (argv
+separado, sin shell) y le agregan `--json` a las lecturas. Devuelven **el mismo
+objeto JSON del CLI**, sin reescribirlo; si el CLI falla o devuelve algo que no
+es un objeto JSON, sale `{"ok":false,"error":"..."}` y exit 1 (uso/IO). Las
+mutaciones exigen `--yes` (sin él: exit 2, conflicto) y validan el nombre
+(`^[a-z0-9][a-z0-9._-]*$`, `system` reservado).
+
+| Comando settings | Invoca | Shape (claves) |
+|---|---|---|
+| `catalog apps` | `b3l0w list --json` | `{"ok":true,"programs":[{"name","version","path","installed","error"?}]}` |
+| `catalog plugins` | `b3l0w plugins list --json` | `{"ok":true,"plugins":[{"id","name","version","plugin_api","repo"?,"installed","installed_version"?,"origin"?,"enabled","update_available"}]}` |
+| `catalog services` | `b3l0w services list --json` | `{"ok":true,"services":[{"id","name","repo","image"?,"description"?,"state","status","installed","installed_variant"?,"health"?,"provider"?,"variants"?,"available"?,"gpu"?,"ports"?}]}` |
+| `catalog system` | `b3l0w system --json` | `{"ok":true,"profiles":[{"name","packages","aur","flatpak","own","services","groups","files"}]}` |
+| `catalog install\|uninstall <n> --yes` | `b3l0w install\|uninstall <n>` | `{"ok":true,"action":"install\|uninstall","name":"<n>","output":"..."}` |
+| `update check` | `b3l0w update --check --json` | `{"ok","version","available":[{"kind":"system\|plugin\|desktop","name","count"?,"installed_version"?,"latest"?}],"system":{"updater"?,"available","repo","aur","error"?},"programs":[...],"plugins":[...],"desktop":{"channel","ok","packages":[{"name","installed"?,"remote"?,"update_available"}],"error"?},"releases":[{"name","repo"?,"tag"?,"signed","error"?}]}` |
+| `update status` | `b3l0w status --json` | `{"ok":true,"version","base":{...},"programs":[...],"plugins":[...]}` |
+| `update doctor` | `b3l0w doctor --json` | `{"ok","checks":[{"name","ok","level":"ok\|warn\|error","detail"}]}` |
+| `update channel [stable\|edge]` | `b3l0w channel [canal] --json` | `{"ok":true,"channel":"stable\|edge"}` |
+
+`update check` sale con exit 1 cuando `ok:false` (AUR del escritorio sin
+consultar, sistema sin actualizador, plugins ilegibles). `update channel` valida
+`stable|edge` antes de invocar al CLI (inválido: exit 2).
+
+### Flags `--json` del CLI
+
+`b3l0w list`, `b3l0w plugins list` (o `b3l0w plugins`), `b3l0w services list`
+(o `b3l0w services`), `b3l0w system` (o `system list`), `b3l0w status`,
+`b3l0w doctor`, `b3l0w update --check` y `b3l0w channel [stable|edge]` aceptan
+`--json`. `system diff --json` devuelve `{"ok":true,"equal":bool,
+"builtin_bytes":N,"remote_bytes":N}` con exit 1 si difieren.
+
 ## Dependencia
 
 `github.com/pelletier/go-toml/v2` — sólo parseo y serialización de bloques. El
@@ -265,4 +304,5 @@ patcher de líneas es propio. Es la única dependencia nueva de este módulo.
 | `umbriel.go` | schema cacheado, `get`/`set`/`validate`/`init`, mapa de dominios |
 | `noctalia.go` | `get`/`set`/`export` por IPC y sanitización compartida |
 | `presets.go` | list/show/apply (COW y overrides)/save/delete |
-| `cli/` | parseo de argumentos, dispatch y shapes JSON |
+| `store.go` | `catalog` y `update`: invoca `b3l0w --json` y `install|uninstall` con argv separado, allowlist sin shell |
+| `cli/` | parseo de argumentos, dispatch y shapes JSON (`store.go` despacha `catalog`/`update`) |

@@ -16,10 +16,17 @@ import (
 // maquina y la aplicacion de los cambios.
 func systemCommand(args []string) int {
 	if len(args) == 0 {
-		return systemList()
+		return systemList(nil)
 	}
 	switch args[0] {
+	case "--json":
+		return systemListJSON()
+	case "list":
+		return systemList(args[1:])
 	case "diff":
+		if hasFlag(args[1:], "--json") {
+			return systemDiffJSON()
+		}
 		remote, err := systemdef.RemoteBytes()
 		if err != nil {
 			output.Fail(err.Error())
