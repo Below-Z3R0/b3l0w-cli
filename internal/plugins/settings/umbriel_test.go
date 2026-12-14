@@ -202,3 +202,22 @@ func TestSnapshotPrecedenciaDefaultYOrphan(t *testing.T) {
 		t.Fatalf("snapshot dejó backups: %v (err=%v)", sidecars, err)
 	}
 }
+
+// TestDomainFileForGlobalShortcuts cubre la raíz y las claves hijas: el panel
+// guarda el mapa completo con `set global_shortcuts`, así que la raíz tiene
+// que caer en keybinds.toml igual que `keybinds`.
+func TestDomainFileForGlobalShortcuts(t *testing.T) {
+	cases := []struct{ key, want string }{
+		{"global_shortcuts", "keybinds.toml"},
+		{"global_shortcuts.kitty", "keybinds.toml"},
+		{"global_shortcuts.kitty.terminal", "keybinds.toml"},
+		{"keybinds", "keybinds.toml"},
+		{"keybinds.main.a", "keybinds.toml"},
+		{"appearance.blur.enabled", "appearance.toml"},
+	}
+	for _, tc := range cases {
+		if got := domainFileFor(tc.key); got != tc.want {
+			t.Fatalf("domainFileFor(%q) = %q, quería %q", tc.key, got, tc.want)
+		}
+	}
+}
