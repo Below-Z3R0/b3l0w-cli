@@ -201,3 +201,103 @@ func TestEmitJSONNoEscapaHTML(t *testing.T) {
 		t.Fatalf("detail = %v", payload["detail"])
 	}
 }
+
+// fixture de plugins instalados: escribe <pluginsDir>/<slug>/plugin.toml.
+func escribirInstalado(t *testing.T, pluginsDir, id, version string) {
+	t.Helper()
+	slug := id
+	for i := len(id) - 1; i >= 0; i-- {
+		if id[i] == '/' {
+			slug = id[i+1:]
+			break
+		}
+	}
+	dir := filepath.Join(pluginsDir, slug)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := "id = \"" + id + "\"\nversion = \"" + version + "\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "plugin.toml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestPluginsListJSONNoReportaDowngrades cubre los 3 casos reales del
+// catálogo atrasado (audio 2.0.0->1.0.0, containers 1.1.0->1.0.0,
+// ytmusic 1.1.1->1.0.0), un upgrade real y el prefijo "v".
+func TestPluginsListJSONNoReportaDowngrades(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("PATH", filepath.Join(dir, "empty-bin"))
+	manifestPath := filepath.Join(dir, "plugins.json")
+	manifest := `{"version":1,"plugins":[` +
+		`{"id":"b3l0w/audio","name":"Audio","repo":"a/audio","path":"audio","version":"1.0.0","plugin_api":56},` +
+		`{"id":"b3l0w/containers","name":"Containers","repo":"a/containers","path":"containers","version":"1.0.0","plugin_api":56},` +
+		`{"id":"b3l0w/ytmusic","name":"YTMusic","repo":"a/ytmusic","path":"ytmusic","version":"1.0.0","plugin_api":56},` +
+		`{"id":"b3l0w/nuevo","name":"Nuevo","repo":"a/nuevo","path":"nuevo","version":"v1.1.0","plugin_api":56},` +
+		`{"id":"b3l0w/viejo","name":"Viejo","repo":"a/viejo","path":"viejo","version":"1.0.0","plugin_api":56},` +
+		`{"id":"b3l0w/igual","name":"Igual","repo":"a/igual","path":"igual","version":"1.0.0","plugin_api":56}` +
+		`]}`
+	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pluginsDir := filepath.Join(dir, "noctalia-plugins")
+	escribirInstalado(t, pluginsDir, "b3l0w/audio", "2.0.0")
+	escribirInstalado(t, pluginsDir, "b3l0w/containers", "1.1.0")
+	escribirInstalado(t, pluginsDir, "b3l0w/ytmusic", "1.1.1")
+	escribirInstalado(t, pluginsDir, "b3l0w/nuevo", "1.0.0")
+	escribirInstalado(t, pluginsDir, "b3l0w/viejo", "v2.0.0")
+	escribirInstalado(t, pluginsDir, "b3l0w/igual", "1.0.0")
+
+	code, payload := captureStdout(t, func() int {
+		return pluginsList([]string{"--manifest", manifestPath, "--plugins-dir", pluginsDir, "--json"})
+	})
+	if code != 0 {
+		t.Fatalf("código = %d", code)
+	}
+	raw, _ := payload["plugins"].([]any)
+	if len(raw) != 6 {
+		t.Fatalf("plugins = %v", payload["plugins"])
+	}
+	byID := map[string]map[string]any{}
+	for _, item := range raw {
+		e := item.(map[string]any)
+		byID[e["id"].(string)] = e
+	}
+	for _, id := range []string{"b3l0w/audio", "b3l0w/containers", "b3l0w/ytmusic", "b3l0w/viejo"} {
+		e := byID[id]
+		if e["update_available"] != false {
+			t.Errorf("%s: update_available = %v; quería false (downgrade)", id, e["update_available"])
+		}
+		if e["catalog_behind"] != true {
+			t.Errorf("%s: catalog_behind = %v; quería true", id, e["catalog_behind"])
+		}
+	}
+	if e := byID["b3l0w/nuevo"]; e["update_available"] != true {
+		t.Errorf("b3l0w/nuevo (v-prefix): update_available = %v; quería true", e["update_available"])
+	}
+	if e := byID["b3l0w/igual"]; e["update_available"] != false {
+		t.Errorf("b3l0w/igual: update_available = %v; quería false", e["update_available"])
+	}
+}
+
+// TestBuildAvailableExcluyeDowngrades verifica la lista available[] de
+// `update --check --json`: los downgrades no entran, el upgrade sí.
+func TestBuildAvailableExcluyeDowngrades(t *testing.T) {
+	pluginList := []pluginEntry{
+		{ID: "b3l0w/audio", Version: "1.0.0", InstalledVersion: "2.0.0", UpdateAvailable: false},
+		{ID: "b3l0w/containers", Version: "1.0.0", InstalledVersion: "1.1.0", UpdateAvailable: false},
+		{ID: "b3l0w/ytmusic", Version: "1.0.0", InstalledVersion: "1.1.1", UpdateAvailable: false},
+		{ID: "b3l0w/nuevo", Version: "v1.1.0", InstalledVersion: "1.0.0", UpdateAvailable: true},
+	}
+	desktop := desktopInfo{OK: true, Packages: []desktopPackage{
+		{Name: "noctalia", Installed: "2.0.0-1", Remote: "1.9.0-1", UpdateAvailable: false},
+	}}
+	available := buildAvailable(baseInfo{}, pluginList, desktop)
+	if len(available) != 1 {
+		t.Fatalf("available = %v; quería solo b3l0w/nuevo", available)
+	}
+	if available[0].Kind != "plugin" || available[0].Name != "b3l0w/nuevo" || available[0].Latest != "v1.1.0" {
+		t.Fatalf("available[0] = %+v", available[0])
+	}
+}

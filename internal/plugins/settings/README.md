@@ -269,11 +269,11 @@ mutaciones exigen `--yes` (sin él: exit 2, conflicto) y validan el nombre
 | Comando settings | Invoca | Shape (claves) |
 |---|---|---|
 | `catalog apps` | `b3l0w list --json` | `{"ok":true,"programs":[{"name","version","path","installed","error"?}]}` |
-| `catalog plugins` | `b3l0w plugins list --json` | `{"ok":true,"plugins":[{"id","name","version","plugin_api","repo"?,"installed","installed_version"?,"origin"?,"enabled","update_available"}]}` |
+| `catalog plugins` | `b3l0w plugins list --json` | `{"ok":true,"plugins":[{"id","name","version","plugin_api","repo"?,"installed","installed_version"?,"origin"?,"enabled","update_available","catalog_behind"?}]}` |
 | `catalog services` | `b3l0w services list --json` | `{"ok":true,"services":[{"id","name","repo","image"?,"description"?,"state","status","installed","installed_variant"?,"health"?,"provider"?,"variants"?,"available"?,"gpu"?,"ports"?}]}` |
 | `catalog system` | `b3l0w system --json` | `{"ok":true,"profiles":[{"name","packages","aur","flatpak","own","services","groups","files"}]}` |
 | `catalog install\|uninstall <n> --yes` | `b3l0w install\|uninstall <n>` | `{"ok":true,"action":"install\|uninstall","name":"<n>","output":"..."}` |
-| `update check` | `b3l0w update --check --json` | `{"ok","version","available":[{"kind":"system\|plugin\|desktop","name","count"?,"installed_version"?,"latest"?}],"system":{"updater"?,"available","repo","aur","error"?},"programs":[...],"plugins":[...],"desktop":{"channel","ok","packages":[{"name","installed"?,"remote"?,"update_available"}],"error"?},"releases":[{"name","repo"?,"tag"?,"signed","error"?}]}` |
+| `update check` | `b3l0w update --check --json` | `{"ok","version","available":[{"kind":"system\|plugin\|desktop","name","count"?,"installed_version"?,"latest"?}],"system":{"updater"?,"available","repo","aur","error"?},"programs":[...],"plugins":[...],"desktop":{"channel","ok","packages":[{"name","installed"?,"remote"?,"update_available","catalog_behind"?}],"error"?},"releases":[{"name","repo"?,"tag"?,"signed","error"?}]}` |
 | `update status` | `b3l0w status --json` | `{"ok":true,"version","base":{...},"programs":[...],"plugins":[...]}` |
 | `update doctor` | `b3l0w doctor --json` | `{"ok","checks":[{"name","ok","level":"ok\|warn\|error","detail"}]}` |
 | `update channel [stable\|edge]` | `b3l0w channel [canal] --json` | `{"ok":true,"channel":"stable\|edge"}` |
@@ -281,6 +281,10 @@ mutaciones exigen `--yes` (sin él: exit 2, conflicto) y validan el nombre
 `update check` sale con exit 1 cuando `ok:false` (AUR del escritorio sin
 consultar, sistema sin actualizador, plugins ilegibles). `update channel` valida
 `stable|edge` antes de invocar al CLI (inválido: exit 2).
+
+`update_available` es true solo si `latest` es semver mayor que la instalada
+(o si difieren sin ser semver); `latest < installed` da `update_available:false`
+y `catalog_behind:true` ("catálogo atrasado"), y no aparece en `available[]`.
 
 ### Flags `--json` del CLI
 

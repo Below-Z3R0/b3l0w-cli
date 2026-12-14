@@ -717,7 +717,12 @@ func checkPlugins() {
 			output.Warn(fmt.Sprintf("%s: no instalado", entry.ID))
 		case local == entry.Version:
 			output.Ok(fmt.Sprintf("%s: %s", entry.ID, local))
+		case plugins.VersionIsOlder(entry.Version, local):
+			output.Ok(fmt.Sprintf("%s: %s (catálogo atrasado %s)", entry.ID, local, entry.Version))
+		case plugins.VersionIsNewer(entry.Version, local):
+			output.Warn(fmt.Sprintf("%s: %s -> %s", entry.ID, local, entry.Version))
 		default:
+			// Versiones no-semver que difieren: como antes.
 			output.Warn(fmt.Sprintf("%s: %s -> %s", entry.ID, local, entry.Version))
 		}
 	}

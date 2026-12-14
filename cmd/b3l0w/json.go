@@ -94,6 +94,7 @@ type pluginEntry struct {
 	Origin           string `json:"origin,omitempty"`
 	Enabled          bool   `json:"enabled"`
 	UpdateAvailable  bool   `json:"update_available"`
+	CatalogBehind    bool   `json:"catalog_behind,omitempty"`
 }
 
 func defaultPluginsDir() string {
@@ -118,7 +119,8 @@ func collectPluginsFrom(m *plugins.Manifest, noctalia string) []pluginEntry {
 			InstalledVersion: local,
 			Origin:           plugins.Origin(noctalia, entry),
 			Enabled:          plugins.Enabled(entry.ID),
-			UpdateAvailable:  local != "" && local != entry.Version,
+			UpdateAvailable:  plugins.VersionIsNewer(entry.Version, local),
+			CatalogBehind:    plugins.VersionIsOlder(entry.Version, local),
 		})
 	}
 	return entries
@@ -333,6 +335,7 @@ type desktopPackage struct {
 	Installed       string `json:"installed,omitempty"`
 	Remote          string `json:"remote,omitempty"`
 	UpdateAvailable bool   `json:"update_available"`
+	CatalogBehind   bool   `json:"catalog_behind,omitempty"`
 }
 
 type desktopInfo struct {
@@ -363,7 +366,8 @@ func checkDesktopJSON() desktopInfo {
 				dp.Installed = fields[1]
 			}
 		}
-		dp.UpdateAvailable = dp.Installed == "" || dp.Installed != p.Version
+		dp.UpdateAvailable = dp.Installed == "" || plugins.VersionIsNewer(p.Version, dp.Installed)
+		dp.CatalogBehind = plugins.VersionIsOlder(p.Version, dp.Installed)
 		info.Packages = append(info.Packages, dp)
 	}
 	return info
@@ -385,13 +389,10 @@ type availableEntry struct {
 	Latest           string `json:"latest,omitempty"`
 }
 
-func updateCheckJSON(m *config.Manifest) int {
-	base := collectBase()
-	pluginList, pluginErr := collectPlugins()
-	if pluginErr != nil {
-		pluginList = []pluginEntry{}
-	}
-	desktop := checkDesktopJSON()
+// buildAvailable arma la lista de actualizaciones ofrecibles. Un
+// plugin o paquete con versión latest menor o igual a la instalada no
+// entra: eso es catálogo atrasado, no un update.
+func buildAvailable(base baseInfo, pluginList []pluginEntry, desktop desktopInfo) []availableEntry {
 	available := make([]availableEntry, 0)
 	if base.Available && base.Error == "" {
 		if base.Repo > 0 {
@@ -421,6 +422,17 @@ func updateCheckJSON(m *config.Manifest) int {
 			})
 		}
 	}
+	return available
+}
+
+func updateCheckJSON(m *config.Manifest) int {
+	base := collectBase()
+	pluginList, pluginErr := collectPlugins()
+	if pluginErr != nil {
+		pluginList = []pluginEntry{}
+	}
+	desktop := checkDesktopJSON()
+	available := buildAvailable(base, pluginList, desktop)
 	rel := make([]releaseEntry, 0)
 	for _, st := range releases.Check(m) {
 		rel = append(rel, releaseEntry{
