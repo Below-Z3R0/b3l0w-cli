@@ -55,6 +55,32 @@ esac
 exit 0
 `
 
+const b3l0wScript = `#!/bin/sh
+echo "b3l0w $*" >> "$FAKE_LOG"
+if [ -n "$FAKE_B3L0W_FAIL" ]; then
+  echo "fallo simulado" >&2
+  exit 1
+fi
+if [ -n "$FAKE_B3L0W_GARBAGE" ] && [ "$1" = "list" ]; then
+  echo "tabla humana, no json"
+  exit 0
+fi
+case "$*" in
+  "list --json") printf '%s\n' '{"ok":true,"programs":[{"name":"demo","version":"v1.0.0","path":"/usr/bin/demo","installed":true}]}' ;;
+  "plugins list --json") printf '%s\n' '{"ok":true,"plugins":[{"id":"b3l0w/audio","name":"Audio","version":"2.0.0","plugin_api":56,"installed":true,"installed_version":"2.0.0","enabled":true,"update_available":false}]}' ;;
+  "services list --json") printf '%s\n' '{"ok":true,"services":[{"id":"argos","name":"Argos","repo":"x/argos","status":"disponible","installed":false}]}' ;;
+  "system --json") printf '%s\n' '{"ok":true,"profiles":[{"name":"desktop","packages":10,"aur":1,"flatpak":0,"own":0,"services":0,"groups":2,"files":1}]}' ;;
+  "update --check --json") printf '%s\n' '{"ok":true,"available":[{"kind":"system","name":"repo","count":3}]}' ;;
+  "status --json") printf '%s\n' '{"ok":true,"base":{"available":true,"repo":3,"aur":0},"programs":[],"plugins":[]}' ;;
+  "doctor --json") printf '%s\n' '{"ok":true,"checks":[{"name":"pacman","ok":true,"level":"ok","detail":"pacman: /usr/bin/pacman"}]}' ;;
+  "channel --json") printf '%s\n' '{"ok":true,"channel":"stable"}' ;;
+  "channel edge --json") printf '%s\n' '{"ok":true,"channel":"edge"}' ;;
+  "install demo") echo "demo v1.0.0 en /tmp/demo" ;;
+  "uninstall demo") echo "demo desinstalado" ;;
+  *) echo "no soportado: $*" >&2; exit 1 ;;
+esac
+`
+
 const noctaliaState = `[bar]
 position = "top"
 
@@ -104,6 +130,7 @@ func newSandbox(t *testing.T) *sandbox {
 	}
 	sandbox.writeExecutable(filepath.Join(binDir, "umbriel"), umbrielScript)
 	sandbox.writeExecutable(filepath.Join(binDir, "noctalia"), noctaliaScript)
+	sandbox.writeExecutable(filepath.Join(binDir, "b3l0w"), b3l0wScript)
 
 	t.Setenv("B3L0W_SETTINGS_HOME", sandbox.State)
 	t.Setenv("B3L0W_SETTINGS_UMBRIEL_DIR", sandbox.Umbriel)
@@ -111,8 +138,11 @@ func newSandbox(t *testing.T) *sandbox {
 	t.Setenv("B3L0W_SETTINGS_PRESETS_DIR", sandbox.Presets)
 	t.Setenv("B3L0W_SETTINGS_UMBRIEL_BIN", filepath.Join(binDir, "umbriel"))
 	t.Setenv("B3L0W_SETTINGS_NOCTALIA_BIN", filepath.Join(binDir, "noctalia"))
+	t.Setenv("B3L0W_SETTINGS_B3L0W_BIN", filepath.Join(binDir, "b3l0w"))
 	t.Setenv("FAKE_LOG", sandbox.Log)
 	t.Setenv("FAKE_VALIDATE_FAIL", "")
+	t.Setenv("FAKE_B3L0W_FAIL", "")
+	t.Setenv("FAKE_B3L0W_GARBAGE", "")
 	sandbox.Backend = settings.New()
 	return sandbox
 }

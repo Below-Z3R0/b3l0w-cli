@@ -18,6 +18,9 @@ func pluginsCommand(args []string) int {
 	if len(args) == 0 {
 		return pluginsList(args)
 	}
+	if args[0] == "--json" {
+		return pluginsList(args)
+	}
 	if verb := aliasVerb("plugins", args[0]); verb != "" {
 		args = append([]string{verb}, args[1:]...)
 	}
@@ -268,6 +271,9 @@ func pluginsRemove(args []string) int {
 }
 
 func pluginsList(args []string) int {
+	if hasFlag(args, "--json") {
+		return pluginsListJSON(args)
+	}
 	_, _, manifest, noctalia, _, _ := pluginPaths(args)
 	m, code := loadPluginManifest(manifest)
 	if m == nil {

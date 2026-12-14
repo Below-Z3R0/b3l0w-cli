@@ -51,6 +51,10 @@ func (app *app) run(args []string) int {
 		return app.runBackup(rest)
 	case "trial":
 		return app.runTrial(rest)
+	case "catalog":
+		return app.runCatalog(rest)
+	case "update":
+		return app.runUpdate(rest)
 	default:
 		return app.usageErr(fmt.Sprintf("comando desconocido: %s", command))
 	}

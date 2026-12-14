@@ -10,7 +10,10 @@ import (
 
 // systemList muestra la definición del sistema: los perfiles y cuántos
 // paquetes, apps, programas y grupos declara cada uno.
-func systemList() int {
+func systemList(args []string) int {
+	if hasFlag(args, "--json") {
+		return systemListJSON()
+	}
 	def, err := systemdef.Builtin()
 	if err != nil {
 		output.Fail(err.Error())

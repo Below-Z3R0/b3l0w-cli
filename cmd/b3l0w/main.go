@@ -5,10 +5,7 @@ import (
 	"os"
 
 	"github.com/Below-Z3R0/b3l0w-cli/internal/apps"
-	"github.com/Below-Z3R0/b3l0w-cli/internal/config"
-	"github.com/Below-Z3R0/b3l0w-cli/internal/doctor"
 	"github.com/Below-Z3R0/b3l0w-cli/internal/plugins"
-	"github.com/Below-Z3R0/b3l0w-cli/internal/update"
 	"github.com/Below-Z3R0/b3l0w-cli/internal/version"
 	"github.com/Below-Z3R0/b3l0w-cli/kit/output"
 	"github.com/Below-Z3R0/b3l0w-cli/kit/paths"
@@ -37,13 +34,11 @@ func run(args []string) int {
 		fmt.Printf("b3l0w %s\n", version.Version)
 		return 0
 	case "list":
-		return list()
+		return listCommand(rest)
 	case "status":
-		return withManifest(func(m *config.Manifest) int {
-			return update.Run(m, update.Options{Check: true})
-		})
+		return statusCommand(rest)
 	case "doctor":
-		return withManifest(doctor.Run)
+		return doctorCommand(rest)
 	case "update":
 		return updateCommand(rest)
 	case "install":

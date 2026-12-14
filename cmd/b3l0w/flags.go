@@ -118,3 +118,24 @@ func (f flags) libre() string {
 	}
 	return f.libres[0]
 }
+
+// hasFlag dice si un flag booleano exacto aparece en args.
+func hasFlag(args []string, name string) bool {
+	for _, arg := range args {
+		if arg == name {
+			return true
+		}
+	}
+	return false
+}
+
+// stripFlag devuelve args sin las apariciones exactas del flag dado.
+func stripFlag(args []string, name string) []string {
+	out := make([]string, 0, len(args))
+	for _, arg := range args {
+		if arg != name {
+			out = append(out, arg)
+		}
+	}
+	return out
+}

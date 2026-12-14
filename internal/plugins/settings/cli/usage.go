@@ -22,6 +22,11 @@ uso: b3l0w settings <comando> [opciones]
   trial get                       trial persistido (null si no hay)
   trial set <json>                persiste el trial (id, kind, target, previous)
   trial clear                     borra el trial persistido
+  catalog apps|plugins|services|system   catálogo de la tienda (JSON de b3l0w)
+  catalog install <name>          instala un programa (--yes confirma)
+  catalog uninstall <name>        desinstala un programa (--yes confirma)
+  update check|status|doctor      actualizaciones, estado y diagnóstico (JSON)
+  update channel [stable|edge]    lee o cambia el canal del escritorio
 
 Todo sale como JSON por stdout; los diagnósticos van a stderr.
 Exit: 0 ok, 1 uso/IO, 2 validación/conflicto.

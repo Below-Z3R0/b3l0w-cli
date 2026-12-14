@@ -189,6 +189,9 @@ func servicesCommand(args []string) int {
 	if len(args) == 0 {
 		return servicesList(args)
 	}
+	if args[0] == "--json" {
+		return servicesList(args)
+	}
 	if verb := aliasVerb("services", args[0]); verb != "" {
 		args = append([]string{verb}, args[1:]...)
 	}
@@ -507,6 +510,9 @@ func servicesSync(args []string) int {
 }
 
 func servicesList(args []string) int {
+	if hasFlag(args, "--json") {
+		return servicesListJSON(args)
+	}
 	manifest, stateDir, _, _ := servicePaths(args)
 	m, err := services.LoadManifest(manifest)
 	if err != nil {

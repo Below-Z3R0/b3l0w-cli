@@ -1,11 +1,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
-	"github.com/Below-Z3R0/b3l0w-cli/internal/channel"
 	"github.com/Below-Z3R0/b3l0w-cli/internal/config"
 	"github.com/Below-Z3R0/b3l0w-cli/internal/snapshots"
 	"github.com/Below-Z3R0/b3l0w-cli/internal/update"
@@ -16,6 +16,7 @@ import (
 // canal del escritorio.
 func updateCommand(args []string) int {
 	opts := update.Options{}
+	jsonOut := false
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "--dotfiles-dir=") {
 			opts.DotfilesDir = strings.TrimPrefix(arg, "--dotfiles-dir=")
@@ -34,6 +35,8 @@ func updateCommand(args []string) int {
 			opts.Programs = true
 		case "--check":
 			opts.Check = true
+		case "--json":
+			jsonOut = true
 		case "--yes", "-y":
 			opts.Yes = true
 		case "--dotfiles":
@@ -64,6 +67,12 @@ func updateCommand(args []string) int {
 		output.Fail("--system y --programs son excluyentes; sin banderas se hacen las dos")
 		return 1
 	}
+	if jsonOut {
+		if !opts.Check {
+			return jsonFail(errors.New("--json solo está soportado con --check"))
+		}
+		return withManifest(updateCheckJSON)
+	}
 	return withManifest(func(m *config.Manifest) int { return update.Run(m, opts) })
 }
 
@@ -91,17 +100,4 @@ func checkCommand(args []string) int {
 		return code
 	}
 	return snapshots.Report(keep, yes)
-}
-
-func channelCommand(args []string) int {
-	if len(args) == 0 {
-		fmt.Printf("canal: %s\n", channel.Current())
-		return 0
-	}
-	if err := channel.Set(args[0]); err != nil {
-		output.Fail(err.Error())
-		return 1
-	}
-	output.Ok("canal: " + args[0])
-	return 0
 }
