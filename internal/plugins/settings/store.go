@@ -72,36 +72,74 @@ type StoreAction struct {
 	Output string `json:"output,omitempty"`
 }
 
-// storeName valida el nombre antes de pasarlo como argv: nada que empiece con
-// guion (sería un flag del CLI) ni caracteres de shell o rutas.
+// storeKind es una categoría que la tienda puede mutar: cada una tiene su
+// forma de nombre y su comando en el CLI.
+type storeKind struct {
+	install []string
+	remove  []string
+}
+
+// storeKinds son las categorías mutables de la tienda. `system` NO está: los
+// perfiles se instalan con `b3l0w install system`, no desde la tienda.
+var storeKinds = map[string]storeKind{
+	"apps":     {install: []string{"install"}, remove: []string{"uninstall"}},
+	"plugins":  {install: []string{"plugins", "install"}, remove: []string{"plugins", "remove"}},
+	"services": {install: []string{"services", "install"}, remove: []string{"services", "remove"}},
+}
+
+// storeName y storePluginName validan el nombre antes de pasarlo como argv:
+// nada que empiece con guion (sería un flag del CLI) ni caracteres de shell o
+// rutas. Los plugins usan `autor/nombre`.
 var storeName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 
-func validStoreName(name string) error {
-	if !storeName.MatchString(name) {
-		return Conflictf("nombre inválido: %q", name)
+var storePluginName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$`)
+
+// ValidStoreKind dice si la categoría se puede mutar desde la tienda.
+func ValidStoreKind(kind string) bool {
+	_, ok := storeKinds[kind]
+	return ok
+}
+
+func validStoreName(kind, name string) error {
+	if name == "" {
+		return Conflictf("nombre vacío")
 	}
 	if name == "system" {
 		return Conflictf("system se instala con `b3l0w install system`, no desde la tienda")
 	}
+	if kind == "plugins" {
+		if !storePluginName.MatchString(name) {
+			return Conflictf("nombre de plugin inválido: %q (se espera autor/nombre)", name)
+		}
+		return nil
+	}
+	if !storeName.MatchString(name) {
+		return Conflictf("nombre inválido: %q", name)
+	}
 	return nil
 }
 
-// CatalogInstall instala un programa desde el catálogo. Exige confirmación
-// explícita (--yes) del panel: es una mutación y no corre por accidente.
-// Invoca `b3l0w install <name>` sin shell.
-func (b *Backend) CatalogInstall(name string, yes bool) (StoreAction, error) {
-	return b.catalogAction("install", name, yes)
+// CatalogInstall instala un item de la tienda según su categoría. Exige
+// confirmación explícita (--yes) del panel: es una mutación y no corre por
+// accidente. El argv va separado y sin shell.
+func (b *Backend) CatalogInstall(kind, name string, yes bool) (StoreAction, error) {
+	return b.catalogAction("install", kind, name, yes)
 }
 
-// CatalogUninstall desinstala un programa del catálogo, con las mismas reglas
-// que CatalogInstall: --yes obligatorio y argv separado.
-func (b *Backend) CatalogUninstall(name string, yes bool) (StoreAction, error) {
-	return b.catalogAction("uninstall", name, yes)
+// CatalogUninstall desinstala un item de la tienda, con las mismas reglas que
+// CatalogInstall: --yes obligatorio y argv separado.
+func (b *Backend) CatalogUninstall(kind, name string, yes bool) (StoreAction, error) {
+	return b.catalogAction("uninstall", kind, name, yes)
 }
 
-func (b *Backend) catalogAction(action, name string, yes bool) (StoreAction, error) {
+func (b *Backend) catalogAction(action, kind, name string, yes bool) (StoreAction, error) {
 	result := StoreAction{OK: true, Action: action, Name: name}
-	if err := validStoreName(name); err != nil {
+	entry, ok := storeKinds[kind]
+	if !ok {
+		return StoreAction{Action: action, Name: name},
+			Conflictf("tipo de catálogo desconocido: %q (usá apps, plugins o services)", kind)
+	}
+	if err := validStoreName(kind, name); err != nil {
 		return StoreAction{Action: action, Name: name}, err
 	}
 	if !yes {
@@ -112,7 +150,12 @@ func (b *Backend) catalogAction(action, name string, yes bool) (StoreAction, err
 	if bin == "" {
 		bin = "b3l0w"
 	}
-	stdout, stderr, err := runBinary(bin, actionTimeout, action, name)
+	verb := entry.install
+	if action == "uninstall" {
+		verb = entry.remove
+	}
+	args := append(append([]string{}, verb...), name)
+	stdout, stderr, err := runBinary(bin, actionTimeout, args...)
 	if err != nil {
 		message := strings.TrimSpace(stderr)
 		if message == "" {
@@ -122,7 +165,7 @@ func (b *Backend) catalogAction(action, name string, yes bool) (StoreAction, err
 			message = err.Error()
 		}
 		return StoreAction{Action: action, Name: name},
-			Usagef("b3l0w %s %s: %s", action, name, firstLine(message))
+			Usagef("b3l0w %s: %s", strings.Join(args, " "), firstLine(message))
 	}
 	result.Output = strings.TrimSpace(stdout)
 	return result, nil
