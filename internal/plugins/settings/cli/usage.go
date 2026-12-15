@@ -23,8 +23,8 @@ uso: b3l0w settings <comando> [opciones]
   trial set <json>                persiste el trial (id, kind, target, previous)
   trial clear                     borra el trial persistido
   catalog apps|plugins|services|system   catálogo de la tienda (JSON de b3l0w)
-  catalog install <name>          instala un programa (--yes confirma)
-  catalog uninstall <name>        desinstala un programa (--yes confirma)
+  catalog install <tipo> <nombre>   instala un item (apps|plugins|services; --yes confirma)
+  catalog uninstall <tipo> <nombre> desinstala un item (apps|plugins|services; --yes confirma)
   update check|status|doctor      actualizaciones, estado y diagnóstico (JSON)
   update channel [stable|edge]    lee o cambia el canal del escritorio
 

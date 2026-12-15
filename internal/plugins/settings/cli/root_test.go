@@ -77,6 +77,10 @@ case "$*" in
   "channel edge --json") printf '%s\n' '{"ok":true,"channel":"edge"}' ;;
   "install demo") echo "demo v1.0.0 en /tmp/demo" ;;
   "uninstall demo") echo "demo desinstalado" ;;
+  "plugins install b3l0w/anilist") echo "plugin b3l0w/anilist instalado" ;;
+  "plugins remove b3l0w/anilist") echo "plugin b3l0w/anilist desinstalado" ;;
+  "services install argos") echo "servicio argos instalado" ;;
+  "services remove argos") echo "servicio argos desinstalado" ;;
   *) echo "no soportado: $*" >&2; exit 1 ;;
 esac
 `
