@@ -16,6 +16,7 @@ const Section = `
 [b3l0w]
 SigLevel = Required DatabaseOptional
 Server = https://raw.githubusercontent.com/Below-Z3R0/b3l0w-packages/main/x86_64
+Server = https://github.com/Below-Z3R0/b3l0w-packages/releases/download/blobs
 `
 
 // Configurado dice si la sección [b3l0w] ya está en el archivo.

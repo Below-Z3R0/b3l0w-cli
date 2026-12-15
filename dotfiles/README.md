@@ -7,10 +7,12 @@ Se aplican **con backup**: si el destino existe, queda como `<destino>.bak-<fech
 
 | Carpeta | Destino | Qué es |
 |---|---|---|
-| `fish/` | `~/.config/fish` | `config.fish` (prompt, aliases, greeting) |
+| `fish/` | `~/.config/fish` | `config.fish` (prompt, aliases, greeting) y `functions/` (`ver`, `vy`, `vn`) |
+| `yazi/` | `~/.config/yazi` | `yazi.toml` (openers), `keymap.toml` y `theme.toml` |
 | `fastfetch/` | `~/.config/fastfetch` | las tres configs del greeting (completa, min, micro) |
 | `noctalia/` | `~/.config/noctalia` | `config.toml` del shell |
 | `umbriel/` | `~/.config/umbriel` | `config.toml` (keybinds) + `noctalia.toml` |
+| `kitty/` | `~/.config/kitty` | `kitty.conf` + `themes/noctalia.conf` y `noctalia-dark.conf` |
 
 ## Qué NO se versiona a propósito
 

@@ -41,3 +41,11 @@ function fish_greeting
     end
 end
 set -gx FASTFETCH_RERENDER 1
+
+# zoxide: cd inteligente (z <nombre>)
+zoxide init fish | source
+
+# direnv: entornos por carpeta
+if type -q direnv
+    direnv hook fish | source
+end

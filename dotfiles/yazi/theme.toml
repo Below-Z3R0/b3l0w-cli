@@ -1,0 +1,62 @@
+# Tema de yazi: transparente.
+#
+# La idea: el fondo lo pone kitty (opacidad 0.1) y el wallpaper detras. Yazi
+# no pinta ninguna caja, solo texto y las pastillas de estado que necesitan
+# contraste para leerse.
+#
+# `bg = "reset"` significa "usa el fondo del terminal". Los fg salen de la
+# paleta de Noctalia (Rose Pine).
+
+[flavor]
+dark = "noctalia"
+light = "noctalia"
+
+# Barra de ruta (arriba).
+[mgr]
+cwd = { fg = "#ebbcba", bg = "reset" }
+
+# Barra de estado.
+[status]
+overall = { fg = "#ebbcba", bg = "reset" }
+progress_normal = { fg = "#ebbcba", bg = "reset" }
+progress_error = { fg = "#eb6f92", bg = "reset" }
+
+# Pastilla del modo actual: la principal conserva fondo para leerse.
+[mode]
+normal_main = { bg = "#ebbcba", fg = "#191724", bold = true }
+normal_alt = { bg = "reset", fg = "#908caa" }
+select_main = { bg = "#9ccfd8", fg = "#191724", bold = true }
+select_alt = { bg = "reset", fg = "#908caa" }
+unset_main = { bg = "#31748f", fg = "#e0def4", bold = true }
+unset_alt = { bg = "reset", fg = "#908caa" }
+
+# Pestañas.
+[tabs]
+active = { fg = "#191724", bold = true, bg = "#ebbcba" }
+inactive = { fg = "#9ccfd8", bg = "reset" }
+
+# Autocompletado.
+[cmp]
+border = { fg = "#ebbcba", bg = "reset" }
+
+# Caja de entrada de texto.
+[input]
+border = { fg = "#ebbcba", bg = "reset" }
+
+# Panel de teclas (which-key).
+[which]
+mask = { bg = "reset" }
+cand = { fg = "#ebbcba" }
+rest = { fg = "#908caa" }
+desc = { fg = "#e0def4" }
+
+# Tabla del spotter (preview de metadatos).
+[spot]
+border = { fg = "#ebbcba", bg = "reset" }
+title = { fg = "#ebbcba", bg = "reset" }
+tbl_col = { fg = "#e0def4", bg = "reset" }
+tbl_cell = { fg = "#e0def4", bg = "reset" }
+
+# Panel de tareas.
+[tasks]
+border = { fg = "#ebbcba", bg = "reset" }

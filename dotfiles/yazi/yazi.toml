@@ -1,0 +1,42 @@
+# Yazi: cómo abrir cada archivo.
+#
+# La idea: dentro del selector, Enter abre con `ver` (el visor del stack) y
+# `o` muestra el menú "abrir con" para elegir otra cosa (editar en Neovim, o
+# abrir con la app del sistema).
+#
+# `block = true` hace que yazi se aparte y le deje la pantalla al visor; al
+# salir del visor volvés al selector.
+
+[opener]
+ver = [
+  { run = "ver %s", block = true, desc = "Ver en la terminal" },
+]
+edit = [
+  { run = "nvim %s", block = true, desc = "Editar en Neovim" },
+]
+
+# `use` es una lista: `open` ejecuta el primero, `open --interactive` los
+# muestra todos en el menú.
+[open]
+prepend_rules = [
+  { url = "*.md",     use = [ "ver", "edit", "open" ] },
+  { url = "*.markdown", use = [ "ver", "edit", "open" ] },
+  { url = "*.pdf",    use = [ "ver", "edit", "open" ] },
+  { url = "*.docx",   use = [ "ver", "edit", "open" ] },
+  { url = "*.doc",    use = [ "ver", "edit", "open" ] },
+  { url = "*.odt",    use = [ "ver", "edit", "open" ] },
+  { url = "*.rtf",    use = [ "ver", "edit", "open" ] },
+  { url = "*.epub",   use = [ "ver", "edit", "open" ] },
+  { url = "*.xlsx",   use = [ "ver", "edit", "open" ] },
+  { url = "*.ods",    use = [ "ver", "edit", "open" ] },
+  { url = "*.csv",    use = [ "ver", "edit", "open" ] },
+  { url = "*.tsv",    use = [ "ver", "edit", "open" ] },
+  { url = "*.pptx",   use = [ "ver", "edit", "open" ] },
+  { url = "*.odp",    use = [ "ver", "edit", "open" ] },
+  { url = "*.txt",    use = [ "ver", "edit", "open" ] },
+  { url = "*.png",    use = [ "ver", "open" ] },
+  { url = "*.jpg",    use = [ "ver", "open" ] },
+  { url = "*.jpeg",   use = [ "ver", "open" ] },
+  { url = "*.gif",    use = [ "ver", "open" ] },
+  { url = "*.webp",   use = [ "ver", "open" ] },
+]

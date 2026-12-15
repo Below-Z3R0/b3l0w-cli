@@ -1,0 +1,22 @@
+# Atajos de yazi para el stack de documentos.
+#
+# Enter abre con el primer opener de la regla (que es `ver`, ver yazi.toml).
+# `o` muestra el menú "abrir con": Ver en la terminal / Editar en Neovim /
+# abrir con la app del sistema.
+
+[[mgr.prepend_keymap]]
+on = [ "<Enter>" ]
+run = "open --interactive"
+desc = "Abrir con... (ver / editar / sistema)"
+
+# En carpetas, Enter entra. `l` tambien entra y `h` vuelve.
+[[mgr.prepend_keymap]]
+on = [ "o" ]
+run = "open --interactive"
+desc = "Abrir con... (alias)"
+
+# Copiar la ruta del archivo bajo el cursor al portapapeles.
+[[mgr.prepend_keymap]]
+on = [ "<C-y>" ]
+run = 'shell --block "printf %s "$1" | wl-copy"'
+desc = "Copiar ruta al portapapeles"

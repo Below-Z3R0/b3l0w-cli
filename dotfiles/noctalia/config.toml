@@ -5,297 +5,156 @@ ui_scale = 1.0
 [audio]
 enable_overdrive = true
 enable_sounds = true
-sound_volume = 0.29999999999999999
+sound_volume = 0.3
 
 [backdrop]
-blur_intensity = 0.0
-enabled = false
-tint_intensity = 0.1099999975413084
+blur_intensity = 0.1
+enabled = true
+tint_intensity = 0.05
 
 [bar]
-order = [ "top", "bottom", "right", "bar" ]
+order = [ "bar", "bottom", "top", "right" ]
 
     [bar.bar]
     auto_hide = false
-    background_opacity = 0.99999997764825821
     border = "outline_variant"
     border_width = 0.0
-    capsule = false
+    capsule = true
     capsule_fill = "surface_container"
-    capsule_opacity = 0.4999999888241291
+    capsule_group = []
+    capsule_opacity = 0.95
     capsule_padding = 8.0
-    capsule_thickness = 0.64999998919665813
-    center = [ "workspaces", "theme_mode", "launcher" ]
+    capsule_thickness = 0.75999999046325684
+    center = [ "clock" ]
     concave_edge_corners = true
-    contact_shadow = false
+    contact_shadow = true
     enabled = true
-    end = [ "bar_3", "group:g4", "group:g5", "group:g1", "power_profile", "session" ]
+    end = [ "tray", "volume", "brightness", "battery", "control-center" ]
     font_weight = 500
-    layer = "overlay"
+    layer = "top"
     margin_edge = 0
     margin_ends = 0
     margin_opposite_edge = 4
-    padding = 10
+    padding = 8
     panel_overlap = 0
     position = "left"
-    radius = 80
-    radius_bottom_left = 0
-    radius_bottom_right = 80
-    radius_top_left = 0
-    radius_top_right = 80
+    radius = 14
+    radius_bottom_left = 12
+    radius_bottom_right = 12
+    radius_top_left = 12
+    radius_top_right = 12
     reserve_space = true
-    scale = 1.1000000089406967
+    scale = 1.0
     shadow = true
     show_on_workspace_switch = true
     smart_auto_hide = false
-    start = [ "cat", "ram", "temp", "widget_6" ]
-    thickness = 65
+    start = [ "launcher", "workspaces" ]
+    thickness = 56
     widget_spacing = 8
 
         [bar.bar.dead_zone.actions]
-        left = "none"
-        middle = "none"
-        right = "panel-toggle Phone Conect"
-        scroll_down = "volume-down"
-        scroll_up = "volume-up"
-
-        [[bar.bar.capsule_group]]
-        accordion = false
-        accordion_direction = "end"
-        border_width = 1.0
-        enabled = true
-        fill = "surface_container"
-        id = "g1"
-        members = [ "bluetooth", "network", "brightness", "battery", "volume", "igpu_button" ]
-        opacity = 0.5
-        padding = 8.0
-        radius = 14.0
-
-        [[bar.bar.capsule_group]]
-        accordion = true
-        accordion_direction = "start"
-        border_width = 1.0
-        enabled = true
-        fill = "surface_container"
-        id = "g4"
-        members = [ "widget_5" ]
-        opacity = 0.5
-        padding = 5.0
-        radius = 14.0
-
-        [[bar.bar.capsule_group]]
-        accordion = true
-        accordion_direction = "start"
-        border_width = 1.0
-        enabled = true
-        fill = "surface_container"
-        id = "g5"
-        members = [ "bar_2", "widget_7", "widget_4", "widget_3", "widget_2", "widget" ]
-        opacity = 0.5
-        padding = 5.0
-
-    [bar.bottom]
-    capsule_thickness = 0.4999999925494194
-    center = [ "hover_zone_3" ]
-    enabled = true
-    end = [ "hover_clipboard" ]
-    font_scale = 2.4999999515712261
-    layer = "overlay"
-    margin_ends = 0
-    padding = 35
-    panel_overlap = 0
-    position = "bottom"
-    radius = 80
-    radius_bottom_left = 0
-    radius_bottom_right = 0
-    scale = 4.0
-    start = []
-    thickness = 15
-    widget_spacing = 0
-
-    [bar.right]
-    capsule_thickness = 0.4999999925494194
-    center = []
-    enabled = true
-    end = [ "hover_zone", "hover_zone_2" ]
-    font_weight = 400
-    layer = "overlay"
-    margin_ends = 0
-    padding = 0
-    panel_overlap = 0
-    position = "right"
-    radius = 80
-    radius_bottom_right = 0
-    radius_top_right = 0
-    scale = 4.0
-    start = [ "hover_phone" ]
-    thickness = 15
-    widget_spacing = 0
-
-    [bar.top]
-    capsule_thickness = 0.4999999925494194
-    center = [ "hover_control" ]
-    end = []
-    font_scale = 2.4999999515712261
-    layer = "overlay"
-    margin_ends = 0
-    padding = 28
-    panel_overlap = 0
-    radius = 80
-    radius_top_left = 0
-    radius_top_right = 0
-    scale = 4.0
-    start = []
-    thickness = 15
-    widget_spacing = 0
-
-        [bar.top.dead_zone.actions]
         left = "panel-toggle control-center home"
+        right = "panel-toggle notifications"
+        middle = "panel-toggle control-center home"
+        scroll_up = "volume-up"
+        scroll_down = "volume-down"
+
+        [bar.bar.dead_zone]
 
 [battery]
 warning_threshold = 10
 
 [brightness]
-enable_ddcutil = true
+enable_ddcutil = false
 ignore_mmids = []
 minimum_brightness = 0.0
-sync_all_monitors = true
+
+sync_all_monitors = false
 
 [calendar]
-enabled = true
 event_date_format = "%A %e %8B"
 event_time_format = "%H:%M"
+enabled = true
 refresh_minutes = 15
-
-    [calendar.account.b3l0w_z3r0]
-    color = "primary"
-    name = "b3l0w_z3r0"
-    type = "google"
-
-    [calendar.account.personal_google]
-    name = "Calendar"
-    type = "google"
 
 [control_center]
 hidden_tabs = []
-show_session_button = false
+show_session_button = true
 show_shortcut_labels = true
 sidebar = "compact"
 sidebar_section = "compact"
-width = 950
+width = 720
 
     [control_center.calendar]
     show_events_card = true
     show_week_numbers = false
 
     [[control_center.shortcuts]]
+    type = "wifi"
+
+    [[control_center.shortcuts]]
     type = "bluetooth"
+
+    [[control_center.shortcuts]]
+    type = "caffeine"
 
     [[control_center.shortcuts]]
     type = "nightlight"
 
     [[control_center.shortcuts]]
-    type = "alexander/screen-toolkit:toggle"
+    type = "notification"
 
     [[control_center.shortcuts]]
-    type = "yocraft/qrcode:shortcut"
-
-    [[control_center.shortcuts]]
-    type = "weather"
+    type = "power_profile"
 
 [desktop_widgets]
 enabled = true
 schema_version = 2
-widget_order = [
-    "desktop-widget-0000000000000002",
-    "desktop-widget-0000000000000005",
-    "desktop-widget-0000000000000006",
-    "desktop-widget-0000000000000007"
-]
 
     [desktop_widgets.grid]
     cell_size = 16
     major_interval = 4
-    visible = false
-
-    [desktop_widgets.widget.desktop-widget-0000000000000002]
-    box_height = 0.0
-    box_width = 0.0
-    cx = 1562.296875
-    cy = 558.53515625
-    output = "eDP-1"
-    placement_height = 1080.0
-    placement_width = 1920.0
-    rotation = 0.0
-    type = "calendar"
-
-        [desktop_widgets.widget.desktop-widget-0000000000000002.settings]
-        background = true
-        background_color = "surface"
-        background_opacity = 0.5
-        background_padding = 15
-        background_radius = 32
-        font_family = ""
-        show_events = true
-        show_week_numbers = true
-
-    [desktop_widgets.widget.desktop-widget-0000000000000007]
-    box_height = 0.0
-    box_width = 0.0
-    cx = 1778.3515625
-    cy = 264.48828125
-    output = "eDP-1"
-    placement_height = 1080.0
-    placement_width = 1920.0
-    rotation = 0.0
-    type = "weather"
-
-        [desktop_widgets.widget.desktop-widget-0000000000000007.settings]
-        background_opacity = 0.5
-        background_padding = 19
-        background_radius = 32
-        forecast_days = 2
-        show_forecast = true
+    visible = true
 
 [dock]
 active_monitor_only = false
 active_opacity = 1.0
 active_scale = 1.0
 auto_hide = false
-auto_hide_reveal_delay_ms = 0
-background_opacity = 0.99999997764825821
+background_opacity = 0.87999999523162842
 border = "outline_variant"
 border_width = 0.0
 concave_edge_corners = true
-cross_axis_padding = 1
-enabled = true
+cross_axis_padding = 8
+enabled = false
 icon_size = 48
-inactive_opacity = 0.69999998435378075
+inactive_opacity = 0.85000002384185791
 inactive_scale = 0.85000002384185791
-item_spacing = 0
+item_spacing = 6
 launcher_custom_image = ""
 launcher_custom_image_colorize = false
 launcher_icon = "grid-dots"
 launcher_position = "none"
-layer = "overlay"
+layer = "top"
 magnification = true
 magnification_scale = 1.4500000476837158
-main_axis_padding = 1
+main_axis_padding = 16
+
 margin_edge = 0
 margin_ends = 0
-pinned = [ "app.zen_browser.zen", "cmake-gui", "org.gnome.Meld", "obsidian", "com.nousresearch.hermes" ]
-position = "right"
-radius = 0
-radius_bottom_left = 80
-radius_bottom_right = 80
-radius_top_left = 80
-radius_top_right = 80
-reserve_space = false
+pinned = []
+position = "bottom"
+radius = 16
+radius_bottom_left = 16
+radius_bottom_right = 16
+radius_top_left = 16
+radius_top_right = 16
+reserve_space = true
 shadow = true
-show_dots = true
+show_dots = false
 show_instance_count = true
 show_running = true
-smart_auto_hide = true
+smart_auto_hide = false
 
 [hooks]
 battery_charging = []
@@ -339,12 +198,12 @@ enabled = true
 
 [idle]
 behavior_order = [ "lock", "screen-off", "lock-and-suspend" ]
-pre_action_fade_seconds = 0
+pre_action_fade_seconds = 2.0
 
     [idle.behavior.lock]
     action = "lock"
     command = ""
-    enabled = false
+    enabled = true
     resume_command = ""
     timeout = 600.0
 
@@ -377,94 +236,30 @@ validate = [ "Return", "KP_Enter", "space" ]
 
 [location]
 address = ""
-auto_locate = true
+auto_locate = false
 custom_schedule = false
 sunrise = ""
 sunset = ""
 
 [lockscreen]
 allow_empty_password = false
-blur_intensity = 0.099999997764825821
+blur_intensity = 0.75
 blurred_desktop = true
 enabled = true
 fingerprint = true
 lock_before_suspend = true
-tint_intensity = 0.29999999329447746
-transition = [ "zoom" ]
+tint_intensity = 0.45
 wallpaper = ""
 
 [lockscreen_widgets]
 enabled = true
 schema_version = 2
-widget_order = [
-    "lockscreen-login-box@WL-1",
-    "lockscreen-login-box@winit",
-    "lockscreen-login-box@HDMI-A-1",
-    "lockscreen-login-box@eDP-1"
-]
+widget_order = [ "lockscreen-login-box@eDP-1" ]
 
     [lockscreen_widgets.grid]
     cell_size = 16
     major_interval = 4
     visible = true
-
-    [lockscreen_widgets.widget."lockscreen-login-box@HDMI-A-1"]
-    box_height = 196.0
-    box_width = 720.0
-    cx = 960.00042724609375
-    cy = 898.000732421875
-    output = "HDMI-A-1"
-    placement_height = 1080.0
-    placement_width = 1920.0
-    rotation = 0.0
-    type = "login_box"
-
-        [lockscreen_widgets.widget."lockscreen-login-box@HDMI-A-1".settings]
-        background_color = "surface_container"
-        background_opacity = 0.88
-        background_radius = 12.0
-        center_password_text = false
-        input_opacity = 1.0
-        input_radius = 6.0
-        layout = "regular"
-        show_caps_lock = true
-        show_keyboard_layout = true
-        show_login_button = true
-        show_media = true
-        show_media_controls = true
-        show_password_reveal = true
-        show_session_buttons = true
-        show_unlock_hint = true
-        show_weather = true
-
-    [lockscreen_widgets.widget."lockscreen-login-box@WL-1"]
-    box_height = 196.0
-    box_width = 780.0
-    cx = 451.0001220703125
-    cy = 847.64581298828125
-    output = "WL-1"
-    placement_height = 1030.0
-    placement_width = 902.0
-    rotation = 0.0
-    type = "login_box"
-
-        [lockscreen_widgets.widget."lockscreen-login-box@WL-1".settings]
-        background_color = "surface_container"
-        background_opacity = 0.88
-        background_radius = 12.0
-        center_password_text = false
-        input_opacity = 1.0
-        input_radius = 6.0
-        layout = "regular"
-        show_caps_lock = true
-        show_keyboard_layout = true
-        show_login_button = true
-        show_media = true
-        show_media_controls = true
-        show_password_reveal = true
-        show_session_buttons = true
-        show_unlock_hint = true
-        show_weather = true
 
     [lockscreen_widgets.widget."lockscreen-login-box@eDP-1"]
     box_height = 196.0
@@ -473,15 +268,13 @@ widget_order = [
     cy = 898.0
     enabled = true
     output = "eDP-1"
-    placement_height = 1080.0
-    placement_width = 1920.0
     rotation = 0.0
     type = "login_box"
 
         [lockscreen_widgets.widget."lockscreen-login-box@eDP-1".settings]
         background_color = "surface_container"
         background_opacity = 0.88
-        background_radius = 12.0
+        background_radius = 14.0
         center_password_text = false
         input_opacity = 1.0
         input_radius = 6.0
@@ -490,54 +283,23 @@ widget_order = [
         show_keyboard_layout = true
         show_login_button = true
         show_media = true
-        show_media_controls = true
-        show_password_reveal = true
-        show_session_buttons = true
-        show_unlock_hint = true
-        show_weather = true
-
-    [lockscreen_widgets.widget."lockscreen-login-box@winit"]
-    box_height = 196.0
-    box_width = 810.0
-    cx = 909.0059814453125
-    cy = 847.645751953125
-    output = "winit"
-    placement_height = 1030.0
-    placement_width = 1816.0
-    rotation = 0.0
-    type = "login_box"
-
-        [lockscreen_widgets.widget."lockscreen-login-box@winit".settings]
-        background_color = "surface_container"
-        background_opacity = 0.88
-        background_radius = 12.0
-        center_password_text = false
-        input_opacity = 1.0
-        input_radius = 6.0
-        layout = "regular"
-        show_caps_lock = true
-        show_keyboard_layout = true
-        show_login_button = true
-        show_media = true
-        show_media_controls = true
-        show_password_reveal = true
         show_session_buttons = true
         show_unlock_hint = true
         show_weather = true
 
 [nightlight]
-enabled = false
+enabled = true
 force = false
 temperature_day = 6500
 temperature_night = 4000
 
 [notification]
-background_opacity = 0.99999997764825821
-border = false
+background_opacity = 0.95
+border = true
 collapse_on_dismiss = true
 enable_daemon = true
 history_retention_hours = 24
-layer = "overlay"
+layer = "top"
 max_visible = 3
 offset_x = 8
 offset_y = 44
@@ -547,15 +309,14 @@ show_actions = true
 show_app_name = true
 
 [osd]
-background_opacity = 0.99999997764825821
+background_opacity = 0.5
 border = false
 enabled = true
-hide_delay_ms = 800
 offset_x = 20
 offset_y = 8
 orientation = "horizontal"
-position = "top_right"
-position_vertical = "top_right"
+position = "top_center"
+position_vertical = "top_center"
 scale = 1.0
 
     [osd.kinds]
@@ -575,94 +336,26 @@ scale = 1.0
     volume_output = true
     wifi = true
 
-[plugin_settings."8bury/mini-docker"]
-manager_placement = "attached"
-
-[plugin_settings."aabidk20/yt-music"]
-mini_layer = "overlay"
-mini_open_near_click = true
-mini_placement = "attached"
-panel_layer = "overlay"
-panel_position = "center"
-
-[plugin_settings."ahmedhossamdev/sticky-notes"]
-default_color = "pink"
-save_path = "~/Documents/Knowledge/notes/sticky-notes/"
-show_count = false
-
-[plugin_settings."alexander/screen-toolkit"]
-panel-mode = "legacy"
-panel_open_near_click = true
-panel_placement = "attached"
-record-audio-out = true
-result_open_near_click = true
-result_placement = "attached"
-
-[plugin_settings."b3l0w/kanban"]
-notification_sync_mode = "synced"
-
-[plugin_settings."cleboost/anilist"]
-client_id = ""
-client_secret = ""
-library_open_near_click = true
-library_placement = "attached"
-
-[plugin_settings."davinci13/containers"]
-show_stopped = true
-view_mode = "cards"
-
-[plugin_settings."nightwatch75/todo"]
-todo_folder = "~/Documents/Knowledge/notes/Todo"
-
-[plugin_settings."yocraft/qrcode"]
-panel_open_near_click = true
-panel_placement = "attached"
+[plugin_settings]
 
 [plugins]
 auto_update = "all"
-enabled = [
-    "dotnetrob/cat",
-    "user/igpu-power",
-    "nightwatch75/todo",
-    "8bury/mini-docker",
-    "yocraft/qrcode",
-    "aabidk20/yt-music",
-    "alexander/screen-toolkit",
-    "ahmedhossamdev/sticky-notes",
-    "cleboost/anilist",
-    "icefish/phone-operate",
-    "prponkshe/umbriel-displays",
-    "noctalia/umbriel-companion",
-    "noctalia/wallhaven",
-    "noctalia/mpvpaper",
-    "cero800/arch-audit",
-    "blackbartblues/audio-switcher",
-    "davinci13/containers",
-    "shangshui0302/github-kanban",
-    "b3l0w/anilist",
-    "b3l0w/kanban",
-    "b3l0w/audit",
-    "b3l0w/ytmusic",
-    "b3l0w/containers",
-    "b3l0w/audio",
-    "b3l0w/net",
-    "b3l0w/wallpaper",
-    "user/hover-zones"
-]
+enabled = []
 
     [[plugins.source]]
+    enabled = true
     kind = "git"
     location = "https://github.com/noctalia-dev/official-plugins"
     name = "official"
 
     [[plugins.source]]
+    enabled = true
     kind = "git"
     location = "https://github.com/noctalia-dev/community-plugins"
     name = "community"
 
 [shell]
-app_icon_color = "primary"
-avatar_path = "~/Pictures/Pinterest/Avatar/b3l0w-z3r0.png"
+avatar_path = ""
 button_borders = false
 card_borders = false
 clipboard_auto_paste = "auto"
@@ -674,36 +367,32 @@ clipboard_keep_from_closed_apps = true
 corner_radius_scale = 1.0
 date_format = "%A, %x"
 disable_mipmaps = false
-external_ip_enabled = true
-font_family = "icomoon"
+external_ip_enabled = false
+font_family = "sans-serif"
 input_borders = false
-lang = "en"
 launch_apps_as_systemd_services = false
 launch_apps_custom_command = ""
-niri_overview_type_to_launch_enabled = true
+niri_overview_type_to_launch_enabled = false
 offline_mode = false
-password_style = "random"
+password_style = "default"
 polkit_agent = true
 popup_borders = false
 popup_shadows = true
-screen_time_enabled = true
+screen_time_enabled = false
 settings_show_advanced = true
-settings_window_translucent = true
+settings_window_translucent = false
 setup_wizard_enabled = true
 shared_gl_context = true
 show_location = true
-telemetry_enabled = true
+telemetry_enabled = false
 time_format = "{:%H:%M}"
-umbriel_audio_provider_enabled = true
-umbriel_overview_close_on_launch_enabled = true
-umbriel_overview_type_to_launch_enabled = true
 
     [shell.animation]
     enabled = true
     speed = 1.0
 
     [shell.greeter_sync]
-    auto_sync = false
+    auto_sync = true 
 
     [shell.keyboard_layout]
 
@@ -711,73 +400,45 @@ umbriel_overview_type_to_launch_enabled = true
     app_grid = false
     auto_paste = "auto"
     categories = true
-    category_icons_only = true
-    compact = true
+    compact = false
     fetch_exchange_rates = true
-    pinned = [ "Hermes" ]
     provider_prefix = "/"
-    show_app_actions = true
     show_icons = true
-    show_session_button = false
-    show_settings_button = false
     sort_by_usage = true
 
+
+    [shell.launcher.panels]
+    # El plugin declara una entrada por escalon de ancho (la misma vista a
+    # distintos anchos). En el launcher solo tiene sentido la de 1500.
+    ignored = ["b3low/wallpaper:panel_w800", "b3low/wallpaper:panel_w900", "b3low/wallpaper:panel_w1000", "b3low/wallpaper:panel_w1100", "b3low/wallpaper:panel_w1200", "b3low/wallpaper:panel_w1300", "b3low/wallpaper:panel_w1400", "b3low/wallpaper:panel_w1600", "b3low/wallpaper:panel_w1700", "b3low/wallpaper:panel_w1800", "b3low/wallpaper:panel_w1900"]
+
         [shell.launcher.dmenu]
-
-        [shell.launcher.panels]
-        ignored = [
-            "b3low/wallpaper:panel_w800",
-            "b3low/wallpaper:panel_w900",
-            "b3low/wallpaper:panel_w1000",
-            "b3low/wallpaper:panel_w1100",
-            "b3low/wallpaper:panel_w1200",
-            "b3low/wallpaper:panel_w1300",
-            "b3low/wallpaper:panel_w1400",
-            "b3low/wallpaper:panel_w1600",
-            "b3low/wallpaper:panel_w1700",
-            "b3low/wallpaper:panel_w1800",
-            "b3low/wallpaper:panel_w1900"
-        ]
-
-        [shell.launcher.providers.emoji]
-        global = true
-
-        [shell.launcher.providers.session]
-        global = true
-
-        [shell.launcher.providers.wallpaper]
-        global = true
-        prefix = "wall"
-
-        [shell.launcher.providers.windows]
-        global = true
-        prefix = "win"
 
     [shell.mpris]
     blacklist = []
 
     [shell.panel]
-    borders = false
+    borders = true
     clipboard_placement = "attached"
     clipboard_position = "auto"
     control_center_placement = "attached"
     control_center_position = "auto"
     floating_layer = "overlay"
     floating_offset = 8
-    launcher_placement = "floating"
-    launcher_position = "center"
+    launcher_placement = "attached"
+    launcher_position = "auto"
     list_item_background = false
     open_near_click_clipboard = true
     open_near_click_control_center = false
-    open_near_click_launcher = false
-    open_near_click_session = true
-    open_near_click_wallpaper = true
-    polkit_placement = "attached"
+    open_near_click_launcher = true
+    open_near_click_session = false
+    open_near_click_wallpaper = false
+    polkit_placement = "floating"
     polkit_position = "center"
     session_placement = "attached"
     session_position = "auto"
     shadow = true
-    transparency_mode = "glass"
+    transparency_mode = "solid"
     wallpaper_placement = "attached"
     wallpaper_position = "auto"
 
@@ -788,24 +449,24 @@ umbriel_overview_type_to_launch_enabled = true
 
     [shell.screen_corners]
     enabled = false
-    size = 1
+    size = 32
 
     [shell.screenshot]
-    confirm_region = true
+    confirm_region = false
     copy_to_clipboard = true
     directory = ""
     filename_pattern = ""
     freeze_screen = true
     pipe_command = ""
     pipe_to_command = false
-    remember_last_region = true
+    remember_last_region = false
     save_to_file = true
     show_cursor = false
 
     [shell.session]
-    grid = true
-    grid_columns = 1
-    show_shortcuts = false
+    grid = false
+    grid_columns = 3
+    show_shortcuts = true
 
         [shell.session.power]
 
@@ -860,11 +521,8 @@ umbriel_overview_type_to_launch_enabled = true
         variant = "destructive"
 
     [shell.shadow]
-    alpha = 0.99999997764825821
+    alpha = 0.55000001192092896
     direction = "down"
-
-    [shell.window_switcher]
-    current_workspace_only = true
 
 [storage]
 key_file = ""
@@ -911,93 +569,60 @@ swap_pct_critical_threshold = 80.0
 builtin = "Rosé Pine"
 community_palette = "ADW"
 custom_palette = ""
-mode = "dark"
+mode = "light"
 pure_black_dark = false
 source = "builtin"
 wallpaper_scheme = "m3-content"
 
     [theme.templates]
-    builtin_ids = [ "btop", "gtk3", "gtk4", "kcolorscheme", "kitty", "qt", "umbriel" ]
+    builtin_ids = [
+      "btop",
+      "gtk3",
+      "gtk4",
+      "kcolorscheme",
+      "kitty",
+      "qt",
+      "umbriel",
+    ]
     community_ids = [
-        "fastfetch.disabled",
-        "libreoffice.disabled",
-        "chromium-based",
-        "zen-browser",
-        "discord",
-        "libreoffice",
-        "micro",
-        "neovim",
-        "obsidian",
-        "vscode",
-        "heroiclauncher",
-        "prismlauncher",
-        "steam",
-        "fuzzel",
-        "fastfetch",
-        "obs",
-        "konsole",
-        "lazygit"
+      "chromium-based",
+      "zen-browser",
+      "discord",
+      "libreoffice",
+      "micro",
+      "neovim",
+      "obsidian",
+      "vscode",
+      "heroiclauncher",
+      "prismlauncher",
+      "steam",
+      "fuzzel",
+      "fastfetch",
+      "obs",
+      "konsole",
+      "lazygit",
+      "hermes",
     ]
     enable_builtin_templates = true
     enable_community_templates = true
 
-        [theme.templates.user.hermes]
-        hook_async = false
-        input_path = "$XDG_CONFIG_HOME/noctalia/templates/hermes-skin.yaml"
-        output_path = "$XDG_STATE_HOME/noctalia/hermes/hermes-skin.yaml"
-        post_hook = "bash '~/.config/noctalia/templates/apply.sh'"
-
-        [theme.templates.user.seanime]
-        input_path = "$XDG_CONFIG_HOME/noctalia/templates/palette.css"
-        output_path = "$XDG_STATE_HOME/noctalia/seanime/palette.css"
 
 [wallpaper]
-directory = ""
-directory_dark = ""
+directory = "/home/b3low-z3r0/.local/share/Steam/steamapps/workshop/content/431960"
+directory_dark = "/home/b3low-z3r0/Pictures/Wallpapers"
 directory_light = ""
 edge_smoothness = 0.30000001192092896
 enabled = true
 fill_color = ""
 fill_mode = "crop"
 per_monitor_directories = false
-transition = [ "zoom" ]
-transition_on_startup = true
+transition_on_startup = false
 
     [wallpaper.automation]
     enabled = false
     interval_seconds = 1800
     order = "random"
     recursive = true
-
-    [wallpaper.default]
-    path = "~/Pictures/Wallpapers/satty-20261012-223316.png"
-
-    [wallpaper.last]
-    path = "~/.local/state/noctalia/plugins/data/b3l0w/wallpaper/wallhaven/je17z5.png"
-
-    [wallpaper.monitor.eDP-1]
-    fill_color = "primary"
-
-    [wallpaper.monitors.HDMI-A-1]
-    path = "~/.cache/noctalia/mpvpaper/_home_b3low_z3r0_Videos_wallpapers_wl2_miku_mp4.jpg"
-
-    [wallpaper.monitors.eDP-1]
-    path = "~/.local/state/noctalia/plugins/data/b3l0w/wallpaper/wallhaven/je17z5.png"
-
-    [wallpaper.monitors.winit]
-    path = "~/.cache/noctalia/mpvpaper/_home_b3low_z3r0_Videos_wallpapers_Campfire_PC_mp4.jpg"
-
-    [[wallpaper.favorite]]
-    builtin_palette = "Rosé Pine"
-    palette_source = "builtin"
-    path = "~/Pictures/Wallpapers/satty-20261012-223403.png"
-    theme_mode = "light"
-
-    [[wallpaper.favorite]]
-    builtin_palette = "Rosé Pine"
-    palette_source = "builtin"
-    path = "~/Pictures/Wallpapers/satty-20261012-223316.png"
-    theme_mode = "dark"
 
 [weather]
 effects = true
@@ -1012,33 +637,6 @@ min_length = 80.0
 title_scroll = "none"
 type = "active_window"
 
-[widget.bar_2]
-type = "prponkshe/umbriel-displays:bar"
-
-[widget.bar_3]
-type = "noctalia/umbriel-companion:bar"
-
-[widget.battery]
-show_label = false
-
-[widget.bluetooth]
-color = "primary"
-
-[widget.brightness]
-icon_color = "secondary"
-show_label = false
-
-[widget.cat]
-type = "dotnetrob/cat:cat"
-
-[widget.clock]
-anchor = true
-scale = 1.25
-
-[widget.control-center]
-glyph = "octagon-filled"
-scale = 2.5
-
 [widget.cpu]
 stat = "cpu_usage"
 type = "sysmon"
@@ -1047,41 +645,6 @@ type = "sysmon"
 format = "{:%a %d %b}"
 type = "clock"
 
-[widget.hover_clipboard]
-panel = "clipboard"
-type = "user/hover-zones:hover_zone"
-
-[widget.hover_control]
-anchor = true
-close_on_leave = true
-context = "home"
-panel = "control-center"
-type = "user/hover-zones:hover_zone"
-
-[widget.hover_phone]
-panel = "icefish/phone-operate:main"
-scale = 0.60000000000000009
-type = "user/hover-zones:hover_zone"
-
-[widget.hover_zone]
-panel = "nightwatch75/todo:panel"
-scale = 0.60000000000000009
-type = "user/hover-zones:hover_zone"
-
-[widget.hover_zone_2]
-panel = "ahmedhossamdev/sticky-notes:panel"
-scale = 0.60000000000000009
-type = "user/hover-zones:hover_zone"
-
-[widget.hover_zone_3]
-anchor = true
-panel = "b3l0w/wallpaper:panel"
-type = "user/hover-zones:hover_zone"
-
-[widget.igpu_button]
-color = "primary"
-type = "user/igpu-power:button"
-
 [widget.input_volume]
 device = "input"
 type = "volume"
@@ -1089,9 +652,6 @@ type = "volume"
 [widget.keyboard_layout]
 hide_when_single_layout = false
 type = "keyboard_layout"
-
-[widget.launcher]
-enabled = false
 
 [widget.lock_keys]
 display = "short"
@@ -1108,11 +668,6 @@ min_length = 80.0
 title_scroll = "none"
 type = "media"
 
-[widget.network]
-icon_color = "tertiary"
-show_label = false
-show_vpn_label = true
-
 [widget.network_rx]
 stat = "net_rx"
 type = "sysmon"
@@ -1126,77 +681,46 @@ device = "output"
 type = "volume"
 
 [widget.ram]
-color = "primary"
-label_show_units = false
 stat = "ram_used"
 type = "sysmon"
-
-[widget.session]
-color = "error"
 
 [widget.spacer]
 interactive = false
 type = "spacer"
 
 [widget.temp]
-color = "secondary"
-label_show_units = false
 stat = "cpu_temp"
 type = "sysmon"
 
-[widget.theme_mode.actions]
-scroll_down = "theme-mode-toggle"
-scroll_up = "theme-mode-toggle"
-
-[widget.tray]
-capsule = true
-capsule_opacity = 0.0
-capsule_radius = 30
-drawer = true
-drawer_columns = 4
-drawer_item_size = 25.0
-hide_passive = false
-match_adjacent_spacing = true
-
-[widget.volume]
-icon_color = "tertiary"
-show_label = false
-
-[widget.widget]
-type = "b3l0w/net:widget"
-
-[widget.widget_2]
-type = "b3l0w/audio:widget"
-
-[widget.widget_3]
-type = "b3l0w/kanban:widget"
-
-[widget.widget_4]
-type = "b3l0w/audit:widget"
-
-[widget.widget_5]
-type = "b3l0w/anilist:widget"
-
-[widget.widget_6]
-type = "b3l0w/wallpaper:widget"
-
-[widget.widget_7]
-type = "b3l0w/containers:widget"
-
-[widget.workspaces]
-anchor = true
-monitors = [ "*" ]
-scale = 1.5
-show_tooltip = false
-style = "focus_hint"
-
 [[widget.igpu_power]]
-command = "/usr/local/bin/igpu-power-menu.sh menu"
+command = "b3l0w plugin-exec igpu-power-menu menu"
 glyph = "memory"
-interval_seconds = 30
-middle_command = ""
 right_command = ""
-scroll_down_command = ""
+middle_command = ""
 scroll_up_command = ""
+scroll_down_command = ""
 tooltip = "iGPU Power Profile"
 type = "custom_button"
+interval_seconds = 30
+
+[theme.templates.user.seanime]
+input_path = "$XDG_CONFIG_HOME/noctalia/templates/palette.css"
+output_path = "$XDG_STATE_HOME/noctalia/seanime/palette.css"
+
+# Hermes: la plantilla community `hermes` escribe la skin en el home raíz, pero cada
+# perfil lee su propio `skins/` (skin_engine._skins_dir = $HERMES_HOME/skins) y no
+# hay fallback entre homes. Con un solo archivo, cambiar de modo no llega a los
+# perfiles: el gateway y el escritorio siguen viendo la copia vieja. Se renderiza la
+# misma plantilla en cada home.
+
+
+
+
+
+# Neovim: fondo transparente y colores de la paleta. Se regenera en cada
+# cambio de tema; nvim lo lee al arrancar.
+[theme.templates.user.nvim]
+input_path = "$XDG_CONFIG_HOME/noctalia/templates/nvim.lua"
+output_path = "$XDG_STATE_HOME/nvim-noctalia.lua"
+
+# Kitty: variante dark fija. La terminal no cambia con el modo del escritorio.

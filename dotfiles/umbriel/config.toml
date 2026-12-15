@@ -2,12 +2,12 @@
 files = []
 
 [include.optional]
-files = ["noctalia.toml"]
+files = ["noctalia-shaders.toml", "noctalia.toml"]
 
 [general]
 mod_key = "super"
 xwayland = true
-xwayland_native_resolution = false
+xwayland_native_resolution = true
 show_cheatsheet = false
 
 autostart = [
@@ -34,7 +34,10 @@ disable_on_external_mouse = true
 
 [input.mouse]
 natural_scroll = false
-scroll_wheel_step = 60
+# scroll_wheel_step (píxeles) ya no existe en 1.0: ahora es un multiplicador
+# input.mouse.scroll_factor (0.1–10.0, o { horizontal = .., vertical = .. }).
+# Sin la key queda el default; subilo si querés scroll más rápido.
+accel_profile = "flat"
 
 [input.cursor]
 size = 24
@@ -47,7 +50,8 @@ delay_ms = 100
 max_speed = 1500.0
 
 [input.focus]
-follows_mouse = true
+# Enum desde 0.1.x: off | sloppy | always (antes era un bool)
+follows_mouse = "sloppy"
 
 # Environment (Qt, KDE, SDL)
 [environment]
@@ -74,7 +78,20 @@ blur_optimized = false
 # Window rules
 [[window_rule]]
 blur = true
+# El default (0.4) saltea el blur cuando el fondo es más transparente que eso:
+# kitty usa background_opacity 0.22, así que quedaba sin blur.
+blur_ignore_alpha = 0.1
 blur_optimized = false
+
+# Blur tipo "glass": más radio y más passes = difusión real en vez de un velo.
+[appearance.blur]
+enabled = true
+client_requests = true
+optimized = true
+radius = 6
+passes = 3
+contrast = 0.95
+saturation = 1.25
 
 [[window_rule]]
 match.app_id = "^dev.noctalia.Noctalia$"
@@ -109,10 +126,23 @@ name = "music"
 
 # APPS
 "Mod+T"           = { action = "spawn kitty", repeat = false }
+# Selector de archivos con previews. Dentro de yazi, Enter abre el menu
+# "abrir con" (ver / editar / sistema).
+"Mod+E"           = { action = "spawn kitty -e yazi", repeat = false }
 "Mod+Space"       = "spawn noctalia msg panel-toggle launcher"
 "Mod+Shift+B"     = "spawn noctalia msg bar-toggle"
 "Mod+Shift+S"     = { action = "spawn satty-wrap gui", repeat = false }
 "Mod+Shift+O"     = "spawn ocr-region.sh"
+
+# Lupa / zoom: 1.25x por paso (hasta 16), sigue al puntero.
+# Las capturas NO muestran el zoom salvo con effects.in_capture.
+"Mod+Alt+Up"      = { action = "zoom-in", repeat = true }
+"Mod+Alt+Down"    = { action = "zoom-out", repeat = true }
+"Mod+Ctrl+0"      = { action = "zoom-reset", repeat = false }
+# Color picker de Noctalia: lupa en todos los monitores, copia el #RRGGBB.
+"Mod+Shift+C"     = { action = "spawn noctalia msg color-pick", repeat = false }
+# QR / código de barras: región con slurp, decodifica y copia el contenido.
+"Mod+Shift+Q"     = { action = "spawn qr-region.sh", repeat = false }
 
 # LOCK + ORCA
 "Mod+Alt+L"     = "spawn noctalia msg session lock"
@@ -267,6 +297,7 @@ name = "music"
 
 [output.eDP-1]
 position = [9600, -1080]
+scale = 1.5
 
 [output.HDMI-A-1]
 position = [7680, -1080]
