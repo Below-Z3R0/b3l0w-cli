@@ -297,7 +297,6 @@ name = "music"
 
 [output.eDP-1]
 position = [9600, -1080]
-scale = 1.5
 
 [output.HDMI-A-1]
 position = [7680, -1080]
