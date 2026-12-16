@@ -12,6 +12,8 @@ show_cheatsheet = false
 
 autostart = [
     "noctalia -d",
+    # Solo en la live: si existe el lanzador del instalador, abrirlo al entrar.
+    "[ -x /usr/local/bin/b3l0w-installer ] && /usr/local/bin/b3l0w-installer",
 ]
 
 # Keymap
