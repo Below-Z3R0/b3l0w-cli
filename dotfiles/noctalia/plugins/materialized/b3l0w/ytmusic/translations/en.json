@@ -1,0 +1,98 @@
+{
+  "panel": {
+    "discover": {
+      "hint": "Pick a starting point"
+    },
+    "empty": "Nothing here yet",
+    "library": {
+      "hint": "Playlists, songs, albums and artists you save will show up here.",
+      "title": "Your library is empty"
+    },
+    "loading": "Loading…",
+    "more": "Load more",
+    "nothing_playing": "Nothing playing",
+    "page": "page {page}/{pages} · {total} songs",
+    "pause": "Pause",
+    "play": "Play",
+    "queue_empty": "The queue is empty",
+    "queue_page": "queue {page}/{pages} · {total} songs",
+    "refresh": "Refresh",
+    "results": "Results for “{query}” · {count}",
+    "retry": "Retry",
+    "search_action": "Search",
+    "search_placeholder": "Search songs…",
+    "setting": {
+      "animations": {
+        "label": "Animations",
+        "off": "Off",
+        "on": "On"
+      },
+      "covers": {
+        "label": "Download covers",
+        "off": "Off",
+        "on": "On"
+      },
+      "mode": "Panel mode",
+      "region": {
+        "auto": "Auto",
+        "label": "Region"
+      }
+    },
+    "settings": "Settings",
+    "shuffle": "Shuffle the queue",
+    "stop": "Stop",
+    "tab": {
+      "charts": "Charts",
+      "discover": "Discover",
+      "home": "Home",
+      "library": "Library",
+      "offline": "Offline",
+      "queue": "Queue",
+      "search": "Search",
+      "settings": "Settings"
+    }
+  },
+  "plugin": {
+    "description": "Real YouTube Music: home, charts, search and infinite autoplay driven by innertube, played with mpv."
+  },
+  "settings": {
+    "animations": {
+      "desc": "Fade and stagger when switching screens.",
+      "label": "Animations"
+    },
+    "covers": {
+      "desc": "Fetches album art so rows show real thumbnails instead of placeholders.",
+      "label": "Download covers"
+    },
+    "density": {
+      "comfortable": "Comfortable",
+      "compact": "Compact",
+      "cozy": "Cozy",
+      "desc": "Row height and how many rows fit per page.",
+      "label": "Density"
+    },
+    "glyph": {
+      "desc": "Glyph used in the bar.",
+      "label": "Bar icon"
+    },
+    "panel_mode": {
+      "compact": "Compact (attached)",
+      "desc": "Compact attached panel or large floating one.",
+      "float": "Large (floating)",
+      "full": "Full screen (sidebar + player bar)",
+      "label": "Panel style"
+    },
+    "region": {
+      "desc": "Two-letter country for the charts page. Empty = the region YouTube picks for your connection.",
+      "label": "Charts region"
+    },
+    "show_label": {
+      "desc": "Shows the title of the current track next to the icon.",
+      "label": "Show text in the bar"
+    }
+  },
+  "widget": {
+    "paused": "paused",
+    "stopped": "stopped"
+  }
+}

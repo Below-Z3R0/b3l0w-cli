@@ -1,0 +1,791 @@
+config_version = 20
+
+[backdrop]
+blur_intensity = 0.0
+enabled = false
+tint_intensity = 0.1099999975413084
+
+[bar]
+order = [ "top", "bottom", "right", "bar" ]
+
+    [bar.bar]
+    background_opacity = 0.9999999776482582
+    capsule = false
+    capsule_opacity = 0.4999999888241291
+    capsule_thickness = 0.6499999891966581
+    center = [ "workspaces", "launcher", "clock", "theme_mode", "settings_2" ]
+    contact_shadow = false
+    end = [ "bar_3", "group:g4", "group:g5", "group:g1", "power_profile", "session" ]
+    layer = "overlay"
+    padding = 10
+    radius = 80
+    radius_bottom_left = 0
+    radius_bottom_right = 80
+    radius_top_left = 0
+    radius_top_right = 80
+    scale = 1.1000000089406967
+    start = [ "cat", "ram", "temp", "bar" ]
+    thickness = 65
+
+        [bar.bar.dead_zone.actions]
+        left = "none"
+        middle = "none"
+        right = "panel-toggle Phone Conect"
+
+        [[bar.bar.capsule_group]]
+        accordion = false
+        accordion_direction = "end"
+        border_width = 1.0
+        enabled = true
+        fill = "surface_container"
+        id = "g1"
+        members = [ "bluetooth", "network", "brightness", "battery", "volume", "igpu_button" ]
+        opacity = 0.5
+        padding = 8.0
+        radius = 14.0
+
+        [[bar.bar.capsule_group]]
+        accordion = true
+        accordion_direction = "start"
+        border_width = 1.0
+        enabled = true
+        fill = "surface_container"
+        id = "g4"
+        members = [ "widget_8", "widget_5" ]
+        opacity = 0.5
+        padding = 5.0
+        radius = 14.0
+
+        [[bar.bar.capsule_group]]
+        accordion = true
+        accordion_direction = "start"
+        border_width = 1.0
+        enabled = true
+        fill = "surface_container"
+        id = "g5"
+        members = [ "shaders-bar", "bar_2", "widget_6", "widget_4", "widget_3", "widget_2", "widget" ]
+        opacity = 0.5
+        padding = 5.0
+
+    [bar.bottom]
+    capsule_thickness = 0.4999999925494194
+    center = [ "hover_zone_3" ]
+    enabled = true
+    end = [ "hover_clipboard" ]
+    font_scale = 2.499999951571226
+    layer = "overlay"
+    margin_ends = 0
+    padding = 35
+    panel_overlap = 0
+    position = "bottom"
+    radius = 80
+    radius_bottom_left = 0
+    radius_bottom_right = 0
+    scale = 4.0
+    start = []
+    thickness = 15
+    widget_spacing = 0
+
+    [bar.right]
+    capsule_thickness = 0.4999999925494194
+    center = []
+    enabled = true
+    end = [ "hover_zone", "hover_zone_2" ]
+    font_weight = 400
+    layer = "overlay"
+    margin_ends = 0
+    padding = 0
+    panel_overlap = 0
+    position = "right"
+    radius = 80
+    radius_bottom_right = 0
+    radius_top_right = 0
+    scale = 4.0
+    start = [ "hover_phone" ]
+    thickness = 15
+    widget_spacing = 0
+
+    [bar.top]
+    capsule_thickness = 0.4999999925494194
+    center = [ "hover_control" ]
+    end = []
+    font_scale = 2.499999951571226
+    layer = "overlay"
+    margin_ends = 0
+    padding = 28
+    panel_overlap = 0
+    radius = 80
+    radius_top_left = 0
+    radius_top_right = 0
+    scale = 4.0
+    start = []
+    thickness = 15
+    widget_spacing = 0
+
+        [bar.top.dead_zone.actions]
+        left = "panel-toggle control-center home"
+
+[brightness]
+enable_ddcutil = true
+sync_all_monitors = true
+
+[calendar.account.b3l0w_z3r0]
+color = "primary"
+name = "b3l0w_z3r0"
+type = "google"
+
+[calendar.account.personal_google]
+name = "Calendar"
+type = "google"
+
+[control_center]
+show_session_button = false
+width = 950
+
+    [[control_center.shortcuts]]
+    type = "bluetooth"
+
+    [[control_center.shortcuts]]
+    type = "nightlight"
+
+    [[control_center.shortcuts]]
+    type = "alexander/screen-toolkit:toggle"
+
+    [[control_center.shortcuts]]
+    type = "yocraft/qrcode:shortcut"
+
+    [[control_center.shortcuts]]
+    type = "weather"
+
+[desktop_widgets]
+schema_version = 2
+widget_order = [ "desktop-widget-0000000000000002", "desktop-widget-0000000000000007" ]
+
+    [desktop_widgets.grid]
+    cell_size = 16
+    major_interval = 4
+    visible = false
+
+    [desktop_widgets.widget.desktop-widget-0000000000000002]
+    box_height = 0.0
+    box_width = 0.0
+    cx = 1562.296875
+    cy = 558.53515625
+    output = "eDP-1"
+    placement_height = 1080.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "calendar"
+
+        [desktop_widgets.widget.desktop-widget-0000000000000002.settings]
+        background = true
+        background_color = "surface"
+        background_opacity = 0.5
+        background_padding = 15
+        background_radius = 32
+        font_family = ""
+        show_events = true
+        show_week_numbers = true
+
+    [desktop_widgets.widget.desktop-widget-0000000000000007]
+    box_height = 0.0
+    box_width = 0.0
+    cx = 1778.3515625
+    cy = 264.48828125
+    output = "eDP-1"
+    placement_height = 1080.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "weather"
+
+        [desktop_widgets.widget.desktop-widget-0000000000000007.settings]
+        background_opacity = 0.5
+        background_padding = 19
+        background_radius = 32
+        forecast_days = 2
+        show_forecast = true
+
+[dock]
+auto_hide_reveal_delay_ms = 0
+background_opacity = 0.9999999776482582
+cross_axis_padding = 1
+enabled = true
+inactive_opacity = 0.6999999843537807
+item_spacing = 0
+layer = "overlay"
+main_axis_padding = 1
+pinned = [ "cmake-gui", "app.zen_browser.zen", "org.gnome.Meld", "obsidian", "com.nousresearch.hermes" ]
+position = "right"
+radius = 0
+radius_bottom_left = 80
+radius_bottom_right = 80
+radius_top_left = 80
+radius_top_right = 80
+reserve_space = false
+show_dots = true
+smart_auto_hide = true
+
+[hot_corners]
+delay_ms = 150
+
+    [hot_corners.bottom_left]
+    action = "window_switcher"
+
+    [hot_corners.top_right]
+    action = "none"
+
+[idle]
+behavior_order = [ "lock", "screen-off", "lock-and-suspend" ]
+pre_action_fade_seconds = 0
+
+    [idle.behavior.lock]
+    action = "lock"
+    enabled = false
+    timeout = 600.0
+
+    [idle.behavior.lock-and-suspend]
+    action = "lock_and_suspend"
+    enabled = false
+    timeout = 900.0
+
+    [idle.behavior.screen-off]
+    action = "screen_off"
+    enabled = false
+    timeout = 660.0
+
+[location]
+auto_locate = true
+
+[lockscreen]
+blur_intensity = 0.09999999776482582
+tint_intensity = 0.29999999329447746
+transition = [ "zoom" ]
+
+[lockscreen_widgets]
+enabled = true
+schema_version = 2
+widget_order = [
+    "lockscreen-login-box@WL-1",
+    "lockscreen-login-box@winit",
+    "lockscreen-login-box@HDMI-A-1",
+    "lockscreen-login-box@eDP-1",
+    "lockscreen-login-box@RENDER-1"
+]
+
+    [lockscreen_widgets.grid]
+    cell_size = 16
+    major_interval = 4
+    visible = true
+
+    [lockscreen_widgets.widget."lockscreen-login-box@HDMI-A-1"]
+    box_height = 196.0
+    box_width = 720.0
+    cx = 960.0004272460938
+    cy = 898.000732421875
+    output = "HDMI-A-1"
+    placement_height = 1080.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@HDMI-A-1".settings]
+        background_color = "surface_container"
+        background_opacity = 0.88
+        background_radius = 12.0
+        center_password_text = false
+        input_opacity = 1.0
+        input_radius = 6.0
+        layout = "regular"
+        show_caps_lock = true
+        show_keyboard_layout = true
+        show_login_button = true
+        show_media = true
+        show_media_controls = true
+        show_password_reveal = true
+        show_session_buttons = true
+        show_unlock_hint = true
+        show_weather = true
+
+    [lockscreen_widgets.widget."lockscreen-login-box@RENDER-1"]
+    box_height = 196.0
+    box_width = 810.0
+    cx = 960.0
+    cy = 898.0
+    output = "RENDER-1"
+    placement_height = 1080.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@RENDER-1".settings]
+        background_color = "surface_container"
+        background_opacity = 0.88
+        background_radius = 12.0
+        center_password_text = false
+        input_opacity = 1.0
+        input_radius = 6.0
+        layout = "regular"
+        show_caps_lock = true
+        show_keyboard_layout = true
+        show_login_button = true
+        show_media = true
+        show_media_controls = true
+        show_password_reveal = true
+        show_session_buttons = true
+        show_unlock_hint = true
+        show_weather = true
+
+    [lockscreen_widgets.widget."lockscreen-login-box@WL-1"]
+    box_height = 196.0
+    box_width = 780.0
+    cx = 451.0001220703125
+    cy = 847.6458129882812
+    output = "WL-1"
+    placement_height = 1030.0
+    placement_width = 902.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@WL-1".settings]
+        background_color = "surface_container"
+        background_opacity = 0.88
+        background_radius = 12.0
+        center_password_text = false
+        input_opacity = 1.0
+        input_radius = 6.0
+        layout = "regular"
+        show_caps_lock = true
+        show_keyboard_layout = true
+        show_login_button = true
+        show_media = true
+        show_media_controls = true
+        show_password_reveal = true
+        show_session_buttons = true
+        show_unlock_hint = true
+        show_weather = true
+
+    [lockscreen_widgets.widget."lockscreen-login-box@eDP-1"]
+    box_height = 196.0
+    box_width = 720.0
+    cx = 960.0
+    cy = 558.0
+    output = "eDP-1"
+    placement_height = 1080.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@eDP-1".settings]
+        background_color = "surface_container"
+        background_opacity = 0.88
+        background_radius = 12.0
+        center_password_text = false
+        input_opacity = 1.0
+        input_radius = 6.0
+        layout = "regular"
+        show_caps_lock = true
+        show_keyboard_layout = true
+        show_login_button = true
+        show_media = true
+        show_media_controls = true
+        show_password_reveal = true
+        show_session_buttons = true
+        show_unlock_hint = true
+        show_weather = true
+
+    [lockscreen_widgets.widget."lockscreen-login-box@winit"]
+    box_height = 196.0
+    box_width = 810.0
+    cx = 909.0059814453125
+    cy = 847.645751953125
+    output = "winit"
+    placement_height = 1030.0
+    placement_width = 1816.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@winit".settings]
+        background_color = "surface_container"
+        background_opacity = 0.88
+        background_radius = 12.0
+        center_password_text = false
+        input_opacity = 1.0
+        input_radius = 6.0
+        layout = "regular"
+        show_caps_lock = true
+        show_keyboard_layout = true
+        show_login_button = true
+        show_media = true
+        show_media_controls = true
+        show_password_reveal = true
+        show_session_buttons = true
+        show_unlock_hint = true
+        show_weather = true
+
+[nightlight]
+enabled = false
+
+[notification]
+background_opacity = 0.9999999776482582
+border = false
+layer = "overlay"
+
+[osd]
+background_opacity = 0.9999999776482582
+hide_delay_ms = 800
+position = "top_right"
+position_vertical = "top_right"
+
+[plugin_settings."ahmedhossamdev/sticky-notes"]
+default_color = "pink"
+save_path = "/home/b3low-z3r0/Documents/Knowledge/notes/sticky-notes/"
+show_count = false
+
+[plugin_settings."alexander/screen-toolkit"]
+panel-mode = "legacy"
+panel_open_near_click = true
+panel_placement = "attached"
+record-audio-out = true
+result_open_near_click = true
+result_placement = "attached"
+
+[plugin_settings."b3l0w/kanban"]
+
+[plugin_settings."b3l0w/settings"]
+panel_position = "center"
+
+[plugin_settings."barrulus/umbriel-shaders"]
+shaders_placement = "attached"
+
+[plugin_settings."nightwatch75/todo"]
+todo_folder = "/home/b3low-z3r0/Documents/Knowledge/notes/Todo"
+
+[plugin_settings."yocraft/qrcode"]
+panel_open_near_click = true
+panel_placement = "attached"
+
+[plugins]
+auto_update = "none"
+enabled = [
+    "dotnetrob/cat",
+    "b3l0w/igpu-power",
+    "nightwatch75/todo",
+    "yocraft/qrcode",
+    "alexander/screen-toolkit",
+    "ahmedhossamdev/sticky-notes",
+    "prponkshe/umbriel-displays",
+    "noctalia/umbriel-companion",
+    "b3l0w/audit",
+    "icefish/phone-operate",
+    "b3l0w/anilist",
+    "b3l0w/hover-zones",
+    "demencia89/androidconnect",
+    "tadomika_ari/config-swap",
+    "ismay/keyboard-state",
+    "barrulus/umbriel-shaders",
+    "b3l0w/wallpaper",
+    "b3l0w/ytmusic",
+    "b3l0w/net",
+    "b3l0w/kanban",
+    "b3l0w/audio",
+    "ishan0121/wallpaper-deck",
+    "b3l0w/containers",
+    "soul/umbriel-keybinds",
+    "b3l0w/settings"
+]
+
+    [[plugins.source]]
+    kind = "git"
+    location = "https://github.com/noctalia-dev/official-plugins"
+    name = "official"
+
+    [[plugins.source]]
+    kind = "git"
+    location = "https://github.com/noctalia-dev/community-plugins"
+    name = "community"
+
+    [[plugins.source]]
+    enabled = false
+    kind = "git"
+    location = "https://github.com/Below-Z3R0/b3l0w-plugins"
+    name = "b3l0w"
+
+    [[plugins.source]]
+    kind = "path"
+    location = "~/.config/noctalia/plugins-dev"
+    name = "b3l0w-dev"
+
+[shell]
+app_icon_color = "primary"
+avatar_path = "/home/b3low-z3r0/Pictures/Pinterest/Avatar/b3l0w-z3r0.png"
+external_ip_enabled = true
+font_family = "icomoon"
+lang = "en"
+niri_overview_type_to_launch_enabled = true
+password_style = "random"
+polkit_agent = true
+screen_time_enabled = true
+settings_window_translucent = true
+telemetry_enabled = true
+umbriel_audio_provider_enabled = true
+umbriel_overview_close_on_launch_enabled = true
+umbriel_overview_type_to_launch_enabled = true
+
+    [shell.greeter_sync]
+    auto_sync = false
+
+    [shell.launcher]
+    category_icons_only = true
+    compact = true
+    pinned = [ "Hermes" ]
+    show_app_actions = true
+    show_session_button = false
+    show_settings_button = false
+
+        [shell.launcher.providers.emoji]
+        global = true
+
+        [shell.launcher.providers.session]
+        global = true
+
+        [shell.launcher.providers.wallpaper]
+        global = true
+        prefix = "wall"
+
+        [shell.launcher.providers.windows]
+        global = true
+        prefix = "win"
+
+    [shell.panel]
+    borders = false
+    clipboard_placement = "attached"
+    clipboard_position = "auto"
+    floating_offset = 8
+    launcher_placement = "floating"
+    launcher_position = "center"
+    open_near_click_clipboard = true
+    open_near_click_launcher = false
+    open_near_click_session = true
+    open_near_click_wallpaper = true
+    polkit_placement = "attached"
+    transparency_mode = "glass"
+
+    [shell.screen_corners]
+    size = 1
+
+    [shell.screenshot]
+    confirm_region = true
+    remember_last_region = true
+
+    [shell.session]
+    grid = true
+    grid_columns = 1
+    show_shortcuts = false
+
+    [shell.shadow]
+    alpha = 0.9999999776482582
+
+    [shell.window_switcher]
+    current_workspace_only = true
+
+[theme]
+builtin = "Rosé Pine"
+community_palette = "ADW"
+mode = "dark"
+source = "builtin"
+wallpaper_scheme = "m3-content"
+
+    [theme.templates]
+    builtin_ids = [ "btop", "gtk3", "gtk4", "kcolorscheme", "kitty", "luciole", "qt", "umbriel" ]
+    community_ids = [
+        "chromium-based",
+        "zen-browser",
+        "discord",
+        "libreoffice",
+        "micro",
+        "obsidian",
+        "vscode",
+        "prismlauncher",
+        "steam",
+        "fastfetch",
+        "obs",
+        "seanime",
+        "hermes"
+    ]
+    enable_builtin_templates = true
+    enable_community_templates = true
+
+[wallpaper]
+directory = ""
+directory_dark = ""
+transition = [ "zoom" ]
+transition_on_startup = true
+
+    [wallpaper.default]
+    path = "/home/b3low-z3r0/Pictures/Wallpapers/cachyos-wallpapers/PinkLady.png"
+
+    [wallpaper.last]
+    path = "/home/b3low-z3r0/Pictures/Wallpapers/cachyos-wallpapers/PinkLady.png"
+
+    [wallpaper.monitor.eDP-1]
+    fill_color = "primary"
+
+    [wallpaper.monitors.HDMI-A-1]
+    path = "/home/b3low-z3r0/.cache/noctalia/mpvpaper/_home_b3low_z3r0_Videos_wallpapers_wl2_miku_mp4.jpg"
+
+    [wallpaper.monitors.eDP-1]
+    path = "/home/b3low-z3r0/Pictures/Wallpapers/cachyos-wallpapers/PinkLady.png"
+
+    [wallpaper.monitors.winit]
+    path = "/home/b3low-z3r0/.cache/noctalia/mpvpaper/_home_b3low_z3r0_Videos_wallpapers_Campfire_PC_mp4.jpg"
+
+    [[wallpaper.favorite]]
+    builtin_palette = "Rosé Pine"
+    palette_source = "builtin"
+    path = "/home/b3low-z3r0/Pictures/Wallpapers/satty-20261012-223403.png"
+    theme_mode = "light"
+
+    [[wallpaper.favorite]]
+    builtin_palette = "Rosé Pine"
+    palette_source = "builtin"
+    path = "/home/b3low-z3r0/Pictures/Wallpapers/satty-20261012-223316.png"
+    theme_mode = "dark"
+
+[widget.bar]
+enabled = false
+type = "demencia89/androidconnect:bar"
+
+[widget.bar_2]
+type = "prponkshe/umbriel-displays:bar"
+
+[widget.bar_3]
+type = "noctalia/umbriel-companion:bar"
+
+[widget.battery]
+show_label = false
+
+[widget.bluetooth]
+color = "primary"
+
+[widget.brightness]
+icon_color = "secondary"
+show_label = false
+
+[widget.cat]
+type = "dotnetrob/cat:cat"
+
+[widget.clock]
+anchor = true
+enabled = false
+scale = 1.25
+
+[widget.control-center]
+glyph = "octagon-filled"
+scale = 2.5
+
+[widget.hover_clipboard]
+panel = "clipboard"
+type = "b3l0w/hover-zones:hover_zone"
+
+[widget.hover_control]
+anchor = true
+panel = "control-center"
+type = "b3l0w/hover-zones:hover_zone"
+
+[widget.hover_phone]
+panel = "icefish/phone-operate:main"
+scale = 0.6000000000000001
+type = "b3l0w/hover-zones:hover_zone"
+
+[widget.hover_zone]
+panel = "nightwatch75/todo:panel"
+scale = 0.6000000000000001
+type = "b3l0w/hover-zones:hover_zone"
+
+[widget.hover_zone_2]
+panel = "ahmedhossamdev/sticky-notes:panel"
+scale = 0.6000000000000001
+type = "b3l0w/hover-zones:hover_zone"
+
+[widget.hover_zone_3]
+anchor = true
+panel = "b3l0w/wallpaper:panel"
+type = "b3l0w/hover-zones:hover_zone"
+
+[widget.igpu_button]
+color = "primary"
+type = "b3l0w/igpu-power:button"
+
+[widget.keyboard_layout]
+enabled = false
+
+[widget.launcher]
+enabled = false
+
+[widget.network]
+icon_color = "tertiary"
+show_label = false
+show_vpn_label = true
+
+[widget.ram]
+color = "primary"
+label_show_units = false
+
+[widget.session]
+color = "error"
+
+[widget.settings_2]
+type = "b3l0w/settings:settings"
+
+[widget.shaders-bar]
+type = "barrulus/umbriel-shaders:shaders-bar"
+
+[widget.temp]
+color = "secondary"
+label_show_units = false
+
+[widget.theme_mode.actions]
+scroll_down = "theme-mode-toggle"
+scroll_up = "theme-mode-toggle"
+
+[widget.tray]
+capsule = true
+capsule_opacity = 0.0
+capsule_radius = 30
+drawer = true
+drawer_columns = 4
+drawer_item_size = 25.0
+hide_passive = false
+match_adjacent_spacing = true
+
+[widget.volume]
+icon_color = "tertiary"
+show_label = false
+
+[widget.widget]
+type = "b3l0w/net:widget"
+
+[widget.widget_2]
+type = "b3l0w/audio:widget"
+
+[widget.widget_3]
+type = "b3l0w/kanban:widget"
+
+[widget.widget_4]
+type = "b3l0w/audit:widget"
+
+[widget.widget_5]
+type = "b3l0w/anilist:widget"
+
+[widget.widget_6]
+type = "b3l0w/containers:widget"
+
+[widget.widget_8]
+type = "b3l0w/ytmusic:widget"
+
+[widget.workspaces]
+anchor = true
+monitors = [ "*" ]
+scale = 1.5
+show_tooltip = false
+style = "focus_hint"

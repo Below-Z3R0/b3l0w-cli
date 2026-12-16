@@ -1,0 +1,1088 @@
+{
+  "settings": {
+    "show_status": {
+      "label": "Show backend status",
+      "desc": "Show the status chip in the panel header and the tooltip in the bar."
+    }
+  },
+  "widget": {
+    "tooltip": "b3l0w Settings"
+  },
+  "panel": {
+    "title": "Settings",
+    "subtitle": "b3l0wz3r0-os",
+    "refresh": "Check the backend again",
+    "settings": "Plugin settings",
+    "close": "Close",
+    "footer": "v{version} · {backend}"
+  },
+  "home": {
+    "status": {
+      "ready": "Backend ready",
+      "version": "Backend v{version}",
+      "checking": "Checking backend…",
+      "missing": "Backend not installed"
+    },
+    "card": {
+      "kitty": {
+        "title": "Terminal",
+        "desc": "Kitty, the desktop terminal"
+      },
+      "yazi": {
+        "title": "Files",
+        "desc": "Yazi file manager in Kitty"
+      },
+      "nvim": {
+        "title": "Editor",
+        "desc": "Neovim in Kitty"
+      },
+      "easyeffects": {
+        "title": "Audio",
+        "desc": "EasyEffects: equalizer and effects"
+      },
+      "shelly": {
+        "title": "Shelly",
+        "desc": "System app store"
+      },
+      "sunshine": {
+        "title": "Sunshine",
+        "desc": "Game streaming on localhost:47990"
+      },
+      "tailscale": {
+        "title": "Tailscale",
+        "desc": "Private network status"
+      },
+      "btop": {
+        "title": "Resources",
+        "desc": "System monitor in Kitty"
+      },
+      "noctalia": {
+        "title": "Noctalia settings",
+        "desc": "Bar, panels, widgets and OSD"
+      },
+      "umbriel": {
+        "title": "Umbriel settings",
+        "desc": "Windows, rules and keybinds"
+      },
+      "store": {
+        "title": "b3l0w Store",
+        "desc": "Apps, plugins, services and system"
+      },
+      "network": {
+        "title": "Network",
+        "desc": "Wifi, bluetooth and firewall state"
+      },
+      "audio": {
+        "title": "Sound",
+        "desc": "Devices, codecs and EasyEffects"
+      }
+    }
+  },
+  "umbriel": {
+    "match": {
+      "open": "Choose…",
+      "title": "Choose {field}",
+      "search": "Search a window, a layer or a value…",
+      "count": "{count} matches",
+      "countOne": "1 match",
+      "empty": "No matches yet",
+      "loading": "Reading windows and layers…",
+      "hint": "Enter chooses · Esc closes the picker · typing filters",
+      "up": "Previous match",
+      "down": "Next match",
+      "manual": "Type it myself",
+      "back": "Back to the form",
+      "retry": "Retry",
+      "error": {
+        "title": "The matches couldn't be read",
+        "backend": "No source: the backend and Umbriel are missing"
+      },
+      "group": {
+        "config": "In your config",
+        "live": "Live windows and layers",
+        "catalog": "From the catalog"
+      }
+    },
+    "title": "Umbriel",
+    "back": "Back to home",
+    "count": "{count} scalars",
+    "search": "Search keys…",
+    "rows": "{shown} of {total}",
+    "reset": "Reset to default",
+    "domains": {
+      "title": "Domains"
+    },
+    "page": {
+      "label": "{page} / {pages}",
+      "prev": "Previous page",
+      "next": "Next page"
+    },
+    "filter": {
+      "all": "All",
+      "modified": "Modified",
+      "orphan": "Orphans"
+    },
+    "badge": {
+      "orphan": "no schema",
+      "template": "template"
+    },
+    "loading": {
+      "title": "Loading the schema…",
+      "desc": "Umbriel schema and effective values in one snapshot."
+    },
+    "empty": {
+      "title": "No keys match",
+      "desc": "Clear the search or switch the filter back to All."
+    },
+    "error": {
+      "title": "Umbriel is not available",
+      "retry": "Retry",
+      "invalid": "Invalid value for {key}",
+      "snapshot": "The backend did not return a snapshot",
+      "backend": "b3l0w settings is not installed",
+      "unknown": "{key} is not in the snapshot",
+      "template": "{key} is an array template",
+      "encode": "The value could not be encoded"
+    },
+    "structure": {
+      "title": "Structures",
+      "openHint": "Open the structure editor",
+      "open": "Open",
+      "save": "Save",
+      "add": "Add item",
+      "delete": "Delete",
+      "deleteConfirm": "Confirm delete",
+      "dirty": "Unsaved changes",
+      "count": "{count} items",
+      "countOne": "{count} item",
+      "trial": {
+        "label": "Trial: 15 s · {seconds} s left",
+        "keep": "Keep",
+        "revert": "Go back"
+      },
+      "discard": {
+        "title": "Discard changes?",
+        "desc": "This item has changes that are not saved.",
+        "cancel": "Cancel",
+        "confirm": "Discard"
+      },
+      "roots": "Structures",
+      "name": "Name",
+      "back": "Back to Umbriel",
+      "loading": "Loading the structure…",
+      "loadingDesc": "One read: the block as Umbriel sees it.",
+      "empty": "Select or add an item to edit its fields.",
+      "retry": "Retry",
+      "page": {
+        "label": "{page} / {pages}",
+        "prev": "Previous page",
+        "next": "Next page"
+      },
+      "error": {
+        "title": "The structure could not be loaded",
+        "schema": "The schema is not available",
+        "schemaDesc": "Read the backend doctor and try again.",
+        "badValue": "The backend returned an unexpected value",
+        "invalid": "Invalid value for {field}",
+        "name": "The name cannot be empty",
+        "duplicate": "There is already an item named {key}",
+        "empty": "There is no item to save"
+      },
+      "label": {
+        "window_rule": "Window rules",
+        "layer_rule": "Layer rules",
+        "scratchpad": "Scratchpads",
+        "workspace": "Workspaces",
+        "output": "Outputs",
+        "effects_pool": "Effects pool",
+        "effects_preset": "Effects preset"
+      },
+      "group": {
+        "general": "General",
+        "match": "Match",
+        "layout": "Layout",
+        "light": "Light",
+        "title_bar": "Title bar",
+        "default_position": "Default position",
+        "default_floating_size": "Default floating size",
+        "default_floating_size_px": "Default floating size (px)",
+        "scrolling": "Scrolling",
+        "dwindle": "Dwindle",
+        "master": "Master",
+        "stacking": "Stacking",
+        "tabs": "Tabs",
+        "struts": "Struts",
+        "drop_zone_actions": "Drop zone actions"
+      }
+    },
+    "keybinds": {
+      "title": "Keybinds",
+      "open": "Keybinds",
+      "openHint": "Umbriel keybinds and global shortcuts",
+      "back": "Back to Umbriel",
+      "save": "Save",
+      "add": "Add binding",
+      "delete": "Delete",
+      "deleteConfirm": "Confirm delete",
+      "dirty": "Unsaved changes",
+      "list": "Bindings",
+      "empty": "No bindings yet. Use Add binding.",
+      "count": "{count} bindings",
+      "countOne": "{count} binding",
+      "retry": "Retry",
+      "submapDefault": "default",
+      "hint": "Chord: Mod+T, Mod+Shift+S. The action runs in the compositor (spawn …).",
+      "globalHint": "App → id → chord. Only Umbriel shortcuts: Noctalia keybinds stay in the native settings.",
+      "tab": {
+        "keybinds": "Keybinds",
+        "global": "Global shortcuts"
+      },
+      "field": {
+        "chord": "Chord",
+        "action": "Action",
+        "submap": "Submap",
+        "app": "Application",
+        "id": "Identifier"
+      },
+      "flag": {
+        "repeat": "Repeat while held",
+        "release": "On release",
+        "cooldown_ms": "Cooldown (ms)",
+        "allow_when_inhibited": "Allow when inhibited",
+        "allow_when_locked": "Allow when locked"
+      },
+      "loading": "Loading the shortcuts…",
+      "loadingDesc": "Two reads: keybinds and global shortcuts.",
+      "error": {
+        "title": "The shortcuts could not be loaded",
+        "chord": "The chord cannot be empty",
+        "action": "The action cannot be empty",
+        "app": "The application cannot be empty",
+        "id": "The identifier cannot be empty",
+        "conflict": "{chord} is already bound in this submap",
+        "globalConflict": "{chord} is already bound for this app",
+        "badMap": "The map has an invalid shape",
+        "backend": "The backend is not available"
+      },
+      "capture": "Capture",
+      "captureCancel": "Cancel",
+      "capturing": "Press the combination… (Escape cancels)",
+      "releaseNone": "(none)"
+    },
+    "domain": {
+      "animation": "Animation",
+      "appearance": "Appearance",
+      "colors": "Colors",
+      "effects": "Effects",
+      "events": "Events",
+      "general": "General",
+      "hot_corners": "Hot corners",
+      "input": "Input",
+      "layout": "Layout",
+      "overview": "Overview",
+      "screencast": "Screencast",
+      "workspaces": "Workspaces",
+      "window_rule": "Window rules",
+      "layer_rule": "Layer rules",
+      "scratchpad": "Scratchpads",
+      "workspace": "Workspace"
+    },
+    "actions": {
+      "open": "Choose…",
+      "title": "Choose an action",
+      "search": "Search actions",
+      "count": "{count} actions",
+      "countOne": "1 action",
+      "empty": "No action matches that search.",
+      "loading": "Loading the actions from Umbriel…",
+      "hint": "Enter picks the highlighted action · arrow buttons move · Escape goes back",
+      "up": "Previous action",
+      "down": "Next action",
+      "manual": "Type it myself",
+      "manualHint": "Type the name and its arguments in the field.",
+      "back": "Back to the form",
+      "retry": "Retry",
+      "error": {
+        "title": "The actions from Umbriel could not be read",
+        "backend": "Umbriel did not answer when asked for its actions",
+        "parse": "Umbriel answered, but no action could be read from the help"
+      }
+    },
+    "apps": {
+      "open": "Choose…",
+      "title": "Apps — {field}",
+      "search": "Search app or command",
+      "count": "{count} apps",
+      "countOne": "1 app",
+      "empty": "No apps found.",
+      "loading": "Reading installed apps…",
+      "hint": "Enter in the search picks the highlighted app; the field remains editable.",
+      "up": "Up",
+      "down": "Down",
+      "back": "Back",
+      "retry": "Retry",
+      "error": {
+        "title": "Could not read installed apps",
+        "backend": "No application directories are readable."
+      }
+    },
+    "lang": "en",
+    "control": {
+      "choose": "Choose…",
+      "none": "(none)"
+    },
+    "noResults": "No item matches the search."
+  },
+  "presets": {
+    "title": "Presets",
+    "open": "Presets",
+    "openHint": "Noctalia presets: apply, diff, save the current config",
+    "back": "Back home",
+    "refresh": "Reload the preset list",
+    "retry": "Retry",
+    "list": "AVAILABLE PRESETS",
+    "empty": "No presets. The backend did not ship `b3l0w` and you have not saved one yet.",
+    "count": "{count} presets",
+    "countOne": "{count} preset",
+    "keys": "{count} keys",
+    "updated": "updated {date}",
+    "immutable": "immutable",
+    "kind": {
+      "shipped": "shipped",
+      "user": "user"
+    },
+    "apply": "Apply",
+    "applyAsk": "Apply this preset:",
+    "applyReplace": "Replace everything",
+    "applyKeep": "Keep my overrides",
+    "applyKeepHint": "Keeps the keys you changed since the last preset applied",
+    "save": "Save current",
+    "saveHint": "Name for a copy of the current config (no secrets)",
+    "delete": "Delete",
+    "deleteAsk": "Delete preset {id}?",
+    "deleteConfirm": "Delete for real",
+    "cancel": "Cancel",
+    "applied": "Applied {id}",
+    "appliedOverrides": "Applied {id} keeping overrides",
+    "diffTitle": "CHANGES",
+    "diffSummary": "{total} keys change · {added} new · {removed} lost",
+    "diffNone": "The current config already matches this preset.",
+    "diffEmpty": "Pick a preset",
+    "loading": "Reading presets",
+    "loadingDesc": "Listing shipped and user presets",
+    "pick": "Pick a preset from the list to see its changes",
+    "error": {
+      "title": "Could not read the presets",
+      "nameEmpty": "Give the preset a name",
+      "nameInvalid": "The name needs at least one letter or number",
+      "nameLong": "The name is too long (40 characters max)",
+      "id": "Invalid preset id",
+      "shipped": "The shipped preset is not available: the plugin could not install it",
+      "shippedDelete": "A shipped preset cannot be deleted",
+      "list": "Could not list the presets",
+      "show": "Could not read the preset",
+      "export": "Could not read the current config for the diff",
+      "apply": "Could not apply the preset",
+      "save": "Could not save the preset",
+      "delete": "Could not delete the preset"
+    },
+    "diffMore": "+{count} more keys (not listed)",
+    "diffPending": "Computing changes…"
+  },
+  "trial": {
+    "keep": "Keep",
+    "kind": {
+      "structure": "structure",
+      "keybinds": "shortcuts"
+    },
+    "label": "Trial: {kind} · {target} · {seconds} s left",
+    "revert": "Go back"
+  },
+  "backups": {
+    "back": "Back home",
+    "cancel": "Cancel",
+    "count": "{count} backups",
+    "countOne": "{count} backup",
+    "empty": "No backups yet. The backend writes one before it changes your settings.",
+    "error": {
+      "title": "Could not read the backups",
+      "list": "Could not list the backups",
+      "id": "Invalid backup id"
+    },
+    "files": "{count} files",
+    "filesOne": "{count} file",
+    "filesTitle": "FILES AND TARGETS",
+    "list": "AVAILABLE BACKUPS",
+    "loading": "Reading backups",
+    "loadingDesc": "Listing the backups the backend keeps",
+    "noFiles": "This backup does not record any file.",
+    "open": "Backups",
+    "openHint": "Restore a backup of your settings",
+    "pick": "Pick a backup from the list to see its files",
+    "preBackup": "Previous state saved as {id}",
+    "refresh": "Reload the backup list",
+    "restore": "Restore",
+    "restoreAsk": "A backup of the current state is saved before restoring.",
+    "restoreConfirm": "Restore for real",
+    "restored": "Restored {id}",
+    "retry": "Retry",
+    "targets": "{count} targets",
+    "targetsOne": "{count} target",
+    "title": "Backups",
+    "undoHint": "Go back to Backups to undo this restore.",
+    "filesMore": "+{count} more files or targets"
+  },
+  "store": {
+    "title": "b3l0w Store",
+    "open": "Store",
+    "openHint": "Browse and install apps, plugins, services and system packages",
+    "back": "Back home",
+    "refresh": "Reload the catalog",
+    "retry": "Retry",
+    "loading": "Reading the catalog",
+    "loadingDesc": "Loading the b3l0w store catalog",
+    "list": "CATALOG",
+    "description": "DESCRIPTION",
+    "error": {
+      "title": "Could not read the store",
+      "list": "Could not read the catalog",
+      "backend": "The b3l0w backend is not available",
+      "name": "Invalid item name",
+      "kind": "This category is not installed from the store"
+    },
+    "tab": {
+      "apps": "Apps",
+      "plugins": "Plugins",
+      "services": "Services",
+      "system": "System"
+    },
+    "search": "Search the catalog",
+    "count": "{count} items",
+    "countOne": "{count} item",
+    "empty": "Nothing in this category yet.",
+    "noResults": "No item matches the search.",
+    "pick": "Pick an item from the list to see its details",
+    "install": "Install",
+    "uninstall": "Uninstall",
+    "installAsk": "Install {name}? The backend runs the install after this confirmation.",
+    "uninstallAsk": "Uninstall {name}? The backend removes it after this confirmation.",
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "terminal": "Open in terminal",
+    "terminalHint": "Needs sudo/TTY: opens in kitty, the panel never runs sudo",
+    "terminalOpened": "Opened {name} in the terminal",
+    "running": "Working...",
+    "installedOk": "Installed {name}",
+    "uninstalledOk": "Uninstalled {name}",
+    "state": {
+      "installed": "Installed",
+      "available": "Available",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "profile": "Profile"
+    },
+    "version": "v{version}",
+    "needsSudo": "Needs sudo",
+    "noDescription": "No description.",
+    "detail": "DETAILS",
+    "chip": {
+      "update": "Update available",
+      "catalogBehind": "Catalog behind"
+    },
+    "versionCatalog": "catalog v{version}",
+    "versionInstalled": "installed v{version}"
+  },
+  "updates": {
+    "title": "Updates",
+    "open": "Updates",
+    "openHint": "Check available updates, status, doctor and channel",
+    "close": "Close updates",
+    "refresh": "Reload",
+    "retry": "Retry",
+    "cancel": "Cancel",
+    "loading": "Checking updates",
+    "loadingDesc": "Talking to the b3l0w backend",
+    "tab": {
+      "check": "Available",
+      "status": "Status",
+      "doctor": "Doctor",
+      "channel": "Channel"
+    },
+    "availableCount": "{count} updates",
+    "check": {
+      "none": "Everything is up to date."
+    },
+    "status": {
+      "empty": "The backend did not report a status.",
+      "repo": "Repo packages",
+      "aur": "AUR packages",
+      "updater": "Updater",
+      "available": "Updates available",
+      "plugins": "Plugins",
+      "pluginsValue": "{updates} of {total} with update"
+    },
+    "doctor": {
+      "empty": "The backend did not report any check.",
+      "summary": "{ok} ok, {fail} failed"
+    },
+    "channel": {
+      "current": "Current channel",
+      "unknown": "Unknown"
+    },
+    "channelStable": "Stable",
+    "channelEdge": "Edge",
+    "channelAsk": "Switch the update channel to {channel}?",
+    "channelConfirm": "Switch channel",
+    "upgrade": "Upgrade",
+    "upgradeHint": "Needs sudo/TTY: opens in the terminal",
+    "hint": "The panel never runs sudo",
+    "running": "Working...",
+    "error": {
+      "title": "Could not read the updates",
+      "action": "The update command failed",
+      "channel": "Invalid channel",
+      "upgrade": "Could not open the terminal"
+    },
+    "item": {
+      "count": "{count} packages"
+    },
+    "kind": {
+      "system": "system",
+      "desktop": "desktop"
+    },
+    "common": {
+      "yes": "Yes",
+      "no": "No"
+    },
+    "upgradeNone": "No updates available"
+  },
+  "noctalia": {
+    "open": "Noctalia advanced",
+    "openHint": "Settings that Noctalia's own panel does not expose",
+    "title": "Noctalia advanced",
+    "back": "Back",
+    "refresh": "Reload values",
+    "retry": "Try again",
+    "loading": "Reading Noctalia's config…",
+    "loadingDesc": "The backend reads the effective config and your user templates.",
+    "revert": "Undo this change",
+    "listHint": "Comma separated",
+    "empty": {
+      "templates": "No user templates found in this config."
+    },
+    "section": {
+      "templates": "User templates",
+      "backdrop": "Backdrop",
+      "brightness": "Screen and brightness",
+      "shell": "Advanced shell"
+    },
+    "key": {
+      "backdrop": {
+        "enabled": "Enabled",
+        "blur": "Blur intensity",
+        "tint": "Tint intensity"
+      },
+      "brightness": {
+        "ignore": "Ignored screens (MMD)"
+      },
+      "shell": {
+        "mipmaps": "Disable mipmaps",
+        "gl": "Shared GL context",
+        "wizard": "Setup wizard"
+      },
+      "bar": {
+        "order": "Bar order"
+      }
+    },
+    "tpl": {
+      "enabled": "Enabled",
+      "inputPath": "Input path",
+      "outputPath": "Output path",
+      "outputPathDynamic": "Dynamic output path",
+      "modeDark": "Input path (dark)",
+      "modeLight": "Input path (light)",
+      "count": "{count} editable fields"
+    },
+    "note": {
+      "plantillas": "Your templates are edited one key at a time. Keys Noctalia does not know are kept as they are. Built-in and community templates live in Noctalia's own panel.",
+      "backdrop": "Read only: Noctalia 5.7.0 only applies [backdrop] on Niri (measured). On Umbriel these values are inert, so they are shown but not edited.",
+      "brightness": "DDC/CI, minimum brightness and monitor sync live in Noctalia's own Services panel.",
+      "shell": "These flags change how the shell renders. Each one asks for confirmation before it is written."
+    },
+    "native": {
+      "open": "Open in Noctalia",
+      "openHint": "Opens Noctalia's own settings section"
+    },
+    "confirm": {
+      "text": "{key} changes how the shell renders. Apply it?",
+      "ok": "Apply",
+      "cancel": "Cancel"
+    },
+    "error": {
+      "title": "Could not read Noctalia's config",
+      "backend": "The b3l0w backend is not available",
+      "read": "The backend could not read the config",
+      "key": "That key is not part of this page",
+      "confirm": "This key needs an explicit confirmation",
+      "encode": "The value could not be encoded",
+      "barOrder": "Unknown bar: \"{name}\". Use bar, top, bottom, left or right."
+    }
+  },
+  "network": {
+    "title": "Network",
+    "back": "Back",
+    "refresh": "Refresh the network state",
+    "retry": "Try again",
+    "loading": "Reading the network state…",
+    "loadingDesc": "The service is asking nmcli, bluetoothctl and rfkill.",
+    "tab": {
+      "wifi": "Wifi",
+      "bluetooth": "Bluetooth",
+      "firewall": "Firewall"
+    },
+    "wifi": {
+      "title": "Wifi",
+      "open": "Open",
+      "active": "Active",
+      "connect": "Connect",
+      "disconnect": "Disconnect",
+      "scan": "Scan",
+      "device": "Device: {device}",
+      "empty": "No network visible. Press Scan to look again.",
+      "passwordLabel": "Password",
+      "passwordHint": "The password is masked and sent once; it never reaches the log or the command line. Press Enter or the Connect button.",
+      "passwordPlaceholder": "Network password",
+      "cancel": "Cancel"
+    },
+    "bt": {
+      "title": "Bluetooth",
+      "connect": "Connect",
+      "disconnect": "Disconnect",
+      "pair": "Pair",
+      "forget": "Forget",
+      "scan": "Scan",
+      "empty": "No device visible. Press Scan to look again.",
+      "blocked": "The radio is blocked by rfkill ({id}). Unblock it from the system.",
+      "connected": "Connected"
+    },
+    "firewall": {
+      "title": "Firewall",
+      "note": "The state is read with systemctl (it does not need root). Reading the rules and changing them need root, so they open in a terminal.",
+      "terminalHint": "Opens a terminal with the ufw command",
+      "boot": {
+        "yes": "Enabled at boot",
+        "no": "Disabled at boot"
+      },
+      "state": {
+        "active": "Active",
+        "inactive": "Inactive",
+        "unknown": "Unknown"
+      },
+      "verb": {
+        "status": "Status in a terminal",
+        "enable": "Enable in a terminal",
+        "disable": "Disable in a terminal"
+      },
+      "opened": "The terminal opened with the ufw command"
+    },
+    "error": {
+      "title": "The network state could not be read",
+      "ssid": "That network name is not valid",
+      "password": "That password is not valid",
+      "write": "The password file could not be written",
+      "connect": "The connection could not be made",
+      "disconnect": "The network could not be disconnected",
+      "device": "That network device is not valid",
+      "address": "That bluetooth address is not valid",
+      "bt": "The bluetooth action failed",
+      "verb": "That firewall action is not allowed",
+      "terminal": "No terminal was found on this system",
+      "passwordEmpty": "Enter the password to connect."
+    }
+  },
+  "audio": {
+    "title": "Audio",
+    "back": "Back",
+    "refresh": "Refresh the audio state",
+    "retry": "Try again",
+    "loading": "Reading the audio state…",
+    "loadingDesc": "The service is asking wpctl, pactl and easyeffects.",
+    "tab": {
+      "devices": "Devices",
+      "codecs": "Codecs",
+      "easyeffects": "EasyEffects"
+    },
+    "devices": {
+      "sinks": "Outputs",
+      "sources": "Inputs",
+      "cards": "Hardware",
+      "default": "Default",
+      "muted": "Muted",
+      "volume": "{value}%",
+      "down": "-5%",
+      "up": "+5%",
+      "unmute": "Unmute",
+      "mute": "Mute",
+      "setDefault": "Set as default",
+      "empty": "Nothing to show. Press Refresh to read it again."
+    },
+    "codecs": {
+      "title": "Active formats",
+      "note": "The format and the sample rate come from pactl: they are the values in use right now.",
+      "empty": "No device with an active format.",
+      "bt": "Bluetooth codec",
+      "btNone": "There is no bluetooth audio device connected, so there is no codec to show.",
+      "wp": "WirePlumber codec preference",
+      "wpValue": "{value} (in {file})",
+      "wpNone": "No explicit preference: WirePlumber uses its default.",
+      "wpPath": "Config: {path}",
+      "wpReadOnly": "Read only. Changing it needs editing that file and restarting WirePlumber: this panel never writes it."
+    },
+    "ee": {
+      "title": "EasyEffects",
+      "state": {
+        "on": "Running",
+        "off": "Not running"
+      },
+      "hint": "EasyEffects is not running: its filters are not in the audio graph. Open EasyEffects to load a preset.",
+      "loaded": "Loaded preset — input: {input}, output: {output}",
+      "bypass": {
+        "on": "Enabled",
+        "off": "Disabled",
+        "unknown": "Unknown"
+      },
+      "bypassToggle": "Toggle",
+      "output": "Output presets",
+      "input": "Input presets",
+      "load": "Load",
+      "applied": "EasyEffects updated",
+      "bypassLabel": "Global bypass",
+      "disabledHint": "Turn on EasyEffects"
+    },
+    "applied": "Applied",
+    "error": {
+      "title": "The audio state could not be read",
+      "device": "That audio device is not valid",
+      "volume": "That volume is not valid",
+      "op": "That audio action is not allowed",
+      "apply": "The change could not be applied",
+      "preset": "That preset could not be loaded",
+      "bypass": "The bypass could not be changed",
+      "inactive": "EasyEffects is not running: open it first"
+    },
+    "codec": {
+      "state": {
+        "running": "In use",
+        "idle": "Idle",
+        "suspended": "Suspended",
+        "unknown": "No state",
+        "other": "Other"
+      }
+    }
+  },
+  "tailscale": {
+    "title": "Tailscale",
+    "back": "Back",
+    "refresh": "Read Tailscale state",
+    "retry": "Retry",
+    "loading": "Reading Tailscale…",
+    "loadingDesc": "Runs tailscale status --json",
+    "state": {
+      "title": "This device",
+      "backend": "Backend state",
+      "running": "Connected",
+      "stopped": "Disconnected",
+      "needsLogin": "Needs login",
+      "needsMachineAuth": "Needs machine auth",
+      "starting": "Starting",
+      "noState": "No state",
+      "other": "Unknown",
+      "version": "Version",
+      "hostname": "Hostname",
+      "ip": "Tailscale IPs",
+      "tailnet": "Tailnet",
+      "dnsName": "DNS name",
+      "magicDns": "MagicDNS",
+      "keyExpiry": "Key expiry",
+      "keyExpirySoon": "Expires in {days} days",
+      "keyExpired": "The node key has expired",
+      "health": "Health",
+      "copyIp": "Copy IP"
+    },
+    "action": {
+      "connect": "Connect",
+      "disconnect": "Disconnect",
+      "terminal": "Open in terminal",
+      "terminalHint": "Runs tailscale up/down in a terminal (needed when the command asks for root)",
+      "login": "Log in from a terminal",
+      "loginHint": "Opens tailscale up in a terminal to complete the login with the AuthURL",
+      "netcheck": "Analyze network",
+      "netcheckHint": "Runs tailscale netcheck (UDP, IPv4/IPv6, DERP)",
+      "confirm": "Confirm",
+      "cancel": "Cancel",
+      "downConfirm": "This cuts remote access and SSH. Disconnect anyway?"
+    },
+    "authPending": "Login pending: open a terminal to complete it with the AuthURL.",
+    "rootNote": "Connect/disconnect asks for root on this machine: use \"Open in terminal\".",
+    "nodes": {
+      "title": "Nodes",
+      "empty": "No peers in this tailnet.",
+      "online": "Online",
+      "offline": "Offline",
+      "lastSeen": "Last seen {time}",
+      "count": "{online} online · {total} total",
+      "copyIp": "Copy IP",
+      "copyDns": "Copy DNS name",
+      "route": "Route"
+    },
+    "opened": "Terminal opened",
+    "error": {
+      "title": "Tailscale could not be read",
+      "missing": "The tailscale binary is not installed.",
+      "read": "tailscale status --json did not return valid JSON.",
+      "action": "The Tailscale action failed.",
+      "root": "Tailscale asks for root; use \"Open in terminal\".",
+      "terminal": "kitty is not installed: cannot open a terminal.",
+      "prefs": "tailscale get did not return preferences.",
+      "pref": "That Tailscale preference is not allowed.",
+      "target": "Invalid ping target.",
+      "netcheck": "tailscale netcheck did not return data.",
+      "ping": "The Tailscale ping failed.",
+      "serve": "tailscale serve/funnel status could not be read.",
+      "operator": "Tailscale operator is not enabled for this user: the action was not run.",
+      "serveArgs": "Invalid Serve/Funnel port or target (loopback HTTP only).",
+      "confirm": "Confirmation required before exposing with Funnel.",
+      "serveAction": "The Serve/Funnel action failed."
+    },
+    "copied": "Copied",
+    "yes": "Yes",
+    "no": "No",
+    "prefs": {
+      "title": "Preferences for this node",
+      "empty": "No preferences: tailscale get returned no data.",
+      "acceptDns": "Accept DNS",
+      "acceptRoutes": "Accept routes",
+      "advertiseExitNode": "Advertise as exit node",
+      "ssh": "SSH server",
+      "shieldsUp": "Shields up",
+      "autoUpdate": "Auto update",
+      "updateCheck": "Check for updates",
+      "exitNodeAllowLanAccess": "Allow LAN access with exit node",
+      "exitNode": "Exit node",
+      "exitNodeNone": "None",
+      "noExitNodes": "No exit nodes available",
+      "hostname": "Hostname",
+      "hostnameHint": "Empty = OS default",
+      "hostnameNote": "Letters, digits and hyphens; applied on Enter.",
+      "operator": "Operator",
+      "operatorNone": "No operator (asks root)",
+      "operatorEnabled": "Enabled",
+      "operatorOther": "Another user: {user}"
+    },
+    "operator": {
+      "title": "Unlock Tailscale (operator)",
+      "desc": "Writes need root until your user is the operator. Copy the command or open a terminal and run it there; the panel never runs it.",
+      "copy": "Copy command",
+      "terminal": "Open terminal",
+      "terminalHint": "Opens kitty with the operator command (asks for your password)"
+    },
+    "netcheck": {
+      "title": "Network check",
+      "udp": "UDP",
+      "ipv4": "IPv4",
+      "ipv6": "IPv6",
+      "upnp": "UPnP",
+      "mapping": "Mapping varies by destination",
+      "derp": "Nearest DERP"
+    },
+    "ping": {
+      "ping": "Ping",
+      "button": "Ping {target}",
+      "ok": "Ping OK",
+      "failed": "Ping failed"
+    },
+    "serve": {
+      "title": "Serve / Funnel",
+      "readOnly": "Read only: configure Serve/Funnel from a terminal.",
+      "refresh": "Refresh",
+      "refreshHint": "Runs tailscale serve status --json and tailscale funnel status",
+      "empty": "Nothing configured",
+      "funnel": "Public Funnel",
+      "editable": "Operator enabled: add or turn off ports (loopback only).",
+      "kindServe": "Serve (tailnet)",
+      "kindFunnel": "Funnel (Internet)",
+      "portPlaceholder": "Public HTTPS port",
+      "localPlaceholder": "Local port (127.0.0.1)",
+      "add": "Add",
+      "addHint": "Runs tailscale serve|funnel --bg --https=<port> http://127.0.0.1:<local>",
+      "riskNote": "Only HTTP loopback targets are allowed. Funnel exposes the service to the Internet.",
+      "confirmServe": "Add :{port} -> {target} for the tailnet?",
+      "confirmFunnel": "Expose :{port} -> {target} to the Internet with Funnel?",
+      "off": "Turn off",
+      "offHint": "Turn off port {port}",
+      "offConfirm": "Turn off {kind} on :{port}? The rest of the config stays."
+    },
+    "adv": {
+      "title": "Advanced (connectivity)",
+      "advertiseRoutes": "Advertise routes (CIDR)",
+      "netfilterMode": "Netfilter mode",
+      "snatSubnetRoutes": "SNAT subnet routes",
+      "statefulFiltering": "Stateful filtering",
+      "routesPlaceholder": "10.0.0.0/8,192.168.0.0/24",
+      "routesHint": "Comma-separated IPv4 CIDRs; empty stops advertising routes.",
+      "apply": "Apply",
+      "risk": "These flags can change routing or connectivity for the whole node.",
+      "confirm": "Apply {key} = {value}? It can affect connectivity.",
+      "operatorNeeded": "Enable operator to edit advanced preferences."
+    }
+  },
+  "sunshine": {
+    "title": "Sunshine",
+    "back": "Back",
+    "refresh": "Read Sunshine state",
+    "retry": "Retry",
+    "loading": "Reading Sunshine…",
+    "loadingDesc": "Runs systemctl --user is-active sunshine and sunshine --version",
+    "service": {
+      "title": "Service",
+      "active": "Active",
+      "inactive": "Inactive",
+      "unknown": "Unknown",
+      "version": "Version",
+      "start": "Start",
+      "stop": "Stop",
+      "startHint": "Starts the user service: systemctl --user start sunshine",
+      "stopHint": "Stops the user service: systemctl --user stop sunshine",
+      "note": "Start/stop use the user service (no root).",
+      "restart": "Restart",
+      "restartHint": "Restarts the user service: systemctl --user restart sunshine",
+      "failedHint": "If the unit is failed, check start-up logs in a terminal."
+    },
+    "config": {
+      "title": "Configuration",
+      "readOnly": "Read only: sunshine.conf is shown but never edited from this panel.",
+      "capture": "Capture",
+      "encoder": "Encoder",
+      "outputName": "Output",
+      "sunshineName": "Host name",
+      "empty": "No sunshine.conf found for this user.",
+      "editable": "Edits sunshine.conf line by line, keeping comments, order and unknown keys. Saves a backup and restarts the service.",
+      "restartNote": "Every change restarts the user service; if it fails, the previous file is restored.",
+      "backup": "Last backup: {path}",
+      "port": "Port",
+      "originWebUi": "Web UI origin",
+      "addressFamily": "Address family",
+      "minLogLevel": "Minimum log level",
+      "locale": "Locale",
+      "streamAudio": "Stream audio",
+      "controller": "Controller input",
+      "keyboard": "Keyboard input",
+      "mouse": "Mouse input",
+      "upnp": "UPnP",
+      "systemTray": "System tray",
+      "hintCapture": "kms requires cap_sys_admin; wlr is the measured mode on Wayland/Niri",
+      "hintOutputName": "Letters, digits, dots, underscores and hyphens",
+      "hintPort": "1029-65514; changing it moves the web manager port and needs a restart",
+      "hintOrigin": "wan exposes the web manager to the internet",
+      "hintUpnp": "enabled asks the router to open ports",
+      "audioSink": "Audio sink",
+      "hintAudioSink": "PipeWire/PulseAudio sink name (empty = default)"
+    },
+    "apps": {
+      "title": "Apps",
+      "empty": "No apps defined in apps.json.",
+      "noCommand": "No command",
+      "add": "Add application",
+      "edit": "Edit",
+      "delete": "Delete",
+      "deleteAsk": "Delete this application? A backup is kept before writing.",
+      "deleteConfirm": "Delete",
+      "cancel": "Cancel",
+      "save": "Save",
+      "backup": "Last backup: {path}",
+      "formAdd": "Add application",
+      "formEdit": "Edit application",
+      "prepDo": "Command to run",
+      "prepUndo": "Undo command",
+      "prepAdd": "Add prep-cmd",
+      "prepRemove": "Remove",
+      "field": {
+        "name": "Name",
+        "cmd": "Command",
+        "workingDir": "Working directory",
+        "imagePath": "Image path",
+        "detached": "Detached commands (one per line)",
+        "detachedHint": "One launch command per line",
+        "prepCmd": "Prep commands",
+        "autoDetach": "Auto detach",
+        "waitAll": "Wait for all",
+        "exitTimeout": "Exit timeout (seconds)",
+        "excludeGlobalPrepCmd": "Exclude global prep-cmd"
+      },
+      "error": {
+        "required": "Name is required.",
+        "length": "Name is too long (max 64).",
+        "newline": "No line breaks allowed here.",
+        "duplicate": "Another application already uses that name.",
+        "value": "Invalid value.",
+        "int": "Enter an integer.",
+        "range": "Out of range.",
+        "bool": "Invalid toggle value.",
+        "prep": "Prep commands must be a list of do/undo rows."
+      }
+    },
+    "logs": {
+      "title": "Logs",
+      "refresh": "Refresh logs",
+      "refreshHint": "Reads the last lines of ~/.config/sunshine/sunshine.log",
+      "count": "Showing {shown} of {total} lines",
+      "empty": "No log lines to show."
+    },
+    "manager": {
+      "open": "Open web manager",
+      "openHint": "Opens https://localhost:47990 in the browser (accept the self-signed certificate)",
+      "url": "https://localhost:47990"
+    },
+    "action": {
+      "terminal": "Open in terminal",
+      "terminalHint": "Runs systemctl --user start sunshine in a terminal"
+    },
+    "result": {
+      "opened": "Browser opened",
+      "started": "Service started",
+      "stopped": "Service stopped",
+      "terminal": "Terminal opened",
+      "restart": "Service restarted",
+      "restarted": "Service restarted",
+      "confSet": "Configuration saved and service restarted",
+      "appAdded": "Application added and service restarted",
+      "appSaved": "Application saved and service restarted",
+      "appDeleted": "Application deleted and service restarted"
+    },
+    "error": {
+      "title": "Sunshine could not be read",
+      "action": "The Sunshine action failed.",
+      "terminal": "kitty is not installed: cannot open a terminal.",
+      "value": "That value is not valid for this Sunshine option.",
+      "restart": "The service did not come back: the previous sunshine.conf was restored.",
+      "write": "Could not write sunshine.conf; nothing changed.",
+      "conf": "sunshine.conf could not be read.",
+      "apps": "apps.json could not be read or is not valid JSON.",
+      "appInvalid": "The application has invalid fields.",
+      "appDuplicate": "Another application already uses that name.",
+      "appIndex": "Application index is out of range.",
+      "logs": "sunshine.log could not be read."
+    },
+    "confirm": {
+      "stop": "Stop the Sunshine service? Active streams will be cut.",
+      "restart": "Restart the Sunshine service? Active streams will be cut.",
+      "yes": "Confirm",
+      "no": "Cancel"
+    },
+    "access": {
+      "title": "Access",
+      "selfSigned": "The web manager uses a self-signed certificate on https://localhost:47990: accept the browser warning.",
+      "pairing": "Approve Moonlight clients (PIN) from the web manager; pairing and credentials are never handled from this panel."
+    }
+  }
+}

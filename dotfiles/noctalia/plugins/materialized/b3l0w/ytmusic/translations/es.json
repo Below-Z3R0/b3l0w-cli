@@ -1,0 +1,98 @@
+{
+  "panel": {
+    "discover": {
+      "hint": "Elegí un punto de partida"
+    },
+    "empty": "Todavía no hay nada",
+    "library": {
+      "hint": "Las playlists, canciones, álbum y artistas que guardes aparecerán acá.",
+      "title": "Tu biblioteca está vacía"
+    },
+    "loading": "Cargando…",
+    "more": "Cargar más",
+    "nothing_playing": "Nada sonando",
+    "page": "página {page}/{pages} · {total} canciones",
+    "pause": "Pausa",
+    "play": "Reproducir",
+    "queue_empty": "La cola está vacía",
+    "queue_page": "cola {page}/{pages} · {total} canciones",
+    "refresh": "Actualizar",
+    "results": "Resultados de «{query}» · {count}",
+    "retry": "Reintentar",
+    "search_action": "Buscar",
+    "search_placeholder": "Buscar canciones…",
+    "setting": {
+      "animations": {
+        "label": "Animaciones",
+        "off": "Desactivado",
+        "on": "Activado"
+      },
+      "covers": {
+        "label": "Descargar carátulas",
+        "off": "No",
+        "on": "Sí"
+      },
+      "mode": "Modo del panel",
+      "region": {
+        "auto": "Automática",
+        "label": "Región"
+      }
+    },
+    "settings": "Ajustes",
+    "shuffle": "Mezclar la cola",
+    "stop": "Parar",
+    "tab": {
+      "charts": "Rankings",
+      "discover": "Descubrir",
+      "home": "Inicio",
+      "library": "Biblioteca",
+      "offline": "Sin conexión",
+      "queue": "Cola",
+      "search": "Buscar",
+      "settings": "Ajustes"
+    }
+  },
+  "plugin": {
+    "description": "YouTube Music real: inicio, rankings, búsqueda y autoplay infinito desde innertube, reproducido con mpv."
+  },
+  "settings": {
+    "animations": {
+      "desc": "Fundido y escalonado al cambiar de pantalla.",
+      "label": "Animaciones"
+    },
+    "covers": {
+      "desc": "Descarga las carátulas para que las filas muestren miniaturas reales en vez de placeholders.",
+      "label": "Bajar portadas"
+    },
+    "density": {
+      "comfortable": "Amplia",
+      "compact": "Compacta",
+      "cozy": "Cómoda",
+      "desc": "Alto de fila y cuántas entran por página.",
+      "label": "Densidad"
+    },
+    "glyph": {
+      "desc": "Glyph que se usa en la barra.",
+      "label": "Icono de la barra"
+    },
+    "panel_mode": {
+      "compact": "Compacto (anclado)",
+      "desc": "Panel compacto anclado o grande flotante.",
+      "float": "Grande (flotante)",
+      "full": "Pantalla completa (sidebar + reproductor)",
+      "label": "Estilo del panel"
+    },
+    "region": {
+      "desc": "País de dos letras para la página de rankings. Vacío = la región que YouTube elige según tu conexión.",
+      "label": "Región de rankings"
+    },
+    "show_label": {
+      "desc": "Muestra el título de lo que suena al lado del icono.",
+      "label": "Mostrar texto en la barra"
+    }
+  },
+  "widget": {
+    "paused": "en pausa",
+    "stopped": "parado"
+  }
+}

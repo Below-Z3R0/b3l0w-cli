@@ -1,0 +1,363 @@
+id = "b3l0w/wallpaper"
+name = "b3l0w Wallpaper"
+version = "0.5.0"
+plugin_api = 56
+author = "b3l0w"
+license = "MIT"
+icon = "movie"
+description = "One wallpaper manager: Steam Workshop (Wallpaper Engine), local images and videos, and Wallhaven search — with palette sync, timed cycling and GPU-load rejection"
+dependencies = ["linux-wallpaperengine", "mpvpaper", "pkill", "setsid", "ffmpeg"]
+tags = ["wallpaper", "desktop", "theming"]
+
+# ── Familia: densidad y forma del panel ──────────────────────────────────
+# `panel_mode` elige la entrada que abre el widget: `panel` (compacto, escalera
+# de anchos) o `float` (ventana flotante de 1500x820). Cambiarlo aplica a la
+# próxima apertura: el host no redimensiona un panel abierto.
+
+[[setting]]
+key = "panel_mode"
+type = "select"
+label_key = "settings.panel_mode.label"
+description_key = "settings.panel_mode.description"
+default = "compact"
+options = [
+  { value = "compact", label_key = "settings.panel_mode.compact" },
+  { value = "float", label_key = "settings.panel_mode.float" }
+]
+
+[[setting]]
+key = "density"
+type = "select"
+label_key = "settings.density.label"
+description_key = "settings.density.description"
+default = "cozy"
+options = [
+  { value = "compact", label_key = "settings.density.compact" },
+  { value = "cozy", label_key = "settings.density.cozy" },
+  { value = "comfortable", label_key = "settings.density.comfortable" }
+]
+
+[[setting]]
+key = "show_label"
+type = "bool"
+label_key = "settings.show_label.label"
+description_key = "settings.show_label.description"
+default = true
+
+# En `minimal` el header completo (título + subtítulo) no existe: queda una
+# fila con la fuente y los iconos. Este ajuste lo vuelve a mostrar.
+[[setting]]
+key = "show_header"
+type = "bool"
+label_key = "settings.show_header.label"
+description_key = "settings.show_header.description"
+default = false
+
+# ── Catálogo ─────────────────────────────────────────────────────────────
+
+# 0 = automático: las columnas salen del ancho real del panel y de una tarjeta
+# objetivo de 240 px (o del ancho fijado en Disposición). Un valor 2..8 es un
+# override manual.
+[[setting]]
+key = "grid_columns"
+type = "int"
+label_key = "settings.grid_columns.label"
+description_key = "settings.grid_columns.description"
+default = 0
+min = 0
+max = 8
+
+[[setting]]
+key = "default_view"
+type = "select"
+label_key = "settings.default_view.label"
+description_key = "settings.default_view.description"
+default = "carousel"
+options = [
+  { value = "carousel", label_key = "settings.default_view.options.carousel" },
+  { value = "grid", label_key = "settings.default_view.options.grid" }
+]
+
+[[setting]]
+key = "images_dir"
+type = "folder"
+label_key = "settings.images_dir.label"
+description_key = "settings.images_dir.description"
+default = "~/Pictures/Wallpapers"
+
+[[setting]]
+key = "videos_dir"
+type = "folder"
+label_key = "settings.videos_dir.label"
+description_key = "settings.videos_dir.description"
+default = "~/Videos"
+
+[[setting]]
+key = "scan_depth"
+type = "int"
+label_key = "settings.scan_depth.label"
+description_key = "settings.scan_depth.description"
+default = 2
+min = 0
+max = 5
+
+[[setting]]
+key = "video_loop"
+type = "bool"
+label_key = "settings.video_loop.label"
+description_key = "settings.video_loop.description"
+default = true
+
+[[setting]]
+key = "video_mute"
+type = "bool"
+label_key = "settings.video_mute.label"
+description_key = "settings.video_mute.description"
+default = true
+
+[[setting]]
+key = "video_hwdec"
+type = "bool"
+label_key = "settings.video_hwdec.label"
+description_key = "settings.video_hwdec.description"
+default = true
+
+[[setting]]
+key = "video_options"
+type = "string"
+label_key = "settings.video_options.label"
+description_key = "settings.video_options.description"
+default = ""
+
+# FPS con los que arranca el motor. 60 fps en un iGPU sube temperatura y uso
+# para poca diferencia visual; cada wallpaper puede pisarlo en Opciones.
+[[setting]]
+key = "engine_fps"
+type = "int"
+label_key = "settings.engine_fps.label"
+description_key = "settings.engine_fps.description"
+default = 30
+min = 15
+max = 60
+
+[[setting]]
+key = "download_dir"
+type = "folder"
+label_key = "settings.download_dir.label"
+description_key = "settings.download_dir.description"
+default = ""
+
+# ── Wallhaven ────────────────────────────────────────────────────────────
+
+# Credencial: `secret = true` la deja afuera de `noctalia config export`.
+# Sin clave la búsqueda sólo devuelve SFW.
+[[setting]]
+key = "wallhaven_api_key"
+type = "string"
+secret = true
+label_key = "settings.wallhaven_api_key.label"
+description_key = "settings.wallhaven_api_key.description"
+default = ""
+
+[[setting]]
+key = "wallhaven_max"
+type = "int"
+label_key = "settings.wallhaven_max.label"
+description_key = "settings.wallhaven_max.description"
+default = 1200
+min = 24
+max = 2400
+
+# ── Tema, GPU y debug ────────────────────────────────────────────────────
+
+# Una escena viva no es una imagen, así que Noctalia no puede derivar la paleta.
+# Con esto encendido, aplicar también fija un still (preview o frame con ffmpeg).
+[[setting]]
+key = "sync_colors"
+type = "bool"
+label_key = "settings.sync_colors.label"
+description_key = "settings.sync_colors.description"
+default = true
+
+# Medido, no adivinado: el wallpaper se bloquea cuando la GPU pasó al menos esta
+# parte de la ventana de muestreo fuera de RC6.
+[[setting]]
+key = "gpu_threshold"
+type = "int"
+label_key = "settings.gpu_threshold.label"
+description_key = "settings.gpu_threshold.description"
+default = 85
+min = 50
+max = 100
+
+[[setting]]
+key = "probe_warmup_ms"
+type = "int"
+label_key = "settings.probe_warmup_ms.label"
+description_key = "settings.probe_warmup_ms.description"
+default = 3000
+min = 500
+max = 15000
+
+[[setting]]
+key = "probe_sample_ms"
+type = "int"
+label_key = "settings.probe_sample_ms.label"
+description_key = "settings.probe_sample_ms.description"
+default = 4000
+min = 1000
+max = 20000
+
+# Apagar animaciones baja el uso de CPU en equipos modestos.
+[[setting]]
+key = "animations"
+type = "bool"
+label_key = "settings.animations.label"
+description_key = "settings.animations.description"
+default = true
+
+[[setting]]
+key = "debug"
+type = "bool"
+label_key = "settings.debug.label"
+description_key = "settings.debug.description"
+default = false
+
+# ── Entries ──────────────────────────────────────────────────────────────
+
+[[widget]]
+id = "widget"
+entry = "widget.luau"
+
+  # El host asigna `middle` a "abrir ajustes" y `right` a "menú": con "none"
+  # esos botones llegan a `onMiddleClick`/`onRightClick`.
+  [widget.actions]
+  middle = "none"
+  right = "none"
+
+# Compacto: superficie atada al contenido (carrusel bajo, grilla alta) con
+# tope de 920 px. La escalera va de 800 a 1900 cada 100 px; el escalón base
+# de 1500 es la entrada `panel` y las demás se ocultan en el launcher con
+# `shell.launcher.panels.ignored` (ver README).
+[[panel]]
+id = "panel_w800"
+entry = "panel_e800.luau"
+width = 800
+height = "content"
+max_height = 920
+placement = "attached"
+capture_keys = ["Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Return", "g", "f", "p", "j", "k", "h", "l"]
+
+[[panel]]
+id = "panel_w900"
+entry = "panel_e900.luau"
+width = 900
+height = "content"
+max_height = 920
+placement = "attached"
+capture_keys = ["Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Return", "g", "f", "p", "j", "k", "h", "l"]
+
+[[panel]]
+id = "panel_w1000"
+entry = "panel_e1000.luau"
+width = 1000
+height = "content"
+max_height = 920
+placement = "attached"
+capture_keys = ["Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Return", "g", "f", "p", "j", "k", "h", "l"]
+
+[[panel]]
+id = "panel_w1100"
+entry = "panel_e1100.luau"
+width = 1100
+height = "content"
+max_height = 920
+placement = "attached"
+capture_keys = ["Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Return", "g", "f", "p", "j", "k", "h", "l"]
+
+[[panel]]
+id = "panel_w1200"
+entry = "panel_e1200.luau"
+width = 1200
+height = "content"
+max_height = 920
+placement = "attached"
+capture_keys = ["Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Return", "g", "f", "p", "j", "k", "h", "l"]
+
+[[panel]]
+id = "panel_w1300"
+entry = "panel_e1300.luau"
+width = 1300
+height = "content"
+max_height = 920
+placement = "attached"
+capture_keys = ["Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Return", "g", "f", "p", "j", "k", "h", "l"]
+
+[[panel]]
+id = "panel_w1400"
+entry = "panel_e1400.luau"
+width = 1400
+height = "content"
+max_height = 920
+placement = "attached"
+capture_keys = ["Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Return", "g", "f", "p", "j", "k", "h", "l"]
+
+# Escalón base: la única entrada VISIBLE en el launcher.
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 1500
+height = "content"
+max_height = 920
+placement = "attached"
+capture_keys = ["Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Return", "g", "f", "p", "j", "k", "h", "l"]
+
+[[panel]]
+id = "panel_w1600"
+entry = "panel_e1600.luau"
+width = 1600
+height = "content"
+max_height = 920
+placement = "attached"
+capture_keys = ["Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Return", "g", "f", "p", "j", "k", "h", "l"]
+
+[[panel]]
+id = "panel_w1700"
+entry = "panel_e1700.luau"
+width = 1700
+height = "content"
+max_height = 920
+placement = "attached"
+capture_keys = ["Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Return", "g", "f", "p", "j", "k", "h", "l"]
+
+[[panel]]
+id = "panel_w1800"
+entry = "panel_e1800.luau"
+width = 1800
+height = "content"
+max_height = 920
+placement = "attached"
+capture_keys = ["Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Return", "g", "f", "p", "j", "k", "h", "l"]
+
+[[panel]]
+id = "panel_w1900"
+entry = "panel_e1900.luau"
+width = 1900
+height = "content"
+max_height = 920
+placement = "attached"
+capture_keys = ["Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Return", "g", "f", "p", "j", "k", "h", "l"]
+
+# Flotante: alto fijo (el scroll usa flexGrow, nunca height dentro de content).
+[[panel]]
+id = "float"
+entry = "float.luau"
+width = 1500
+height = 820
+placement = "floating"
+layer = "follow"
+capture_keys = ["Left", "Right", "Up", "Down", "Prior", "Next", "Home", "End", "Return", "g", "f", "p", "j", "k", "h", "l"]
+
+[[service]]
+id = "start"
+entry = "service.luau"

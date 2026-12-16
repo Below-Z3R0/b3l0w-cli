@@ -1,0 +1,11 @@
+{
+  // Definiciones de tipos: se apuntan desde .vscode/settings.json
+  // (luau-lsp.types.definitionFiles -> types/noctalia.d.luau), igual que en el repo oficial.
+  // No van acá: el CLI de Luau rechaza la key en .luaurc
+  // ("Unknown key types.definitionFiles") y luau-analyze sale 1.
+  "languageMode": "nonstrict",
+  "lint": {
+    "FunctionUnused": false
+  },
+  "lintErrors": false
+}

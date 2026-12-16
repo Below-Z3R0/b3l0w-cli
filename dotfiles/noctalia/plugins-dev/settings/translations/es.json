@@ -1,0 +1,1088 @@
+{
+  "settings": {
+    "show_status": {
+      "label": "Mostrar estado del backend",
+      "desc": "Muestra el chip de estado en la cabecera y el tooltip de la barra."
+    }
+  },
+  "widget": {
+    "tooltip": "Ajustes de b3l0w"
+  },
+  "panel": {
+    "title": "Ajustes",
+    "subtitle": "b3l0wz3r0-os",
+    "refresh": "Volver a consultar el backend",
+    "settings": "Ajustes del plugin",
+    "close": "Cerrar",
+    "footer": "v{version} · {backend}"
+  },
+  "home": {
+    "status": {
+      "ready": "Backend listo",
+      "version": "Backend v{version}",
+      "checking": "Consultando el backend…",
+      "missing": "Backend no instalado"
+    },
+    "card": {
+      "kitty": {
+        "title": "Terminal",
+        "desc": "Kitty, el terminal del escritorio"
+      },
+      "yazi": {
+        "title": "Archivos",
+        "desc": "Yazi en Kitty"
+      },
+      "nvim": {
+        "title": "Editor",
+        "desc": "Neovim en Kitty"
+      },
+      "easyeffects": {
+        "title": "Audio",
+        "desc": "EasyEffects: ecualizador y efectos"
+      },
+      "shelly": {
+        "title": "Shelly",
+        "desc": "Tienda de apps del sistema"
+      },
+      "sunshine": {
+        "title": "Sunshine",
+        "desc": "Streaming de juegos en localhost:47990"
+      },
+      "tailscale": {
+        "title": "Tailscale",
+        "desc": "Estado de la red privada"
+      },
+      "btop": {
+        "title": "Recursos",
+        "desc": "Monitor del sistema en Kitty"
+      },
+      "noctalia": {
+        "title": "Ajustes de Noctalia",
+        "desc": "Barra, paneles, widgets y OSD"
+      },
+      "umbriel": {
+        "title": "Ajustes de Umbriel",
+        "desc": "Ventanas, reglas y keybinds"
+      },
+      "store": {
+        "title": "Tienda b3l0w",
+        "desc": "Apps, plugins, servicios y sistema"
+      },
+      "network": {
+        "title": "Red",
+        "desc": "Estado de wifi, bluetooth y firewall"
+      },
+      "audio": {
+        "title": "Sonido",
+        "desc": "Dispositivos, códecs y EasyEffects"
+      }
+    }
+  },
+  "umbriel": {
+    "match": {
+      "open": "Elegir…",
+      "title": "Elegir {field}",
+      "search": "Buscar una ventana, una capa o un valor…",
+      "count": "{count} coincidencias",
+      "countOne": "1 coincidencia",
+      "empty": "Todavía no hay coincidencias",
+      "loading": "Leyendo ventanas y capas…",
+      "hint": "Enter elige · Esc cierra el picker · tipear filtra",
+      "up": "Coincidencia anterior",
+      "down": "Coincidencia siguiente",
+      "manual": "Escribir a mano",
+      "back": "Volver al formulario",
+      "retry": "Reintentar",
+      "error": {
+        "title": "No se pudieron leer las coincidencias",
+        "backend": "Sin fuente: faltan el backend y Umbriel"
+      },
+      "group": {
+        "config": "En tu config",
+        "live": "Ventanas y capas vivas",
+        "catalog": "Del catálogo"
+      }
+    },
+    "title": "Umbriel",
+    "back": "Volver a la home",
+    "count": "{count} escalares",
+    "search": "Buscar claves…",
+    "rows": "{shown} de {total}",
+    "reset": "Restablecer al default",
+    "domains": {
+      "title": "Dominios"
+    },
+    "page": {
+      "label": "{page} / {pages}",
+      "prev": "Página anterior",
+      "next": "Página siguiente"
+    },
+    "filter": {
+      "all": "Todos",
+      "modified": "Modificados",
+      "orphan": "Huérfanos"
+    },
+    "badge": {
+      "orphan": "sin schema",
+      "template": "plantilla"
+    },
+    "loading": {
+      "title": "Cargando el schema…",
+      "desc": "Schema de Umbriel y valores efectivos en un solo snapshot."
+    },
+    "empty": {
+      "title": "Ninguna clave coincide",
+      "desc": "Limpiá la búsqueda o volvé el filtro a Todos."
+    },
+    "error": {
+      "title": "Umbriel no está disponible",
+      "retry": "Reintentar",
+      "invalid": "Valor inválido para {key}",
+      "snapshot": "El backend no devolvió un snapshot",
+      "backend": "b3l0w settings no está instalado",
+      "unknown": "{key} no está en el snapshot",
+      "template": "{key} es una plantilla de array",
+      "encode": "No se pudo codificar el valor"
+    },
+    "structure": {
+      "title": "Estructuras",
+      "openHint": "Abrir el editor de estructuras",
+      "open": "Abrir",
+      "save": "Guardar",
+      "add": "Agregar item",
+      "delete": "Borrar",
+      "deleteConfirm": "Confirmar borrado",
+      "dirty": "Cambios sin guardar",
+      "count": "{count} items",
+      "countOne": "{count} item",
+      "trial": {
+        "label": "Prueba: 15 s · quedan {seconds} s",
+        "keep": "Mantener",
+        "revert": "Volver atrás"
+      },
+      "discard": {
+        "title": "¿Descartar cambios?",
+        "desc": "Este item tiene cambios sin guardar.",
+        "cancel": "Cancelar",
+        "confirm": "Descartar"
+      },
+      "roots": "Estructuras",
+      "name": "Nombre",
+      "back": "Volver a Umbriel",
+      "loading": "Cargando la estructura…",
+      "loadingDesc": "Una lectura: el bloque tal como lo ve Umbriel.",
+      "empty": "Elegí o agregá un item para editar sus campos.",
+      "retry": "Reintentar",
+      "page": {
+        "label": "{page} / {pages}",
+        "prev": "Página anterior",
+        "next": "Página siguiente"
+      },
+      "error": {
+        "title": "No se pudo cargar la estructura",
+        "schema": "El schema no está disponible",
+        "schemaDesc": "Revisá el doctor del backend y reintentá.",
+        "badValue": "El backend devolvió un valor inesperado",
+        "invalid": "Valor inválido para {field}",
+        "name": "El nombre no puede quedar vacío",
+        "duplicate": "Ya existe un item llamado {key}",
+        "empty": "No hay item para guardar"
+      },
+      "label": {
+        "window_rule": "Reglas de ventana",
+        "layer_rule": "Reglas de capas",
+        "scratchpad": "Scratchpads",
+        "workspace": "Workspaces",
+        "output": "Outputs",
+        "effects_pool": "Pool de efectos",
+        "effects_preset": "Preset de efectos"
+      },
+      "group": {
+        "general": "General",
+        "match": "Coincidencia",
+        "layout": "Layout",
+        "light": "Luz",
+        "title_bar": "Barra de título",
+        "default_position": "Posición por defecto",
+        "default_floating_size": "Tamaño flotante por defecto",
+        "default_floating_size_px": "Tamaño flotante por defecto (px)",
+        "scrolling": "Scrolling",
+        "dwindle": "Dwindle",
+        "master": "Master",
+        "stacking": "Stacking",
+        "tabs": "Pestañas",
+        "struts": "Struts",
+        "drop_zone_actions": "Acciones de zona de drop"
+      }
+    },
+    "keybinds": {
+      "title": "Atajos",
+      "open": "Atajos",
+      "openHint": "Keybinds y global shortcuts de Umbriel",
+      "back": "Volver a Umbriel",
+      "save": "Guardar",
+      "add": "Agregar atajo",
+      "delete": "Borrar",
+      "deleteConfirm": "Confirmar borrado",
+      "dirty": "Cambios sin guardar",
+      "list": "Atajos",
+      "empty": "Todavía no hay atajos. Usá Agregar atajo.",
+      "count": "{count} atajos",
+      "countOne": "{count} atajo",
+      "retry": "Reintentar",
+      "submapDefault": "default",
+      "hint": "Chord: Mod+T, Mod+Shift+S. La acción corre en el compositor (spawn …).",
+      "globalHint": "App → id → chord. Solo atajos de Umbriel: los de Noctalia quedan en el Settings nativo.",
+      "tab": {
+        "keybinds": "Keybinds",
+        "global": "Global shortcuts"
+      },
+      "field": {
+        "chord": "Chord",
+        "action": "Acción",
+        "submap": "Submapa",
+        "app": "Aplicación",
+        "id": "Identificador"
+      },
+      "flag": {
+        "repeat": "Repetir al mantener",
+        "release": "Al soltar",
+        "cooldown_ms": "Cooldown (ms)",
+        "allow_when_inhibited": "Permitir inhibido",
+        "allow_when_locked": "Permitir bloqueado"
+      },
+      "loading": "Cargando los atajos…",
+      "loadingDesc": "Dos lecturas: keybinds y global shortcuts.",
+      "error": {
+        "title": "No se pudieron cargar los atajos",
+        "chord": "El chord no puede quedar vacío",
+        "action": "La acción no puede quedar vacía",
+        "app": "La aplicación no puede quedar vacía",
+        "id": "El identificador no puede quedar vacío",
+        "conflict": "{chord} ya está tomado en este submapa",
+        "globalConflict": "{chord} ya está tomado para esta aplicación",
+        "badMap": "El mapa tiene una forma inválida",
+        "backend": "El backend no está disponible"
+      },
+      "capture": "Capturar",
+      "captureCancel": "Cancelar",
+      "capturing": "Presioná la combinación… (Escape cancela)",
+      "releaseNone": "(ninguno)"
+    },
+    "domain": {
+      "animation": "Animación",
+      "appearance": "Apariencia",
+      "colors": "Colores",
+      "effects": "Efectos",
+      "events": "Eventos",
+      "general": "General",
+      "hot_corners": "Esquinas activas",
+      "input": "Entrada",
+      "layout": "Layout",
+      "overview": "Vista general",
+      "screencast": "Screencast",
+      "workspaces": "Espacios de trabajo",
+      "window_rule": "Reglas de ventana",
+      "layer_rule": "Reglas de capas",
+      "scratchpad": "Scratchpads",
+      "workspace": "Espacio de trabajo"
+    },
+    "actions": {
+      "open": "Elegir…",
+      "title": "Elegir una acción",
+      "search": "Buscar acción",
+      "count": "{count} acciones",
+      "countOne": "1 acción",
+      "empty": "Ninguna acción coincide con la búsqueda.",
+      "loading": "Leyendo las acciones de Umbriel…",
+      "hint": "Enter elige la acción resaltada · los botones de flecha mueven · Escape vuelve",
+      "up": "Acción anterior",
+      "down": "Acción siguiente",
+      "manual": "Escribir a mano",
+      "manualHint": "Escribí el nombre y los argumentos en el campo.",
+      "back": "Volver al formulario",
+      "retry": "Reintentar",
+      "error": {
+        "title": "No se pudieron leer las acciones de Umbriel",
+        "backend": "Umbriel no respondió al pedir las acciones",
+        "parse": "Umbriel respondió, pero no se pudo leer ninguna acción del help"
+      }
+    },
+    "apps": {
+      "open": "Elegir…",
+      "title": "Apps — {field}",
+      "search": "Buscar app o comando",
+      "count": "{count} apps",
+      "countOne": "1 app",
+      "empty": "No hay apps disponibles.",
+      "loading": "Leyendo apps instaladas…",
+      "hint": "Enter en el buscador elige la app resaltada; el campo sigue editable.",
+      "up": "Arriba",
+      "down": "Abajo",
+      "back": "Volver",
+      "retry": "Reintentar",
+      "error": {
+        "title": "No pude leer las apps instaladas",
+        "backend": "No hay directorios de aplicaciones legibles."
+      }
+    },
+    "lang": "es",
+    "control": {
+      "choose": "Elegir…",
+      "none": "(ninguno)"
+    },
+    "noResults": "Ningún item coincide con la búsqueda."
+  },
+  "presets": {
+    "title": "Presets",
+    "open": "Presets",
+    "openHint": "Presets de Noctalia: aplicar, ver cambios, guardar la config actual",
+    "back": "Volver a la home",
+    "refresh": "Recargar la lista de presets",
+    "retry": "Reintentar",
+    "list": "PRESETS DISPONIBLES",
+    "empty": "No hay presets. El backend no trajo `b3l0w` y todavía no guardaste uno.",
+    "count": "{count} presets",
+    "countOne": "{count} preset",
+    "keys": "{count} claves",
+    "updated": "actualizado {date}",
+    "immutable": "inmutable",
+    "kind": {
+      "shipped": "incluido",
+      "user": "propio"
+    },
+    "apply": "Aplicar",
+    "applyAsk": "Aplicar el preset:",
+    "applyReplace": "Reemplazar todo",
+    "applyKeep": "Mantener mis overrides",
+    "applyKeepHint": "Conserva las claves que cambiaste desde el último preset aplicado",
+    "save": "Guardar actual",
+    "saveHint": "Nombre para una copia de la config actual (sin secretos)",
+    "delete": "Borrar",
+    "deleteAsk": "¿Borrar el preset {id}?",
+    "deleteConfirm": "Borrar de verdad",
+    "cancel": "Cancelar",
+    "applied": "Aplicado {id}",
+    "appliedOverrides": "Aplicado {id} conservando overrides",
+    "diffTitle": "CAMBIOS",
+    "diffSummary": "cambian {total} claves · {added} nuevas · {removed} se pierden",
+    "diffNone": "La config actual ya coincide con este preset.",
+    "diffEmpty": "Elegí un preset",
+    "loading": "Leyendo los presets",
+    "loadingDesc": "Listando los incluidos y los del usuario",
+    "pick": "Elegí un preset de la lista para ver sus cambios",
+    "error": {
+      "title": "No se pudieron leer los presets",
+      "nameEmpty": "Poné un nombre para el preset",
+      "nameInvalid": "El nombre necesita al menos una letra o número",
+      "nameLong": "El nombre es demasiado largo (máximo 40 caracteres)",
+      "id": "Id de preset inválido",
+      "shipped": "El preset incluido no está disponible: el plugin no pudo instalarlo",
+      "shippedDelete": "Un preset incluido no se puede borrar",
+      "list": "No se pudo listar los presets",
+      "show": "No se pudo leer el preset",
+      "export": "No se pudo leer la config actual para el diff",
+      "apply": "No se pudo aplicar el preset",
+      "save": "No se pudo guardar el preset",
+      "delete": "No se pudo borrar el preset"
+    },
+    "diffMore": "+{count} claves más (sin listar)",
+    "diffPending": "Calculando los cambios…"
+  },
+  "trial": {
+    "keep": "Mantener",
+    "kind": {
+      "structure": "estructura",
+      "keybinds": "atajos"
+    },
+    "label": "Trial: {kind} · {target} · {seconds} s restantes",
+    "revert": "Volver"
+  },
+  "backups": {
+    "back": "Volver a la home",
+    "cancel": "Cancelar",
+    "count": "{count} backups",
+    "countOne": "{count} backup",
+    "empty": "Todavia no hay backups. El backend escribe uno antes de cambiar tus ajustes.",
+    "error": {
+      "title": "No se pudieron leer los backups",
+      "list": "No se pudo listar los backups",
+      "id": "Id de backup invalido"
+    },
+    "files": "{count} archivos",
+    "filesOne": "{count} archivo",
+    "filesTitle": "ARCHIVOS Y DESTINOS",
+    "list": "BACKUPS DISPONIBLES",
+    "loading": "Leyendo los backups",
+    "loadingDesc": "Listando los backups que guarda el backend",
+    "noFiles": "Este backup no registra ningun archivo.",
+    "open": "Backups",
+    "openHint": "Restaurar un backup de tus ajustes",
+    "pick": "Elegi un backup de la lista para ver sus archivos",
+    "preBackup": "El estado anterior quedo guardado como {id}",
+    "refresh": "Recargar la lista de backups",
+    "restore": "Restaurar",
+    "restoreAsk": "Se guarda un backup del estado actual antes de restaurar.",
+    "restoreConfirm": "Restaurar de verdad",
+    "restored": "Se restauro {id}",
+    "retry": "Reintentar",
+    "targets": "{count} destinos",
+    "targetsOne": "{count} destino",
+    "title": "Backups",
+    "undoHint": "Volve a Backups para deshacer este restore.",
+    "filesMore": "+{count} archivos o destinos más"
+  },
+  "store": {
+    "title": "Tienda b3l0w",
+    "open": "Tienda",
+    "openHint": "Ver e instalar apps, plugins, servicios y sistema",
+    "back": "Volver a la home",
+    "refresh": "Recargar el catalogo",
+    "retry": "Reintentar",
+    "loading": "Leyendo el catalogo",
+    "loadingDesc": "Cargando el catalogo de la tienda b3l0w",
+    "list": "CATALOGO",
+    "description": "DESCRIPCION",
+    "error": {
+      "title": "No se pudo leer la tienda",
+      "list": "No se pudo leer el catalogo",
+      "backend": "El backend b3l0w no esta disponible",
+      "name": "Nombre de item invalido",
+      "kind": "Esta categoria no se instala desde la tienda"
+    },
+    "tab": {
+      "apps": "Apps",
+      "plugins": "Plugins",
+      "services": "Servicios",
+      "system": "Sistema"
+    },
+    "search": "Buscar en el catalogo",
+    "count": "{count} items",
+    "countOne": "{count} item",
+    "empty": "Todavia no hay nada en esta categoria.",
+    "noResults": "Ningun item coincide con la busqueda.",
+    "pick": "Elegi un item de la lista para ver su detalle",
+    "install": "Instalar",
+    "uninstall": "Desinstalar",
+    "installAsk": "Instalar {name}? El backend lo instala despues de esta confirmacion.",
+    "uninstallAsk": "Desinstalar {name}? El backend lo quita despues de esta confirmacion.",
+    "confirm": "Confirmar",
+    "cancel": "Cancelar",
+    "terminal": "Abrir en terminal",
+    "terminalHint": "Necesita sudo/TTY: se abre en kitty, el panel nunca ejecuta sudo",
+    "terminalOpened": "Se abrio {name} en la terminal",
+    "running": "Procesando...",
+    "installedOk": "Se instalo {name}",
+    "uninstalledOk": "Se desinstalo {name}",
+    "state": {
+      "installed": "Instalado",
+      "available": "Disponible",
+      "enabled": "Habilitado",
+      "disabled": "Deshabilitado",
+      "profile": "Perfil"
+    },
+    "version": "v{version}",
+    "needsSudo": "Necesita sudo",
+    "noDescription": "Sin descripcion.",
+    "detail": "DETALLES",
+    "chip": {
+      "update": "Actualización disponible",
+      "catalogBehind": "Catálogo atrasado"
+    },
+    "versionCatalog": "catálogo v{version}",
+    "versionInstalled": "instalado v{version}"
+  },
+  "updates": {
+    "title": "Actualizaciones",
+    "open": "Actualizaciones",
+    "openHint": "Ver actualizaciones disponibles, estado, doctor y canal",
+    "close": "Cerrar actualizaciones",
+    "refresh": "Recargar",
+    "retry": "Reintentar",
+    "cancel": "Cancelar",
+    "loading": "Consultando actualizaciones",
+    "loadingDesc": "Hablando con el backend b3l0w",
+    "tab": {
+      "check": "Disponibles",
+      "status": "Estado",
+      "doctor": "Doctor",
+      "channel": "Canal"
+    },
+    "availableCount": "{count} actualizaciones",
+    "check": {
+      "none": "Todo esta al dia."
+    },
+    "status": {
+      "empty": "El backend no informo estado.",
+      "repo": "Paquetes de repo",
+      "aur": "Paquetes de AUR",
+      "updater": "Actualizador",
+      "available": "Actualizaciones disponibles",
+      "plugins": "Plugins",
+      "pluginsValue": "{updates} de {total} con actualización"
+    },
+    "doctor": {
+      "empty": "El backend no informo ningun check.",
+      "summary": "{ok} ok, {fail} fallas"
+    },
+    "channel": {
+      "current": "Canal actual",
+      "unknown": "Desconocido"
+    },
+    "channelStable": "Estable",
+    "channelEdge": "Edge",
+    "channelAsk": "Cambiar el canal de actualizaciones a {channel}?",
+    "channelConfirm": "Cambiar canal",
+    "upgrade": "Actualizar",
+    "upgradeHint": "Necesita sudo/TTY: se abre en la terminal",
+    "hint": "El panel nunca ejecuta sudo",
+    "running": "Procesando...",
+    "error": {
+      "title": "No se pudieron leer las actualizaciones",
+      "action": "Fallo el comando de update",
+      "channel": "Canal invalido",
+      "upgrade": "No se pudo abrir la terminal"
+    },
+    "item": {
+      "count": "{count} paquetes"
+    },
+    "kind": {
+      "system": "sistema",
+      "desktop": "escritorio"
+    },
+    "common": {
+      "yes": "Sí",
+      "no": "No"
+    },
+    "upgradeNone": "No hay actualizaciones disponibles"
+  },
+  "noctalia": {
+    "open": "Noctalia avanzado",
+    "openHint": "Ajustes que el panel propio de Noctalia no expone",
+    "title": "Noctalia avanzado",
+    "back": "Volver",
+    "refresh": "Releer los valores",
+    "retry": "Reintentar",
+    "loading": "Leyendo la config de Noctalia…",
+    "loadingDesc": "El backend lee la config efectiva y tus plantillas de usuario.",
+    "revert": "Deshacer este cambio",
+    "listHint": "Separado por comas",
+    "empty": {
+      "templates": "No hay plantillas de usuario en esta config."
+    },
+    "section": {
+      "templates": "Plantillas de usuario",
+      "backdrop": "Fondo / Backdrop",
+      "brightness": "Pantalla y brillo",
+      "shell": "Shell avanzado"
+    },
+    "key": {
+      "backdrop": {
+        "enabled": "Activado",
+        "blur": "Intensidad del blur",
+        "tint": "Intensidad del tinte"
+      },
+      "brightness": {
+        "ignore": "Pantallas ignoradas (MMD)"
+      },
+      "shell": {
+        "mipmaps": "Desactivar mipmaps",
+        "gl": "Contexto GL compartido",
+        "wizard": "Asistente de configuración"
+      },
+      "bar": {
+        "order": "Orden de las barras"
+      }
+    },
+    "tpl": {
+      "enabled": "Activada",
+      "inputPath": "Ruta de entrada",
+      "outputPath": "Ruta de salida",
+      "outputPathDynamic": "Ruta de salida dinámica",
+      "modeDark": "Ruta de entrada (oscuro)",
+      "modeLight": "Ruta de entrada (claro)",
+      "count": "{count} campos editables"
+    },
+    "note": {
+      "plantillas": "Tus plantillas se editan clave por clave. Las claves que Noctalia no conoce se conservan. Las plantillas built-in y de comunidad viven en el panel propio de Noctalia.",
+      "backdrop": "Solo lectura: Noctalia 5.7.0 solo aplica [backdrop] en Niri (medido). En Umbriel estos valores son inertes, por eso se muestran pero no se editan.",
+      "brightness": "DDC/CI, brillo mínimo y sincronización de monitores viven en el panel Servicios de Noctalia.",
+      "shell": "Estos flags cambian cómo se dibuja el shell. Cada uno pide confirmación antes de escribirse."
+    },
+    "native": {
+      "open": "Abrir en Noctalia",
+      "openHint": "Abre la sección de ajustes propia de Noctalia"
+    },
+    "confirm": {
+      "text": "{key} cambia cómo se dibuja el shell. ¿Lo aplico?",
+      "ok": "Aplicar",
+      "cancel": "Cancelar"
+    },
+    "error": {
+      "title": "No pude leer la config de Noctalia",
+      "backend": "El backend de b3l0w no está disponible",
+      "read": "El backend no pudo leer la config",
+      "key": "Esa clave no es parte de esta página",
+      "confirm": "Esta clave pide una confirmación explícita",
+      "encode": "No pude codificar el valor",
+      "barOrder": "Barra desconocida: \"{name}\". Usá bar, top, bottom, left o right."
+    }
+  },
+  "network": {
+    "title": "Red",
+    "back": "Volver",
+    "refresh": "Actualizar el estado de la red",
+    "retry": "Reintentar",
+    "loading": "Leyendo el estado de la red…",
+    "loadingDesc": "El service le está preguntando a nmcli, bluetoothctl y rfkill.",
+    "tab": {
+      "wifi": "Wifi",
+      "bluetooth": "Bluetooth",
+      "firewall": "Firewall"
+    },
+    "wifi": {
+      "title": "Wifi",
+      "open": "Abierta",
+      "active": "Activa",
+      "connect": "Conectar",
+      "disconnect": "Desconectar",
+      "scan": "Escanear",
+      "device": "Dispositivo: {device}",
+      "empty": "No se ve ninguna red. Presioná Escanear para buscar de nuevo.",
+      "passwordLabel": "Contraseña",
+      "passwordHint": "La contraseña va enmascarada y se manda una sola vez; nunca llega al log ni a la línea de comandos. Apretá Enter o el botón Conectar.",
+      "passwordPlaceholder": "Contraseña de la red",
+      "cancel": "Cancelar"
+    },
+    "bt": {
+      "title": "Bluetooth",
+      "connect": "Conectar",
+      "disconnect": "Desconectar",
+      "pair": "Emparejar",
+      "forget": "Olvidar",
+      "scan": "Escanear",
+      "empty": "No se ve ningún dispositivo. Presioná Escanear para buscar de nuevo.",
+      "blocked": "La radio está bloqueada por rfkill ({id}). Desbloqueala desde el sistema.",
+      "connected": "Conectado"
+    },
+    "firewall": {
+      "title": "Firewall",
+      "note": "El estado se lee con systemctl (no pide root). Leer las reglas y cambiarlas necesitan root, así que se abren en una terminal.",
+      "terminalHint": "Abre una terminal con el comando de ufw",
+      "boot": {
+        "yes": "Habilitado al arrancar",
+        "no": "Deshabilitado al arrancar"
+      },
+      "state": {
+        "active": "Activo",
+        "inactive": "Inactivo",
+        "unknown": "Desconocido"
+      },
+      "verb": {
+        "status": "Estado en una terminal",
+        "enable": "Activar en una terminal",
+        "disable": "Desactivar en una terminal"
+      },
+      "opened": "Se abrió la terminal con el comando de ufw"
+    },
+    "error": {
+      "title": "No se pudo leer el estado de la red",
+      "ssid": "Ese nombre de red no es válido",
+      "password": "Esa contraseña no es válida",
+      "write": "No se pudo escribir el archivo de contraseña",
+      "connect": "No se pudo hacer la conexión",
+      "disconnect": "No se pudo desconectar la red",
+      "device": "Ese dispositivo de red no es válido",
+      "address": "Esa dirección bluetooth no es válida",
+      "bt": "Falló la acción de bluetooth",
+      "verb": "Esa acción de firewall no está permitida",
+      "terminal": "No se encontró ninguna terminal en el sistema",
+      "passwordEmpty": "Escribí la contraseña para conectar."
+    }
+  },
+  "audio": {
+    "title": "Audio",
+    "back": "Volver",
+    "refresh": "Actualizar el estado del audio",
+    "retry": "Reintentar",
+    "loading": "Leyendo el estado del audio…",
+    "loadingDesc": "El service le está preguntando a wpctl, pactl y easyeffects.",
+    "tab": {
+      "devices": "Dispositivos",
+      "codecs": "Códecs",
+      "easyeffects": "EasyEffects"
+    },
+    "devices": {
+      "sinks": "Salidas",
+      "sources": "Entradas",
+      "cards": "Hardware",
+      "default": "Por defecto",
+      "muted": "Silenciado",
+      "volume": "{value}%",
+      "down": "-5%",
+      "up": "+5%",
+      "unmute": "Activar el sonido",
+      "mute": "Silenciar",
+      "setDefault": "Usar por defecto",
+      "empty": "No hay nada que mostrar. Presioná Actualizar para leer de nuevo."
+    },
+    "codecs": {
+      "title": "Formatos activos",
+      "note": "El formato y la frecuencia salen de pactl: son los valores en uso ahora.",
+      "empty": "Ningún dispositivo con un formato activo.",
+      "bt": "Códec de bluetooth",
+      "btNone": "No hay ningún dispositivo de audio por bluetooth conectado, así que no hay códec para mostrar.",
+      "wp": "Preferencia de códecs de WirePlumber",
+      "wpValue": "{value} (en {file})",
+      "wpNone": "Sin preferencia explícita: WirePlumber usa la suya.",
+      "wpPath": "Config: {path}",
+      "wpReadOnly": "Solo lectura. Cambiarla pide editar ese archivo y reiniciar WirePlumber: este panel nunca lo escribe."
+    },
+    "ee": {
+      "title": "EasyEffects",
+      "state": {
+        "on": "Corriendo",
+        "off": "Apagado"
+      },
+      "hint": "EasyEffects no está corriendo: sus filtros no están en la grafica de audio. Abrí EasyEffects para cargar un preset.",
+      "loaded": "Preset cargado — entrada: {input}, salida: {output}",
+      "bypassLabel": "Bypass global",
+      "bypassToggle": "Alternar",
+      "bypass": {
+        "on": "Activado",
+        "off": "Desactivado",
+        "unknown": "Desconocido"
+      },
+      "output": "Presets de salida",
+      "input": "Presets de entrada",
+      "load": "Cargar",
+      "applied": "EasyEffects actualizado",
+      "disabledHint": "Encendé EasyEffects"
+    },
+    "applied": "Aplicado",
+    "error": {
+      "title": "No se pudo leer el estado del audio",
+      "device": "Ese dispositivo de audio no es válido",
+      "volume": "Ese volumen no es válido",
+      "op": "Esa acción de audio no está permitida",
+      "apply": "No se pudo aplicar el cambio",
+      "preset": "No se pudo cargar ese preset",
+      "bypass": "No se pudo cambiar el bypass",
+      "inactive": "EasyEffects no está corriendo: abrilo primero"
+    },
+    "codec": {
+      "state": {
+        "running": "En uso",
+        "idle": "Inactivo",
+        "suspended": "Suspendido",
+        "unknown": "Sin estado",
+        "other": "Otro"
+      }
+    }
+  },
+  "tailscale": {
+    "title": "Tailscale",
+    "back": "Volver",
+    "refresh": "Leer el estado de Tailscale",
+    "retry": "Reintentar",
+    "loading": "Leyendo Tailscale…",
+    "loadingDesc": "Ejecuta tailscale status --json",
+    "state": {
+      "title": "Este equipo",
+      "backend": "Estado del backend",
+      "running": "Conectado",
+      "stopped": "Desconectado",
+      "needsLogin": "Pide login",
+      "needsMachineAuth": "Pide auth de máquina",
+      "starting": "Iniciando",
+      "noState": "Sin estado",
+      "other": "Desconocido",
+      "version": "Versión",
+      "hostname": "Hostname",
+      "ip": "IPs de Tailscale",
+      "tailnet": "Tailnet",
+      "dnsName": "Nombre DNS",
+      "magicDns": "MagicDNS",
+      "keyExpiry": "Vencimiento de la clave",
+      "keyExpirySoon": "Vence en {days} días",
+      "keyExpired": "La clave del nodo ya venció",
+      "health": "Salud",
+      "copyIp": "Copiar IP"
+    },
+    "action": {
+      "connect": "Conectar",
+      "disconnect": "Desconectar",
+      "terminal": "Abrir en terminal",
+      "terminalHint": "Ejecuta tailscale up/down en una terminal (hace falta cuando el comando pide root)",
+      "login": "Iniciar sesión en terminal",
+      "loginHint": "Abre tailscale up en una terminal para completar el login con la AuthURL",
+      "netcheck": "Analizar red",
+      "netcheckHint": "Ejecuta tailscale netcheck (UDP, IPv4/IPv6, DERP)",
+      "confirm": "Confirmar",
+      "cancel": "Cancelar",
+      "downConfirm": "Esto corta el acceso remoto y SSH. ¿Desconectar igual?"
+    },
+    "authPending": "Login pendiente: abrí una terminal para completarlo con la AuthURL.",
+    "rootNote": "Conectar/desconectar pide root en este equipo: usá «Abrir en terminal».",
+    "nodes": {
+      "title": "Nodos",
+      "empty": "No hay pares en este tailnet.",
+      "online": "En línea",
+      "offline": "Sin conexión",
+      "lastSeen": "Visto {time}",
+      "count": "{online} en línea · {total} en total",
+      "copyIp": "Copiar IP",
+      "copyDns": "Copiar DNSName",
+      "route": "Ruta"
+    },
+    "opened": "Terminal abierta",
+    "error": {
+      "title": "No se pudo leer Tailscale",
+      "missing": "El binario tailscale no está instalado.",
+      "read": "tailscale status --json no devolvió JSON válido.",
+      "action": "La acción de Tailscale falló.",
+      "root": "Tailscale pide root; usá «Abrir en terminal».",
+      "terminal": "kitty no está instalado: no se puede abrir una terminal.",
+      "prefs": "tailscale get no devolvió preferencias.",
+      "pref": "Esa preferencia de Tailscale no está permitida.",
+      "target": "Destino de ping inválido.",
+      "netcheck": "tailscale netcheck no devolvió datos.",
+      "ping": "El ping de Tailscale falló.",
+      "serve": "No se pudo leer el estado de serve/funnel de Tailscale.",
+      "operator": "El operator de Tailscale no está habilitado para este usuario: no se ejecutó la acción.",
+      "serveArgs": "Puerto o destino de Serve/Funnel inválido (sólo HTTP loopback).",
+      "confirm": "Falta confirmación para exponer con Funnel.",
+      "serveAction": "La acción de Serve/Funnel falló."
+    },
+    "copied": "Copiado",
+    "yes": "Sí",
+    "no": "No",
+    "prefs": {
+      "title": "Preferencias de este nodo",
+      "empty": "Sin preferencias: tailscale get no devolvió datos.",
+      "acceptDns": "Aceptar DNS",
+      "acceptRoutes": "Aceptar rutas",
+      "advertiseExitNode": "Anunciarse como exit node",
+      "ssh": "Servidor SSH",
+      "shieldsUp": "Escudos arriba",
+      "autoUpdate": "Actualización automática",
+      "updateCheck": "Buscar actualizaciones",
+      "exitNodeAllowLanAccess": "Permitir acceso LAN con exit node",
+      "exitNode": "Exit node",
+      "exitNodeNone": "Ninguno",
+      "noExitNodes": "Sin exit nodes disponibles",
+      "hostname": "Hostname",
+      "hostnameHint": "Vacío = default del OS",
+      "hostnameNote": "Letras, números y guiones; se aplica al confirmar con Enter.",
+      "operator": "Operator",
+      "operatorNone": "Sin operador (pide root)",
+      "operatorEnabled": "Habilitado",
+      "operatorOther": "Otro usuario: {user}"
+    },
+    "operator": {
+      "title": "Desbloquear Tailscale (operator)",
+      "desc": "Las escrituras piden root hasta que tu usuario sea el operador. Copiá el comando o abrí una terminal y corrélo ahí; el panel nunca lo ejecuta.",
+      "copy": "Copiar comando",
+      "terminal": "Abrir terminal",
+      "terminalHint": "Abre kitty con el comando de operator (pide tu contraseña)"
+    },
+    "netcheck": {
+      "title": "Análisis de red",
+      "udp": "UDP",
+      "ipv4": "IPv4",
+      "ipv6": "IPv6",
+      "upnp": "UPnP",
+      "mapping": "El mapeo varía por destino",
+      "derp": "DERP más cercano"
+    },
+    "ping": {
+      "ping": "Ping",
+      "button": "Ping a {target}",
+      "ok": "Ping OK",
+      "failed": "Ping falló"
+    },
+    "serve": {
+      "title": "Serve / Funnel",
+      "readOnly": "Solo lectura: Serve/Funnel se configura desde una terminal.",
+      "refresh": "Refrescar",
+      "refreshHint": "Ejecuta tailscale serve status --json y tailscale funnel status",
+      "empty": "Sin configurar",
+      "funnel": "Funnel público",
+      "editable": "Operator habilitado: podés agregar o apagar puertos (sólo loopback).",
+      "kindServe": "Serve (tailnet)",
+      "kindFunnel": "Funnel (Internet)",
+      "portPlaceholder": "Puerto HTTPS público",
+      "localPlaceholder": "Puerto local (127.0.0.1)",
+      "add": "Agregar",
+      "addHint": "Ejecuta tailscale serve|funnel --bg --https=<puerto> http://127.0.0.1:<local>",
+      "riskNote": "Sólo se permiten destinos HTTP loopback. Funnel expone el servicio a Internet.",
+      "confirmServe": "¿Agregar :{port} -> {target} para la tailnet?",
+      "confirmFunnel": "¿Exponer :{port} -> {target} a Internet con Funnel?",
+      "off": "Apagar",
+      "offHint": "Apagar el puerto {port}",
+      "offConfirm": "¿Apagar {kind} en :{port}? El resto de la config queda igual."
+    },
+    "adv": {
+      "title": "Avanzado (conectividad)",
+      "advertiseRoutes": "Anunciar rutas (CIDR)",
+      "netfilterMode": "Modo netfilter",
+      "snatSubnetRoutes": "SNAT de rutas de subred",
+      "statefulFiltering": "Filtrado con estado",
+      "routesPlaceholder": "10.0.0.0/8,192.168.0.0/24",
+      "routesHint": "CIDR IPv4 separados por comas; vacío deja de anunciar rutas.",
+      "apply": "Aplicar",
+      "risk": "Estas flags pueden cambiar el ruteo o la conectividad de todo el nodo.",
+      "confirm": "¿Aplicar {key} = {value}? Puede afectar la conectividad.",
+      "operatorNeeded": "Habilitá operator para editar las preferencias avanzadas."
+    }
+  },
+  "sunshine": {
+    "title": "Sunshine",
+    "back": "Volver",
+    "refresh": "Leer el estado de Sunshine",
+    "retry": "Reintentar",
+    "loading": "Leyendo Sunshine…",
+    "loadingDesc": "Ejecuta systemctl --user is-active sunshine y sunshine --version",
+    "service": {
+      "title": "Servicio",
+      "active": "Activo",
+      "inactive": "Inactivo",
+      "unknown": "Desconocido",
+      "version": "Versión",
+      "start": "Iniciar",
+      "stop": "Detener",
+      "startHint": "Inicia el servicio de usuario: systemctl --user start sunshine",
+      "stopHint": "Detiene el servicio de usuario: systemctl --user stop sunshine",
+      "note": "Iniciar/detener usan el servicio de usuario (sin root).",
+      "restart": "Reiniciar",
+      "restartHint": "Reinicia el servicio de usuario: systemctl --user restart sunshine",
+      "failedHint": "Si la unidad quedó en failed, revisá los logs de arranque en una terminal."
+    },
+    "config": {
+      "title": "Configuración",
+      "readOnly": "Solo lectura: sunshine.conf se muestra pero este panel nunca lo edita.",
+      "capture": "Captura",
+      "encoder": "Encoder",
+      "outputName": "Salida",
+      "sunshineName": "Nombre del equipo",
+      "empty": "No se encontró sunshine.conf para este usuario.",
+      "editable": "Edita sunshine.conf línea a línea, preservando comentarios, orden y claves desconocidas. Guarda un backup y reinicia el servicio.",
+      "restartNote": "Cada cambio reinicia el servicio de usuario; si falla, se restaura el archivo anterior.",
+      "backup": "Último backup: {path}",
+      "port": "Puerto",
+      "originWebUi": "Origen de la web UI",
+      "addressFamily": "Familia de direcciones",
+      "minLogLevel": "Nivel mínimo de log",
+      "locale": "Idioma (locale)",
+      "streamAudio": "Transmitir audio",
+      "controller": "Entrada de control",
+      "keyboard": "Entrada de teclado",
+      "mouse": "Entrada de mouse",
+      "upnp": "UPnP",
+      "systemTray": "Bandeja del sistema",
+      "hintCapture": "kms exige cap_sys_admin; wlr es el modo medido en Wayland/Niri",
+      "hintOutputName": "Letras, números, puntos, guiones bajos y guiones",
+      "hintPort": "1029-65514; cambiarlo mueve el puerto del manager web y exige reiniciar",
+      "hintOrigin": "wan expone el manager web a internet",
+      "hintUpnp": "enabled le pide al router abrir puertos",
+      "audioSink": "Salida de audio (sink)",
+      "hintAudioSink": "Nombre del sink de PipeWire/PulseAudio (vacío = predeterminado)"
+    },
+    "apps": {
+      "title": "Apps",
+      "empty": "No hay apps definidas en apps.json.",
+      "noCommand": "Sin comando",
+      "add": "Agregar aplicación",
+      "edit": "Editar",
+      "delete": "Eliminar",
+      "deleteAsk": "¿Eliminar esta aplicación? Se guarda un backup antes de escribir.",
+      "deleteConfirm": "Eliminar",
+      "cancel": "Cancelar",
+      "save": "Guardar",
+      "backup": "Último backup: {path}",
+      "formAdd": "Agregar aplicación",
+      "formEdit": "Editar aplicación",
+      "prepDo": "Comando a ejecutar",
+      "prepUndo": "Comando de deshacer",
+      "prepAdd": "Agregar prep-cmd",
+      "prepRemove": "Quitar",
+      "field": {
+        "name": "Nombre",
+        "cmd": "Comando",
+        "workingDir": "Directorio de trabajo",
+        "imagePath": "Ruta de imagen",
+        "detached": "Comandos detached (uno por línea)",
+        "detachedHint": "Un comando de lanzamiento por línea",
+        "prepCmd": "Comandos de preparación",
+        "autoDetach": "Auto detach",
+        "waitAll": "Esperar a todos",
+        "exitTimeout": "Timeout de salida (segundos)",
+        "excludeGlobalPrepCmd": "Excluir prep-cmd global"
+      },
+      "error": {
+        "required": "El nombre es obligatorio.",
+        "length": "El nombre es demasiado largo (máximo 64).",
+        "newline": "No se permiten saltos de línea acá.",
+        "duplicate": "Otra aplicación ya usa ese nombre.",
+        "value": "Valor inválido.",
+        "int": "Ingresá un número entero.",
+        "range": "Fuera de rango.",
+        "bool": "Valor de toggle inválido.",
+        "prep": "Los prep-cmd deben ser una lista de filas do/undo."
+      }
+    },
+    "logs": {
+      "title": "Logs",
+      "refresh": "Refrescar logs",
+      "refreshHint": "Lee las últimas líneas de ~/.config/sunshine/sunshine.log",
+      "count": "Mostrando {shown} de {total} líneas",
+      "empty": "No hay líneas de log para mostrar."
+    },
+    "manager": {
+      "open": "Abrir manager web",
+      "openHint": "Abre https://localhost:47990 en el navegador (aceptá el certificado self-signed)",
+      "url": "https://localhost:47990"
+    },
+    "action": {
+      "terminal": "Abrir en terminal",
+      "terminalHint": "Ejecuta systemctl --user start sunshine en una terminal"
+    },
+    "result": {
+      "opened": "Navegador abierto",
+      "started": "Servicio iniciado",
+      "stopped": "Servicio detenido",
+      "terminal": "Terminal abierta",
+      "restart": "Servicio reiniciado",
+      "restarted": "Servicio reiniciado",
+      "confSet": "Configuración guardada y servicio reiniciado",
+      "appAdded": "Aplicación agregada y servicio reiniciado",
+      "appSaved": "Aplicación guardada y servicio reiniciado",
+      "appDeleted": "Aplicación eliminada y servicio reiniciado"
+    },
+    "error": {
+      "title": "No se pudo leer Sunshine",
+      "action": "La acción de Sunshine falló.",
+      "terminal": "kitty no está instalado: no se puede abrir una terminal.",
+      "value": "Ese valor no es válido para esta opción de Sunshine.",
+      "restart": "El servicio no volvió: se restauró el sunshine.conf anterior.",
+      "write": "No se pudo escribir sunshine.conf; no quedó nada a medias.",
+      "conf": "No se pudo leer sunshine.conf.",
+      "apps": "No se pudo leer apps.json o no es JSON válido.",
+      "appInvalid": "La aplicación tiene campos inválidos.",
+      "appDuplicate": "Otra aplicación ya usa ese nombre.",
+      "appIndex": "El índice de la aplicación está fuera de rango.",
+      "logs": "No se pudo leer sunshine.log."
+    },
+    "confirm": {
+      "stop": "¿Detener el servicio Sunshine? Se cortan los streams activos.",
+      "restart": "¿Reiniciar el servicio Sunshine? Se cortan los streams activos.",
+      "yes": "Confirmar",
+      "no": "Cancelar"
+    },
+    "access": {
+      "title": "Acceso",
+      "selfSigned": "El manager web usa un certificado self-signed en https://localhost:47990: aceptá el aviso del navegador.",
+      "pairing": "Los clientes Moonlight (PIN) se aprueban desde el manager web; el pairing y las credenciales nunca pasan por este panel."
+    }
+  }
+}

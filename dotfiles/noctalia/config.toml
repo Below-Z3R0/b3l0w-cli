@@ -707,15 +707,6 @@ interval_seconds = 30
 input_path = "$XDG_CONFIG_HOME/noctalia/templates/palette.css"
 output_path = "$XDG_STATE_HOME/noctalia/seanime/palette.css"
 
-# Hermes: la plantilla community `hermes` escribe la skin en el home raíz, pero cada
-# perfil lee su propio `skins/` (skin_engine._skins_dir = $HERMES_HOME/skins) y no
-# hay fallback entre homes. Con un solo archivo, cambiar de modo no llega a los
-# perfiles: el gateway y el escritorio siguen viendo la copia vieja. Se renderiza la
-# misma plantilla en cada home.
-
-
-
-
 
 # Neovim: fondo transparente y colores de la paleta. Se regenera en cada
 # cambio de tema; nvim lo lee al arrancar.
@@ -724,3 +715,44 @@ input_path = "$XDG_CONFIG_HOME/noctalia/templates/nvim.lua"
 output_path = "$XDG_STATE_HOME/nvim-noctalia.lua"
 
 # Kitty: variante dark fija. La terminal no cambia con el modo del escritorio.
+
+# CachyOS Package Installer: preset más cercano + modo, en [appearance]. El .conf de
+# la app no lo escribe Noctalia (el render va al state); apply.sh lo parchea.
+[theme.templates.user.cachyos-pi]
+input_path = "$XDG_CONFIG_HOME/noctalia/templates/cachyos-pi/cachyos-pi.conf"
+output_path = "$XDG_STATE_HOME/noctalia/cachyos-pi/cachyos-pi.conf"
+requires_path = "$XDG_CONFIG_HOME/CachyOS/cachyos-pi.conf"
+compare_to = "{{ colors.primary.default.hex }}"
+colors_to_compare = [
+    { name = "classic", color = "#22d3b7" },
+    { name = "classic", color = "#0a9f88" },
+    { name = "midnight", color = "#2fe0c4" },
+    { name = "midnight", color = "#0a9a8c" },
+    { name = "graphite", color = "#00e0a4" },
+    { name = "graphite", color = "#008f68" },
+    { name = "aurora", color = "#4cc9ff" },
+    { name = "aurora", color = "#0b7fc2" },
+    { name = "nord", color = "#88c0d0" },
+    { name = "nord", color = "#4b678a" },
+    { name = "dracula", color = "#bd93f9" },
+    { name = "dracula", color = "#644ac9" },
+    { name = "catppuccin", color = "#cba6f7" },
+    { name = "catppuccin", color = "#8839ef" },
+    { name = "catppuccinmacchiato", color = "#c6a0f6" },
+    { name = "catppuccinmacchiato", color = "#8839ef" },
+    { name = "catppuccinfrappe", color = "#cca2e7" },
+    { name = "catppuccinfrappe", color = "#8839ef" },
+    { name = "tokyonight", color = "#7aa2f7" },
+    { name = "tokyonight", color = "#2959aa" },
+    { name = "solarized", color = "#56a5dc" },
+    { name = "solarized", color = "#1e6ca4" },
+    { name = "gruvbox", color = "#8ec07c" },
+    { name = "gruvbox", color = "#3b6f4f" },
+    { name = "rosepine", color = "#c4a7e7" },
+    { name = "rosepine", color = "#79668e" },
+    { name = "everforest", color = "#a7c080" },
+    { name = "everforest", color = "#637101" },
+]
+post_hook = "bash '/home/b3low-z3r0/.config/noctalia/templates/cachyos-pi/apply.sh'"
+undo_hook = "bash '/home/b3low-z3r0/.config/noctalia/templates/cachyos-pi/undo.sh'"
+hook_async = false

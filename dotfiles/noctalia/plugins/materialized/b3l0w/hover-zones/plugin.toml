@@ -1,0 +1,24 @@
+# Hover Zones — abre paneles al pasar el mouse sobre widgets invisibles
+id = "b3l0w/hover-zones"
+name = "Hover Zones"
+version = "1.0.0"
+plugin_api = 43
+author = "b3low-z3r0"
+license = "MIT"
+dependencies = []
+tags = ["bar", "utility"]
+icon = "eye"
+description = "Open Noctalia panels by hovering over invisible bar widgets. Simula screen edges de Caelestia."
+
+[[widget]]
+id = "hover_zone"
+entry = "hover_zone.luau"
+
+  [[widget.setting]]
+  key = "panel"
+  type = "string"
+  label_key = "settings.panel.label"
+  description_key = "settings.panel.description"
+  default = "launcher"
+
+
