@@ -346,13 +346,8 @@
       ],
       "aur": [
         "bedrock-on-linux-bin",
-        "cordial-git",
-        "lib32-vkbasalt",
         "linux-wallpaperengine-git",
         "millennium-bin",
-        "noctalia-git",
-        "umbriel-git",
-        "vkbasalt",
         "vksumi",
         "wl-screenrec"
       ]
@@ -396,22 +391,19 @@
         "ryujinx",
         "protonup-qt",
         "vkbasalt",
-        "lib32-vkbasalt",
         "lib32-mesa",
         "lib32-vulkan-intel",
         "lib32-opencl-mesa",
         "cachyos-gaming-applications",
         "cachyos-gaming-meta",
         "sunshine",
-        "waydroid",
-        "linux-wallpaperengine-git"
+        "waydroid"
       ]
     },
     "tools": {
       "repo": [
         "android-tools",
         "arp-scan",
-        "bedrock-on-linux-bin",
         "bettercap",
         "bettercap-caplets",
         "chntpw",
