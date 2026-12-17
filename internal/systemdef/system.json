@@ -65,6 +65,7 @@
         "ddcutil",
         "device-mapper",
         "diffutils",
+        "direnv",
         "dmidecode",
         "dmraid",
         "dnsmasq",
@@ -281,6 +282,7 @@
         "xwayland-satellite",
         "yt-dlp",
         "zip",
+        "zoxide",
         "orca"
       ],
       "flatpak": [
