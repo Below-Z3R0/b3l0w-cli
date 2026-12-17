@@ -4,6 +4,7 @@ package systeminstall
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 
@@ -88,7 +89,7 @@ func Build(profile systemdef.Profile, dotfiles string, opts Options) *Plan {
 		}
 	}
 
-	groups := userGroups(run)
+	groups := userGroups(run, currentUsername())
 	for _, group := range profile.Groups {
 		if !groups[group] {
 			plan.Groups = append(plan.Groups, group)
@@ -145,9 +146,28 @@ func serviceEnabled(run Runner, name string) bool {
 	return err == nil
 }
 
-func userGroups(run Runner) map[string]bool {
+// currentUsername es el usuario que corre el proceso (el que va a estar
+// en los grupos). Si no se puede resolver queda vacío y userGroups cae a
+// los grupos del proceso actual.
+func currentUsername() string {
+	if u, err := user.Current(); err == nil {
+		return u.Username
+	}
+	return ""
+}
+
+// userGroups consulta los grupos DEL USUARIO en la base (/etc/group vía
+// `id -nG <usuario>`), no los del proceso actual: tras un `usermod -aG`
+// la sesión abierta sigue con la lista vieja en el kernel y el plan
+// pedía el grupo para siempre (`id -nG` a secas = credenciales del
+// proceso). Sin usuario, cae a `id -nG`.
+func userGroups(run Runner, username string) map[string]bool {
 	set := map[string]bool{}
-	out, err := run.Run("id", "-nG")
+	args := []string{"-nG"}
+	if username != "" {
+		args = append(args, username)
+	}
+	out, err := run.Run("id", args...)
 	if err != nil {
 		return set
 	}

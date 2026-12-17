@@ -3,6 +3,7 @@ package systeminstall
 import (
 	"errors"
 	"os"
+	"os/user"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -64,7 +65,7 @@ func TestBuildOmitirLoInstalado(t *testing.T) {
 	fake := newFake()
 	fake.outputs["pacman -Qq"] = "vim\ngit\nbase\n"
 	fake.outputs["flatpak list --app --columns=application"] = "app.zen_browser.zen\n"
-	fake.outputs["id -nG"] = "wheel audio docker\n"
+	fake.outputs[idKey()] = "wheel audio docker\n"
 	fake.paths["b3l0w"] = "/usr/bin/b3l0w"
 
 	profile := systemdef.Profile{
@@ -114,7 +115,7 @@ func TestBuildServiciosHabilitados(t *testing.T) {
 		"flatpak list --app --columns=application",
 		"systemctl is-enabled NetworkManager",
 		"systemctl is-enabled sddm",
-		"id -nG",
+		idKey(),
 	}) {
 		t.Errorf("consultas = %v", fake.queries)
 	}
@@ -126,7 +127,7 @@ func TestBuildComandoQueFallaNoRompe(t *testing.T) {
 	fake := newFake()
 	fake.fail["pacman -Qq"] = errors.New("pacman: command not found")
 	fake.fail["flatpak list --app --columns=application"] = errors.New("sin flatpak")
-	fake.fail["id -nG"] = errors.New("id: falló")
+	fake.fail[idKey()] = errors.New("id: falló")
 
 	profile := systemdef.Profile{
 		Repo:    []string{"vim"},
@@ -226,4 +227,14 @@ func TestPlanEmptyConArchivos(t *testing.T) {
 			t.Errorf("%s: Empty() = %v, quería %v", caso.nombre, got, caso.vacio)
 		}
 	}
+}
+
+// idKey arma la clave del comando con el que el plan consulta los grupos:
+// `id -nG <usuario>` (base de grupos) o `id -nG` si no hay usuario.
+func idKey() string {
+	u, err := user.Current()
+	if err != nil || u.Username == "" {
+		return "id -nG"
+	}
+	return "id -nG " + u.Username
 }
