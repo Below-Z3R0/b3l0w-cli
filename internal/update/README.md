@@ -50,7 +50,7 @@ release es **más nuevo** que el binario, y nunca propone un downgrade.
 ## Escritorio: un solo camino por canal
 
 `desktopPackages(canal)` es la única fuente de verdad de qué paquetes del
-escritorio existen: `umbriel`/`noctalia` en `stable` y `umbriel-git`/
+escritorio existen: `umbriel-b3l0w`/`noctalia-b3l0w` en `stable` y `umbriel-git`/
 `noctalia-git` en `edge`. La usan las dos mitades del módulo: el `--check`
 y el comando a mano. Si una preguntara por un canal distinto de la otra,
 el check diría que lo que tenés instalado no está instalado.

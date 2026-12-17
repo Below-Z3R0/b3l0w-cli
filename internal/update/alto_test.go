@@ -183,7 +183,7 @@ func TestBug_A3_CheckDesktopPreguntaPorLosPaquetesDelCanal(t *testing.T) {
 		canal string
 		want  []string
 	}{
-		{"stable", []string{"umbriel", "noctalia"}},
+		{"stable", []string{"umbriel-b3l0w", "noctalia-b3l0w"}},
 		{"edge", []string{"umbriel-git", "noctalia-git"}},
 	}
 	for _, c := range cases {
@@ -197,11 +197,12 @@ func TestBug_A3_CheckDesktopPreguntaPorLosPaquetesDelCanal(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		// Se captura qué paquetes se le piden al AUR.
+		// Se captura qué paquetes se le piden a la fuente remota del
+		// canal: stable → repos de pacman (pacman -Si), edge → AUR.
 		var pedidos []string
-		orig := aurLookup
-		t.Cleanup(func() { aurLookup = orig })
-		aurLookup = func(names []string) ([]versioncheck.Package, error) {
+		orig, origRepo := aurLookup, repoLookup
+		t.Cleanup(func() { aurLookup, repoLookup = orig, origRepo })
+		fuente := func(names []string) ([]versioncheck.Package, error) {
 			pedidos = append(pedidos, names...)
 			out := make([]versioncheck.Package, 0, len(names))
 			for _, n := range names {
@@ -209,6 +210,8 @@ func TestBug_A3_CheckDesktopPreguntaPorLosPaquetesDelCanal(t *testing.T) {
 			}
 			return out, nil
 		}
+		aurLookup = fuente
+		repoLookup = fuente
 
 		// pacman y vercmp falsos: el check no sale a la red ni al sistema.
 		dir := t.TempDir()

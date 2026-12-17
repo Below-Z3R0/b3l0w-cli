@@ -39,6 +39,7 @@ import (
 var (
 	selfCheck     = selfupdate.Check
 	aurLookup     = versioncheck.AUR
+	repoLookup    = repoPackageLookup
 	registrySync  = registry.Sync
 	releaseCheck  = releases.Check
 	pluginSources = plugins.Sources
@@ -751,7 +752,9 @@ func checkPlugins() {
 // sí lo está.
 func desktopPackages(ch string) []string {
 	if ch == channel.Stable {
-		return []string{"umbriel", "noctalia"}
+		// stable = los paquetes b3l0w del escritorio (b3l0w-desktop-meta
+		// depende de estos); están en el repo b3l0w, no en AUR.
+		return []string{"umbriel-b3l0w", "noctalia-b3l0w"}
 	}
 	return []string{"umbriel-git", "noctalia-git"}
 }
@@ -762,9 +765,25 @@ func desktopPackages(ch string) []string {
 // El mensaje no cambia: lo que mentía era el código de salida (M6).
 func checkDesktop() bool {
 	ch := channel.Current()
-	remote, err := aurLookup(desktopPackages(ch))
+	// stable: umbriel y noctalia están en los repos de pacman
+	// (cachyos-extra), no en AUR — consultar el AUR daba "no encontrados"
+	// y el check fallaba en una instalación al día. edge: los -git sí
+	// viven en AUR.
+	var (
+		remote []versioncheck.Package
+		err    error
+	)
+	if ch == channel.Stable {
+		remote, err = repoLookup(desktopPackages(ch))
+	} else {
+		remote, err = aurLookup(desktopPackages(ch))
+	}
 	if err != nil {
-		output.Warn("escritorio: no se pudo consultar AUR")
+		if ch == channel.Stable {
+			output.Warn("escritorio: no se pudo consultar el repo")
+		} else {
+			output.Warn("escritorio: no se pudo consultar AUR")
+		}
 		return false
 	}
 	for _, pkg := range remote {
@@ -869,4 +888,50 @@ func compareVersions(local, remote string) int {
 		return 0
 	}
 	return n
+}
+
+// repoPackageLookup consulta la versión de los paquetes en los repos de
+// pacman (base de datos de sync local, sin red): `pacman -Si <pkg>`.
+//
+// Lo usa el canal stable: umbriel-b3l0w y noctalia-b3l0w están en el
+// repo b3l0w de pacman, no en AUR. La salida de pacman viene localizada
+// (Versión en es), por eso campoPacman acepta las dos etiquetas.
+var repoPackageLookup = func(names []string) ([]versioncheck.Package, error) {
+	var out []versioncheck.Package
+	var faltan []string
+	for _, name := range names {
+		raw, err := kitsystem.Run("pacman", "-Si", name)
+		if err != nil {
+			faltan = append(faltan, name)
+			continue
+		}
+		ver := campoPacman(raw, "Version", "Versión")
+		if ver == "" {
+			faltan = append(faltan, name)
+			continue
+		}
+		out = append(out, versioncheck.Package{Name: name, Version: ver})
+	}
+	if len(faltan) > 0 {
+		return out, fmt.Errorf("repos: no encontrados: %s", strings.Join(faltan, ", "))
+	}
+	return out, nil
+}
+
+// campoPacman devuelve el valor de una línea "Etiqueta : valor" de la
+// salida de pacman (-Si/-Qi).
+func campoPacman(out string, claves ...string) string {
+	for _, line := range strings.Split(out, "\n") {
+		izq, der, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		izq = strings.TrimSpace(izq)
+		for _, clave := range claves {
+			if izq == clave {
+				return strings.TrimSpace(der)
+			}
+		}
+	}
+	return ""
 }

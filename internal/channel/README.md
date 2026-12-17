@@ -11,7 +11,7 @@ usuario para:
 
 - Mostrar el canal en `b3l0w channel` y en los chequeos.
 - Sugerir los paquetes correctos al actualizar el escritorio: en
-  `stable` son `umbriel` y `noctalia`; en `edge`, `umbriel-git` y
+  `stable` son `umbriel-b3l0w` y `noctalia-b3l0w`; en `edge`, `umbriel-git` y
   `noctalia-git`.
 
 Un archivo de texto con el nombre del canal alcanza. Todo lo demás

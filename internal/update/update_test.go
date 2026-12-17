@@ -605,8 +605,8 @@ func TestDesktopUpdateMuestraElComandoPorCanal(t *testing.T) {
 		want  string
 		no    string
 	}{
-		{"stable", "pacman -S umbriel noctalia", "umbriel-git"},
-		{"edge", "pacman -S umbriel-git noctalia-git", "pacman -S umbriel noctalia"},
+		{"stable", "pacman -S umbriel-b3l0w noctalia-b3l0w", "umbriel-git"},
+		{"edge", "pacman -S umbriel-git noctalia-git", "pacman -S umbriel-b3l0w noctalia-b3l0w"},
 	}
 	for _, c := range cases {
 		home := t.TempDir()
@@ -708,5 +708,24 @@ func TestRunDryRunMuestraElPlan(t *testing.T) {
 	}
 	if !strings.Contains(salida, "programas: 1 se revisarian") {
 		t.Errorf("no contó los programas: %q", salida)
+	}
+}
+
+// TestRepoPackageLookupLeePacmanSi: el canal stable sale de `pacman -Si`
+// (etiqueta localizada incluida) y marca los faltantes como error.
+func TestRepoPackageLookupLeePacmanSi(t *testing.T) {
+	dir := t.TempDir()
+	fakeBin(t, dir, "pacman", "#!/bin/sh\ncase \"$2\" in\numbriel-b3l0w) printf 'Name            : umbriel-b3l0w\\nVersión         : 1:1.1.0.r1979.f95340d-1\\n' ;;\n*) exit 1 ;;\nesac\n")
+	t.Setenv("PATH", dir)
+
+	out, err := repoPackageLookup([]string{"umbriel-b3l0w"})
+	if err != nil {
+		t.Fatalf("repoPackageLookup(umbriel-b3l0w): %v", err)
+	}
+	if len(out) != 1 || out[0].Version != "1:1.1.0.r1979.f95340d-1" {
+		t.Fatalf("esperaba umbriel-b3l0w 1:1.1.0.r1979.f95340d-1, obtuve %+v", out)
+	}
+	if _, err := repoPackageLookup([]string{"noexiste"}); err == nil {
+		t.Fatal("un paquete ausente de los repos tiene que dar error")
 	}
 }
