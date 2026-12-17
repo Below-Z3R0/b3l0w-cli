@@ -109,10 +109,20 @@ func Apply(plan *Plan, opts Options) error {
 	}
 
 	if len(plan.Flatpak) > 0 {
+		// Los flatpaks van a la instalación del usuario (--user): el CLI
+		// corre como el usuario normal y sin agente polkit no puede
+		// desplegar en la de sistema ("Flatpak system operation Deploy not
+		// allowed for user"). Como root, a la de sistema.
+		scope := []string{}
+		if os.Geteuid() != 0 {
+			scope = []string{"--user"}
+		}
 		// flathub tiene que existir; agregarlo es idempotente.
-		_ = run.Interactive("flatpak", "remote-add", "--if-not-exists", "flathub",
+		add := append(append([]string{"remote-add", "--if-not-exists"}, scope...), "flathub",
 			"https://flathub.org/repo/flathub.flatpakrepo")
-		args := append([]string{"install", "-y", "flathub"}, plan.Flatpak...)
+		_ = run.Interactive("flatpak", add...)
+		args := append(append([]string{"install", "-y"}, scope...), "flathub")
+		args = append(args, plan.Flatpak...)
 		if err := run.Interactive("flatpak", args...); err != nil {
 			return fmt.Errorf("flatpak falló: %w", err)
 		}

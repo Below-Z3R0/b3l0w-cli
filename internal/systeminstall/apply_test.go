@@ -61,8 +61,8 @@ func TestApplyOrdenDeEjecucion(t *testing.T) {
 	want := []string{
 		"sudo pacman -S --needed vim",
 		"paru -S --needed noctalia-git",
-		"flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo",
-		"flatpak install -y flathub org.upscayl.Upscayl",
+		"flatpak remote-add --if-not-exists " + flatpakScope() + "flathub https://flathub.org/repo/flathub.flatpakrepo",
+		"flatpak install -y " + flatpakScope() + "flathub org.upscayl.Upscayl",
 		self + " install b3l0w",
 		"sudo systemctl enable docker.socket",
 		"sudo usermod -aG docker,video " + u.Username,
@@ -300,7 +300,7 @@ func TestApplyCadaPasoFallaConSuMensaje(t *testing.T) {
 	}{
 		{"paquetes", &Plan{Packages: []string{"vim"}}, "sudo pacman -S --needed vim", "pacman falló"},
 		{"AUR", &Plan{AUR: []string{"x"}}, "paru -S --needed x", "paru falló"},
-		{"flatpak", &Plan{Flatpak: []string{"org.x"}}, "flatpak install -y flathub org.x", "flatpak falló"},
+		{"flatpak", &Plan{Flatpak: []string{"org.x"}}, "flatpak install -y " + flatpakScope() + "flathub org.x", "flatpak falló"},
 		{"propios", &Plan{Own: []string{"b3l0w"}}, self + " install b3l0w", "no se pudo instalar b3l0w"},
 		{"servicios", &Plan{Services: []string{"sshd"}}, "sudo systemctl enable sshd", "servicios"},
 		{"grupos", &Plan{Groups: []string{"docker"}}, "sudo usermod -aG docker " + u.Username, "grupos"},
@@ -406,4 +406,14 @@ func TestSystemRunnerNoEsNil(t *testing.T) {
 	if got := orReal(&fakeRunner{}); got == nil {
 		t.Fatal("orReal no puede descartar un runner inyectado")
 	}
+}
+
+// flatpakScope es el flag de scope que Apply pone en los comandos de
+// flatpak según quién corre el test: "--user " si no es root (el caso
+// normal), vacío si es root.
+func flatpakScope() string {
+	if os.Geteuid() != 0 {
+		return "--user "
+	}
+	return ""
 }

@@ -41,7 +41,8 @@ ninguno con origen presente y destino ausente (ver BUGS.md, ALTO-1).
 1. **Paquetes** — `sudo pacman -S --needed ...`
 2. **AUR** — `paru` (o `yay`) `-S --needed ...`
 3. **Flatpak** — `flatpak remote-add --if-not-exists flathub ...` y
-   `flatpak install -y flathub ...`
+   `flatpak install -y flathub ...` (con `--user` si no corre como root: sin
+   agente polkit el scope de sistema da «Deploy not allowed for user»)
 4. **Propios** — el binario actual con `install <nombre>`
 5. **Servicios** — `sudo systemctl enable ...`
 6. **Grupos** — `sudo usermod -aG g1,g2 <usuario>`
