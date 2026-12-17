@@ -1,11 +1,14 @@
 package systemdef
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -74,7 +77,40 @@ func remoteGet(client *http.Client) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("system.json remoto: HTTP %d", resp.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, maxRemoteSize))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRemoteSize))
+	if err != nil {
+		return nil, err
+	}
+	// La API de contents a veces ignora el Accept raw y devuelve el
+	// envoltorio JSON con el contenido en base64 ({"content": "...",
+	// "encoding": "base64"}). Es el mismo archivo: se decodifica.
+	if raw := decodeContentsWrapper(body); raw != nil {
+		return raw, nil
+	}
+	return body, nil
+}
+
+// decodeContentsWrapper desempaqueta la respuesta de
+// /repos/.../contents/<archivo> si vino así. nil si no es ese formato.
+func decodeContentsWrapper(body []byte) []byte {
+	var w struct {
+		Content  string `json:"content"`
+		Encoding string `json:"encoding"`
+	}
+	if json.Unmarshal(body, &w) != nil || w.Encoding != "base64" || w.Content == "" {
+		return nil
+	}
+	compact := strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\r' || r == ' ' || r == '\t' {
+			return -1
+		}
+		return r
+	}, w.Content)
+	out, err := base64.StdEncoding.DecodeString(compact)
+	if err != nil {
+		return nil
+	}
+	return out
 }
 
 // BuiltinBytes devuelve el system.json embebido.
