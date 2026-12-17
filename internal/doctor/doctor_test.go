@@ -75,7 +75,10 @@ func fakeEnv(t *testing.T) *Env {
 				Signed: true,
 			}}
 		},
-		PluginsDir:    func() string { return dir },
+		PluginsDir: func() string { return dir },
+		AppDoctors: func() []Result {
+			return []Result{{Level: LevelOk, Message: "configs ok"}}
+		},
 		HasDependency: func(name string) bool { return true },
 	}
 }
@@ -181,6 +184,7 @@ func TestChecksCubrenTodosLosChequeos(t *testing.T) {
 		"backends",
 		"noctalia",
 		"dependencias",
+		"configs",
 		"firmas",
 	}
 

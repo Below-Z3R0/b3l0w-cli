@@ -264,6 +264,21 @@ func updatePlugins() int {
 				output.Warn("plugins: " + err.Error())
 				return 1
 			}
+			// `noctalia plugins lint` (5.7) valida el manifiesto de lo que
+			// quedó materializado: settings leídas sin declarar, entries que
+			// apuntan a archivos inexistentes, claves desconocidas. Sin este
+			// paso, un plugin roto sólo se nota al abrirlo.
+			if out, err := plugins.Lint(plugins.SourceName); err != nil {
+				output.Warn("plugins: la validación del manifiesto falló")
+				// Dim devuelve el texto pintado, no lo imprime: hay que pasarlo
+				// a Printf o el detalle del lint se pierde.
+				for _, linea := range strings.Split(strings.TrimSpace(out), "\n") {
+					if linea != "" {
+						fmt.Printf("%s\n", output.Dim("  "+linea))
+					}
+				}
+				return 1
+			}
 			return 0
 		}
 	}
