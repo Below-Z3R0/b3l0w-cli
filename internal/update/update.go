@@ -728,11 +728,18 @@ func checkPlugins() {
 	}
 	for _, entry := range m.Plugins {
 		local := plugins.InstalledVersion(plugins.DefaultPluginsDir(), entry)
-		switch {
-		case local == "":
+		if local == "" {
 			output.Warn(fmt.Sprintf("%s: no instalado", entry.ID))
-		case local == entry.Version:
+			continue
+		}
+		// Comparación numérica: si lo instalado es más nuevo que el
+		// registro (p. ej. la ISO trae audio 2.0.0 y el catálogo quedó
+		// en 1.0.0), eso no es una actualización a hacer.
+		switch cmp := compareVersions(local, entry.Version); {
+		case cmp == 0:
 			output.Ok(fmt.Sprintf("%s: %s", entry.ID, local))
+		case cmp > 0:
+			output.Ok(fmt.Sprintf("%s: %s (local más nuevo que el registro: %s)", entry.ID, local, entry.Version))
 		default:
 			output.Warn(fmt.Sprintf("%s: %s -> %s", entry.ID, local, entry.Version))
 		}
