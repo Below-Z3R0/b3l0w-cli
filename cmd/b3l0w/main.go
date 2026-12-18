@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 
 	"github.com/Below-Z3R0/b3l0w-cli/internal/apps"
 	"github.com/Below-Z3R0/b3l0w-cli/internal/config"
@@ -75,8 +77,15 @@ func run(args []string) int {
 	}
 
 	// Extensión: b3l0w <nombre> -> b3l0w-<nombre> del directorio privado.
+	// Si la extensión sale con código != 0, ya explicó lo suyo por
+	// stdout/stderr (p. ej. la ayuda con exit 2): se propaga su código
+	// tal cual, sin agregar un "✗ exit status N" que no dice nada.
 	if plugins.Find(command) != "" {
 		if err := plugins.Run(command, rest); err != nil {
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) {
+				return exitErr.ExitCode()
+			}
 			output.Fail(err.Error())
 			return 1
 		}
