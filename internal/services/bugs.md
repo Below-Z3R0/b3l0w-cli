@@ -786,3 +786,19 @@ El `continue` era `svc == nil || svc.Compose == ""` y `Compose` vacío es
 el default válido (`compose.yaml`): con los tres servicios del
 manifiesto sin campo `compose`, el `docker ps` por servicio nunca
 corría. Fix: `if svc == nil { continue }`.
+
+### — El servicio arranca en restart-loop: "Permission denied" en /data
+
+`services install seanime` en la VM pasó de "no such file" (ya
+corregido) a un contenedor en `Restarting (1)`:
+`cp: can't create '/data/config.toml': Permission denied`. El compose
+define `user: "1000:1000"` y bind-montea
+`${HOME}/Services/seanime/{data,anime,downloads}`; en una instalación
+limpia esos dirs no existen y docker los crea como root → uid 1000 no
+puede escribir. El README del repo del servicio dice `mkdir -p` a mano,
+pero el CLI tenía que hacerlo. Fix: `prepararDirectorios(dir, files)`
+en `Install`, `Update` y `Rollback`: `dirsDeVolumenes` lee las secciones
+`volumes:` de los compose, expande `${VAR:-default}` anidado como
+compose (`expandirCompose`), se queda con las rutas absolutas del host y
+hace `MkdirAll`. Tests: `TestDirsDeVolumenes`,
+`TestPrepararDirectoriosCreaLosDelHost`.

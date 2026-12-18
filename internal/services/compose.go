@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Below-Z3R0/b3l0w-cli/kit/paths"
@@ -81,4 +82,127 @@ func fetchCompose(repo, file string) ([]byte, error) {
 		lastErr = fmt.Errorf("%s: no encontrado", file)
 	}
 	return nil, lastErr
+}
+
+// prepararDirectorios crea los directorios del host que el stack
+// bind-montea (volumes con ruta absoluta). Docker los crea como root
+// cuando faltan y el contenedor corre como uid 1000: en una instalación
+// limpia el servicio arrancaba en restart-loop con "Permission denied"
+// al escribir en /data. Los errores no cortan: lo peor que pasa es que
+// docker cree el directorio como root, como antes.
+func prepararDirectorios(dir string, files []string) {
+	for _, d := range dirsDeVolumenes(dir, files) {
+		_ = os.MkdirAll(d, 0o755)
+	}
+}
+
+// dirsDeVolumenes lee los compose y devuelve las rutas del host
+// (absolutas) de los bind-mounts de sus secciones volumes.
+func dirsDeVolumenes(dir string, files []string) []string {
+	var out []string
+	for _, f := range files {
+		data, err := os.ReadFile(filepath.Join(dir, f))
+		if err != nil {
+			continue
+		}
+		volIndent := -1
+		for _, line := range strings.Split(string(data), "\n") {
+			trim := strings.TrimSpace(line)
+			if trim == "" || strings.HasPrefix(trim, "#") {
+				continue
+			}
+			indent := len(line) - len(strings.TrimLeft(line, " \t"))
+			if volIndent >= 0 && indent <= volIndent {
+				volIndent = -1
+			}
+			if strings.HasPrefix(trim, "volumes:") {
+				volIndent = indent
+				continue
+			}
+			if volIndent < 0 || !strings.HasPrefix(trim, "- ") {
+				continue
+			}
+			item := strings.Trim(strings.TrimSpace(strings.TrimPrefix(trim, "- ")), `"'`)
+			host := strings.TrimSpace(expandirCompose(primerCampo(item)))
+			if strings.HasPrefix(host, "/") {
+				out = append(out, host)
+			}
+		}
+	}
+	return out
+}
+
+// primerCampo corta un item de volume en el primer ':' que no está
+// dentro de ${...}: "${VAR:-${HOME}/x}/data:/data" → "${VAR:-${HOME}/x}/data".
+func primerCampo(item string) string {
+	depth := 0
+	for i := 0; i < len(item); i++ {
+		switch item[i] {
+		case '{':
+			depth++
+		case '}':
+			if depth > 0 {
+				depth--
+			}
+		case ':':
+			if depth == 0 {
+				return item[:i]
+			}
+		}
+	}
+	return item
+}
+
+// expandirCompose expande ${VAR:-default} (anidado) y $VAR con el
+// entorno actual, como hace compose con el .env del proyecto.
+func expandirCompose(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] != '$' {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		if i+1 < len(s) && s[i+1] == '{' {
+			depth, j := 0, i+1
+			for ; j < len(s); j++ {
+				if s[j] == '{' {
+					depth++
+				} else if s[j] == '}' {
+					depth--
+					if depth == 0 {
+						break
+					}
+				}
+			}
+			if j >= len(s) {
+				b.WriteString(s[i:])
+				return b.String()
+			}
+			expr := s[i+2 : j]
+			if k := strings.Index(expr, ":-"); k >= 0 {
+				if v := os.Getenv(expr[:k]); v != "" {
+					b.WriteString(v)
+				} else {
+					b.WriteString(expandirCompose(expr[k+2:]))
+				}
+			} else {
+				b.WriteString(os.Getenv(expr))
+			}
+			i = j + 1
+			continue
+		}
+		j := i + 1
+		for j < len(s) && (s[j] == '_' || s[j] >= 'a' && s[j] <= 'z' || s[j] >= 'A' && s[j] <= 'Z' || s[j] >= '0' && s[j] <= '9') {
+			j++
+		}
+		if j > i+1 {
+			b.WriteString(os.Getenv(s[i+1 : j]))
+			i = j
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
 }

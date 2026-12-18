@@ -130,6 +130,7 @@ func (in *Installer) Rollback(svc Service, state *State) (*State, error) {
 		return nil, derr
 	}
 	files := ComposeFiles(svc, state.Variant)
+	prepararDirectorios(dir, files)
 	env := map[string]string{"IMAGE": rollbackTag}
 	if err := in.Docker.Up(dir, files, env); err != nil {
 		return nil, fmt.Errorf("up: %w", err)

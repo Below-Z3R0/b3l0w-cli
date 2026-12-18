@@ -318,3 +318,10 @@ y puede fallar a propósito, para probar los caminos de error.
   `~/.local/state/b3l0w/services/compose/<id>/`.
 - `TestEnsureComposeUsaElClonLocal`: con
   `~/Documents/Github/<repo>/compose.yaml` presente, usa ese dir.
+
+### Preparar directorios del host (2026-12-18)
+
+- `TestDirsDeVolumenes`: expande `${VAR:-${HOME}/...}` anidado, ignora
+  puertos y volúmenes con nombre; devuelve solo rutas absolutas.
+- `TestPrepararDirectoriosCreaLosDelHost`: `prepararDirectorios` crea el
+  dir del bind-mount en el home antes del up.

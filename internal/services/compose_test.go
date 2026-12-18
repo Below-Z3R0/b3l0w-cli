@@ -63,3 +63,63 @@ func TestEnsureComposeUsaElClonLocal(t *testing.T) {
 		t.Errorf("dir = %q, quería el clon local %q", dir, local)
 	}
 }
+
+// TestDirsDeVolumenes: los bind-mounts del compose se expanden como
+// compose (${VAR:-default} anidado) y solo quedan las rutas absolutas
+// del host; los puertos y los volúmenes con nombre no son directorios.
+func TestDirsDeVolumenes(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	dir := t.TempDir()
+	compose := `services:
+  app:
+    image: x
+    volumes:
+      - ${SEANIME_HOME:-${HOME}/Services/seanime}/data:/data
+      - ${VAULT_PATH:-${HOME}/Documents/Knowledge}:${VAULT_PATH:-${HOME}/Documents/Knowledge}:ro
+      - named_vol:/var/lib/x
+    ports:
+      - "127.0.0.1:8080:8080"
+volumes:
+  named_vol: {}
+`
+	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(compose), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := dirsDeVolumenes(dir, []string{"compose.yaml"})
+	quiero := []string{
+		filepath.Join(home, "Services", "seanime", "data"),
+		filepath.Join(home, "Documents", "Knowledge"),
+	}
+	if len(got) != len(quiero) {
+		t.Fatalf("dirsDeVolumenes = %v, quería %v", got, quiero)
+	}
+	for i := range quiero {
+		if got[i] != quiero[i] {
+			t.Errorf("[%d] = %q, quería %q", i, got[i], quiero[i])
+		}
+	}
+}
+
+// TestPrepararDirectoriosCreaLosDelHost: en una instalación limpia el
+// dir del bind-mount no existe; docker lo crearía como root y el
+// contenedor (uid 1000) no podría escribir. prepararDirectorios lo crea
+// antes del up, con el usuario actual.
+func TestPrepararDirectoriosCreaLosDelHost(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	compose := "services:\n  app:\n    image: x\n    volumes:\n      - ${HOME}/Services/seanime/data:/data\n"
+	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(compose), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	prepararDirectorios(dir, []string{"compose.yaml"})
+
+	st, err := os.Stat(filepath.Join(home, "Services", "seanime", "data"))
+	if err != nil || !st.IsDir() {
+		t.Errorf("no se creó el dir del volumen: %v", err)
+	}
+}

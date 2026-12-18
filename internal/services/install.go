@@ -142,6 +142,7 @@ func (in *Installer) Install(svc Service, variant string, dryRun bool) (*State, 
 		return nil, derr
 	}
 	files := ComposeFiles(svc, chosen)
+	prepararDirectorios(dir, files)
 	env := map[string]string{"IMAGE": tag}
 	if err := in.Docker.Up(dir, files, env); err != nil {
 		return nil, fmt.Errorf("up: %w", err)
@@ -340,6 +341,7 @@ func (in *Installer) Update(svc Service, state *State, rebuild bool, yes bool) (
 		return &previous, derr
 	}
 	files := ComposeFiles(svc, state.Variant)
+	prepararDirectorios(dir, files)
 	// El env lleva el tag resuelto, no el del estado: si el estado no
 	// tiene tag, compose levanta su default y corre otra imagen.
 	env := map[string]string{"IMAGE": tag}
