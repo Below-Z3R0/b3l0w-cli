@@ -14,8 +14,8 @@
       "name": "b3l0w Audio",
       "repo": "Below-Z3R0/b3l0w-plugins",
       "path": "audio",
-      "version": "1.0.0",
-      "plugin_api": 43
+      "version": "2.0.0",
+      "plugin_api": 56
     },
     {
       "id": "b3l0w/audit",
@@ -30,7 +30,7 @@
       "name": "b3l0w Containers",
       "repo": "Below-Z3R0/b3l0w-plugins",
       "path": "containers",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "plugin_api": 56
     },
     {
@@ -55,7 +55,7 @@
       "repo": "Below-Z3R0/b3l0w-plugins",
       "path": "kanban",
       "version": "1.0.0",
-      "plugin_api": 43
+      "plugin_api": 56
     },
     {
       "id": "b3l0w/net",
@@ -63,7 +63,7 @@
       "repo": "Below-Z3R0/b3l0w-plugins",
       "path": "net",
       "version": "1.0.0",
-      "plugin_api": 43
+      "plugin_api": 56
     },
     {
       "id": "b3l0w/wallpaper",
@@ -78,8 +78,8 @@
       "name": "b3l0w YouTube Music",
       "repo": "Below-Z3R0/b3l0w-plugins",
       "path": "ytmusic",
-      "version": "1.0.0",
-      "plugin_api": 43
+      "version": "1.1.1",
+      "plugin_api": 56
     }
   ]
 }

@@ -11,7 +11,7 @@ El CLI no los guarda: los publica y Noctalia los materializa.
 
 | | Qué es | Dónde vive |
 |---|---|---|
-| Extensión del CLI | binario `b3l0w-<nombre>` | dir privado (`paths.PluginsDir()`) |
+| Extensión del CLI | binario `b3l0w-<nombre>` | `paths.PluginsDir()` (usuario) y `SystemDir` = `/usr/lib/b3l0w/plugins` (paquete) |
 | Plugin de Noctalia | carpeta Luau con `plugin.toml` | repo `b3l0w-plugins` |
 
 `b3l0w-anilist` (el binario) y `b3l0w/anilist` (el plugin de Noctalia)
@@ -19,15 +19,19 @@ son cosas distintas: por eso las extensiones no se mezclan con el
 catálogo ni se instalan desde el registry. `Discover()` las lista,
 `Find()` busca una y `Run()` la ejecuta heredando la terminal.
 
-El directorio de las extensiones es privado a propósito: cualquiera que
+El directorio del usuario es privado a propósito (`0700`): cualquiera que
 pueda escribir en el PATH podría poner un `b3l0w-update` y correrlo con
-este usuario. Git lo permite y es un riesgo aceptado; acá no.
+este usuario. Git lo permite y es un riesgo aceptado; acá no. Después del
+del usuario se busca `/usr/lib/b3l0w/plugins`, donde el paquete
+`b3l0w-cli` instala sus extensiones (es de root: nadie sin root escribe
+ahí). `Discover()` suma los dos directorios sin repetir nombres; `Find()`
+devuelve primero la del usuario.
 
 ## El manifiesto: plugins.json
 
 Es la lista de plugins que el CLI conoce, con dos copias:
 
-- **embebida**: `internal/plugins/plugins.json` (10 plugins, API 43).
+- **embebida**: `internal/plugins/plugins.json` (10 plugins).
 - **de red**: `plugins/plugins.json` del repo `b3l0w`, servido por
   `raw.githubusercontent.com/Below-Z3R0/b3l0w/main`.
 

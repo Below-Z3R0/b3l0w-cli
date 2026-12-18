@@ -75,6 +75,8 @@ type Env struct {
 	ReleaseStatus func(m *config.Manifest) []releases.Status
 	// PluginsDir devuelve el directorio de extensiones.
 	PluginsDir func() string
+	// PluginNames lista las extensiones disponibles (usuario + sistema).
+	PluginNames func() []string
 	// AppDoctors corre los validadores de config de las apps externas
 	// (hermes, umbriel, noctalia, kitty, fish, nvim).
 	AppDoctors func() []Result
@@ -100,6 +102,7 @@ func defaultEnv() *Env {
 		Dependencies:     plugins.Dependencies,
 		ReleaseStatus:    releases.Check,
 		PluginsDir:       paths.PluginsDir,
+		PluginNames:      plugins.Discover,
 		AppDoctors:       func() []Result { return checkAppConfigs(runCommand) },
 		PackageInstalled: packageInstalled,
 	}
@@ -211,13 +214,19 @@ func (e *Env) checks(m *config.Manifest) []Check {
 			},
 		},
 		{
-			// Directorio de extensiones: si existe, tiene que ser privado.
+			// Directorio de extensiones del usuario. Si no existe pero el
+			// paquete sí trajo extensiones del sistema
+			// (/usr/lib/b3l0w/plugins), no hay nada que avisar: el CLI anda.
+			// Si existe, tiene que ser privado.
 			Name: "plugins",
 			Run: func() ([]Result, int) {
 				dir := e.PluginsDir()
 				info, err := os.Stat(dir)
 				switch {
 				case os.IsNotExist(err):
+					if n := len(e.PluginNames()); n > 0 {
+						return []Result{{Level: LevelOk, Message: fmt.Sprintf("plugins: %d extensión(es) del sistema (sin directorio propio)", n)}}, 0
+					}
 					return []Result{{Level: LevelWarn, Message: fmt.Sprintf("plugins: %s todavía no existe", dir)}}, 0
 				case err != nil:
 					return []Result{{Level: LevelError, Message: fmt.Sprintf("plugins: %v", err)}}, 0

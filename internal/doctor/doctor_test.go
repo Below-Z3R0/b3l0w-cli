@@ -76,6 +76,7 @@ func fakeEnv(t *testing.T) *Env {
 			}}
 		},
 		PluginsDir: func() string { return dir },
+		PluginNames: func() []string { return nil },
 		AppDoctors: func() []Result {
 			return []Result{{Level: LevelOk, Message: "configs ok"}}
 		},
@@ -400,6 +401,19 @@ func TestChequeoPlugins(t *testing.T) {
 		assertUnResultado(t, r, LevelWarn, "todavía no existe")
 		if r.errores != 0 {
 			t.Errorf("un directorio ausente es un aviso: obtuve %d errores", r.errores)
+		}
+	})
+
+	t.Run("ok: extensiones del sistema sin directorio propio", func(t *testing.T) {
+		e := fakeEnv(t)
+		e.PluginsDir = func() string {
+			return filepath.Join(t.TempDir(), "no-existe")
+		}
+		e.PluginNames = func() []string { return []string{"anilist", "docker"} }
+		r := correrCheck(t, e, manifestVacio(), "plugins")
+		assertUnResultado(t, r, LevelOk, "del sistema")
+		if r.errores != 0 {
+			t.Errorf("las extensiones del sistema no suman errores: obtuve %d", r.errores)
 		}
 	})
 

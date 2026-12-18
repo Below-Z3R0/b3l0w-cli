@@ -16,6 +16,8 @@ La clave privada nunca sale de `~/.gnupg-b3l0w`: no va a CI, ni al repo, ni a un
 ```bash
 go build -ldflags "-X github.com/Below-Z3R0/b3l0w-cli/internal/version.Version=vX.Y.Z" \
   -o b3l0w ./cmd/b3l0w
+# Extensiones del CLI para desarrollo, en el directorio del usuario (el
+# paquete b3l0w-cli las instala en /usr/lib/b3l0w/plugins):
 go build -o ~/.local/lib/b3l0w/plugins/b3l0w-we      ./cmd/b3l0w-we
 go build -o ~/.local/lib/b3l0w/plugins/b3l0w-docker  ./cmd/b3l0w-docker
 go build -o ~/.local/lib/b3l0w/plugins/b3l0w-anilist ./cmd/b3l0w-anilist

@@ -4,7 +4,7 @@
 # El binario va a /usr/bin: una sola ruta, un solo dueño.
 pkgname=b3l0w-cli
 pkgver=0.5.1
-pkgrel=6
+pkgrel=7
 pkgdesc="CLI de administración de b3l0wz3r0-os"
 arch=(x86_64)
 url="https://github.com/Below-Z3R0/b3l0w-cli"
@@ -35,10 +35,22 @@ build() {
 	CGO_ENABLED=0 go build -trimpath \
 		-ldflags "-s -w -X github.com/Below-Z3R0/b3l0w-cli/internal/version.Version=v$pkgver" \
 		-o b3l0w ./cmd/b3l0w
+	# Extensiones del CLI: los plugins de Noctalia (anilist, containers,
+	# ytmusic, wallpaper, settings) las invocan como `b3l0w <nombre>`.
+	# El paquete las trae en /usr/lib/b3l0w/plugins para que una
+	# instalación limpia funcione sin compilar nada a mano.
+	for ext in anilist docker we ytmusic settings; do
+		CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" \
+			-o "b3l0w-$ext" "./cmd/b3l0w-$ext"
+	done
 }
 
 package() {
 	install -Dm755 "$srcdir/b3l0w" "$pkgdir/usr/bin/b3l0w"
+	for ext in anilist docker we ytmusic settings; do
+		install -Dm755 "$srcdir/b3l0w-$ext" \
+			"$pkgdir/usr/lib/b3l0w/plugins/b3l0w-$ext"
+	done
 	install -Dm644 "$srcdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
 
 	# El actualizador visible es b3l0w; por debajo sigue llamando a

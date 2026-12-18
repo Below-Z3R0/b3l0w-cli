@@ -203,12 +203,18 @@ Los **backends** de los plugins vienen embebidos en el binario y se ejecutan con
 
 ## Extensiones del CLI
 
-Los binarios `b3l0w-<nombre>` de `~/.local/lib/b3l0w/plugins/` (0700) son
-**extensiones del CLI**, no plugins de Noctalia: `b3l0w-anilist` (el binario) y
-`b3l0w/anilist` (el plugin de Noctalia) son cosas distintas.
+Los binarios `b3l0w-<nombre>` son **extensiones del CLI**, no plugins de Noctalia:
+`b3l0w-anilist` (el binario) y `b3l0w/anilist` (el plugin de Noctalia) son cosas
+distintas. Se buscan en dos lugares, en este orden:
+
+1. `~/.local/lib/b3l0w/plugins/` (0700) — las del usuario; pisan a las del sistema.
+2. `/usr/lib/b3l0w/plugins/` — las que instala el paquete `b3l0w-cli`
+   (`b3l0w-anilist`, `b3l0w-docker`, `b3l0w-we`, `b3l0w-ytmusic`, `b3l0w-settings`):
+   los plugins `b3l0w/anilist`, `b3l0w/containers`, `b3l0w/wallpaper` y
+   `b3l0w/ytmusic` las invocan como `b3l0w <nombre>`.
 
 ```bash
-b3l0w extensions        # lista las extensiones
+b3l0w extensions        # lista las extensiones (usuario + sistema)
 b3l0w we <args>         # ejecuta una
 ```
 
