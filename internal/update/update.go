@@ -568,6 +568,11 @@ func updateDotfiles(opts Options) int {
 	return 0
 }
 
+// dotfilesEnSistema es donde la ISO deja los dotfiles en el sistema
+// instalado (shellprocess@dotfiles los copia a /usr/share/b3l0w). Es
+// variable para que los tests no dependan del host.
+var dotfilesEnSistema = "/usr/share/b3l0w/dotfiles"
+
 func defaultDotfilesDir() string {
 	home := paths.Home()
 	if home == "" {
@@ -576,6 +581,7 @@ func defaultDotfilesDir() string {
 	candidates := []string{
 		filepath.Join(home, "Documents", "Github", "b3l0w", "dotfiles"),
 		filepath.Join(home, ".local", "share", "b3l0w", "dotfiles"),
+		dotfilesEnSistema,
 	}
 	for _, path := range candidates {
 		if info, err := os.Stat(path); err == nil && info.IsDir() {

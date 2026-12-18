@@ -196,9 +196,27 @@ func TestDefaultDotfilesDirCaeAlShare(t *testing.T) {
 // y el llamador avisa que falta --dotfiles-dir.
 func TestDefaultDotfilesDirSinDotfiles(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	defer func(prev string) { dotfilesEnSistema = prev }(dotfilesEnSistema)
+	dotfilesEnSistema = filepath.Join(t.TempDir(), "no-existe")
 
 	if got := defaultDotfilesDir(); got != "" {
 		t.Errorf("defaultDotfilesDir() = %q, quería vacío", got)
+	}
+}
+
+// TestDefaultDotfilesDirCaeAlSistema en el sistema instalado los dotfiles
+// viven en /usr/share/b3l0w/dotfiles: es el último candidato.
+func TestDefaultDotfilesDirCaeAlSistema(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	sistema := t.TempDir()
+	if err := os.MkdirAll(sistema, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	defer func(prev string) { dotfilesEnSistema = prev }(dotfilesEnSistema)
+	dotfilesEnSistema = sistema
+
+	if got := defaultDotfilesDir(); got != sistema {
+		t.Errorf("defaultDotfilesDir() = %q, quería %q", got, sistema)
 	}
 }
 
