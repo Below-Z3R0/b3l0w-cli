@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -124,13 +125,18 @@ func SwitchVariant(opts VariantOptions) (*VariantResult, error) {
 }
 
 // ServiceDir es donde vive el stack del servicio: el repo de la distro
-// clonado en el home.
+// clonado en el home o, si no hay clon (instalación limpia), el caché
+// de compose que baja EnsureCompose de GitHub.
 func ServiceDir(svc Service) string {
 	home := paths.Home()
 	if home == "" {
 		return ""
 	}
-	return filepath.Join(home, "Documents", "Github", repoName(svc.Repo))
+	local := filepath.Join(home, "Documents", "Github", repoName(svc.Repo))
+	if _, err := os.Stat(filepath.Join(local, ComposeFile(svc))); err == nil {
+		return local
+	}
+	return ComposeCacheDir(svc)
 }
 
 func repoName(repo string) string {

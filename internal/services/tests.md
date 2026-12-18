@@ -310,3 +310,11 @@ go test ./internal/services/ -count=1 -race
 **Nunca se toca Docker real.** El adapter llama a `docker` por el
 `PATH`, así que los tests ponen un stub delante: registra cada llamada
 y puede fallar a propósito, para probar los caminos de error.
+
+### Pruebas en VM (2026-12-18)
+
+- `TestEnsureComposeBajaDelRepoCuandoNoHayClon`: sin clon local,
+  `EnsureCompose` baja `compose.yaml` del repo (httptest) al caché
+  `~/.local/state/b3l0w/services/compose/<id>/`.
+- `TestEnsureComposeUsaElClonLocal`: con
+  `~/Documents/Github/<repo>/compose.yaml` presente, usa ese dir.

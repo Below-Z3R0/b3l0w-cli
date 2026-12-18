@@ -45,6 +45,8 @@ func servicesInstall(args []string) int {
 		switch {
 		case arg == "--yes" || arg == "-y":
 			// el install no pregunta nada
+		case arg == "--dry-run":
+			// ya lo agarro servicePaths: acá solo se descarta
 		case strings.HasPrefix(arg, "--variant="):
 			variant = strings.TrimPrefix(arg, "--variant=")
 		case strings.HasPrefix(arg, "-"):
@@ -166,7 +168,9 @@ func servicesStatus(args []string) int {
 		if state.Provider != "" {
 			fmt.Printf("  %-10s provider: %s\n", "", state.Provider)
 		}
-		if svc == nil || svc.Compose == "" {
+		// Compose vacío es el default (compose.yaml): no es motivo para
+		// saltear el docker ps (antes se salteaba y no mostraba contenedores).
+		if svc == nil {
 			continue
 		}
 		variant := ""

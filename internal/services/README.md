@@ -10,7 +10,7 @@
 |---|---|---|
 | **Manifiesto** | `services/services.json` (repo de distro) | Definición: id, imagen, variantes, puertos, health, compose |
 | **Imágenes** | GHCR (`ghcr.io/below-z3r0/<id>`) | Un tag por variante: `cpu-latest`, `cuda-latest`, `intel-latest`, `amd-latest` |
-| **Repo del servicio** | `~/Documents/Github/<repo>` | El `compose.yaml` (y el override por variante) que el CLI levanta |
+| **Repo del servicio** | `~/Documents/Github/<repo>` o el caché `~/.local/state/b3l0w/services/compose/<id>/` | El `compose.yaml` (y el override por variante) que el CLI levanta. Si no hay clon local, `EnsureCompose` lo baja de GitHub (raw, rama `main` o `master`) |
 
 El manifiesto **no** dice qué está publicado**: eso lo dice el registry.
 `Available` es una caché; `b3l0w services sync` la recalcula.

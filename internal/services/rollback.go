@@ -125,7 +125,10 @@ func (in *Installer) Rollback(svc Service, state *State) (*State, error) {
 	state.PreviousDigest = NormalizeDigest(current.Digest)
 	state.UpdatedAt = nowRFC3339()
 
-	dir := in.repoDir(svc)
+	dir, derr := in.composeDir(svc, state.Variant)
+	if derr != nil {
+		return nil, derr
+	}
 	files := ComposeFiles(svc, state.Variant)
 	env := map[string]string{"IMAGE": rollbackTag}
 	if err := in.Docker.Up(dir, files, env); err != nil {

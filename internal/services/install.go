@@ -137,7 +137,10 @@ func (in *Installer) Install(svc Service, variant string, dryRun bool) (*State, 
 	}
 	digest, _ := in.Docker.ImageDigest(image)
 
-	dir := in.repoDir(svc)
+	dir, derr := in.composeDir(svc, chosen)
+	if derr != nil {
+		return nil, derr
+	}
 	files := ComposeFiles(svc, chosen)
 	env := map[string]string{"IMAGE": tag}
 	if err := in.Docker.Up(dir, files, env); err != nil {
@@ -253,6 +256,15 @@ func parseProvider(body string) string {
 	return ""
 }
 
+// composeDir es el directorio del compose: el override de los tests o
+// el real, que baja el compose de GitHub si no hay clon en el home.
+func (in *Installer) composeDir(svc Service, variant string) (string, error) {
+	if in.RepoDir != nil {
+		return in.RepoDir(svc), nil
+	}
+	return EnsureCompose(svc, variant)
+}
+
 func (in *Installer) repoDir(svc Service) string {
 	if in.RepoDir != nil {
 		return in.RepoDir(svc)
@@ -323,7 +335,10 @@ func (in *Installer) Update(svc Service, state *State, rebuild bool, yes bool) (
 	state.Image = svc.Image + ":" + tag
 	state.UpdatedAt = time.Now().Format(time.RFC3339)
 
-	dir := in.repoDir(svc)
+	dir, derr := in.composeDir(svc, state.Variant)
+	if derr != nil {
+		return &previous, derr
+	}
 	files := ComposeFiles(svc, state.Variant)
 	// El env lleva el tag resuelto, no el del estado: si el estado no
 	// tiene tag, compose levanta su default y corre otra imagen.

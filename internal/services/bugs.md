@@ -752,3 +752,37 @@ está limpio salvo estos dos archivos.
 | M6 | `TagFor` en `default` salta los tags `buildcache-`, igual que `AvailableVariants` | `TestTagForDefaultSaltaBuildcache` |
 | M7 | `LoadState` fuerza el `id` del archivo: el del JSON no puede hacer que `Save` escriba en otro lado | `TestLoadStateFuerzaElIDDelArchivo` |
 | M4 | Descartado: es el mismo caso que M5 (el chequeo de disco desaparece si `DiskFree` falla), cubierto por ese arreglo | código |
+
+
+---
+
+## Pruebas en VM — instalación limpia (2026-12-18)
+
+### — `services install` no funciona en una instalación limpia (compose en un repo que nadie clonó)
+
+`b3l0w services install seanime` fallaba con
+`compose file "/home/b3l0w/Documents/Github/b3l0w-seanime/compose.yaml" is invalid: ... no such file or directory`:
+`repoDir()`/`ServiceDir()` asumen el repo de la distro clonado en
+`~/Documents/Github/<repo>`, que en una instalación limpia no existe
+(tampoco lo hay con ese nombre en el host: los repos tienen dos capas).
+Fix: `EnsureCompose()` (compose.go) — si el clon local tiene el
+compose, se usa; si no, se bajan `ComposeFiles(variant)` de
+raw.githubusercontent.com (`main`, después `master`) a
+`~/.local/state/b3l0w/services/compose/<id>/`. `ServiceDir` devuelve el
+caché cuando no hay clon; `Install`/`Update`/`Rollback` usan
+`composeDir()`. Tests: `TestEnsureComposeBajaDelRepoCuandoNoHayClon`,
+`TestEnsureComposeUsaElClonLocal`.
+
+### — `services install <id> --dry-run` daba "flag desconocido"
+
+`servicePaths` deja `--dry-run` en `rest` (viene de `desconocidos`) y el
+loop de `install` no tenía el caso (logs/remove sí): abortaba con
+`flag desconocido: --dry-run` aunque `dryRun` ya estaba plumbado a
+`in.Install`. Fix: caso `--dry-run` en el loop.
+
+### — `services status` no mostraba los contenedores
+
+El `continue` era `svc == nil || svc.Compose == ""` y `Compose` vacío es
+el default válido (`compose.yaml`): con los tres servicios del
+manifiesto sin campo `compose`, el `docker ps` por servicio nunca
+corría. Fix: `if svc == nil { continue }`.
