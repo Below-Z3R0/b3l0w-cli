@@ -1,6 +1,7 @@
 package systeminstall
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/user"
@@ -416,4 +417,47 @@ func flatpakScope() string {
 		return "--user "
 	}
 	return ""
+}
+
+// TestApplyRegistraBaseDotfiles: tras copiar los dotfiles, Apply deja la
+// base del merge 3-way (dotfiles.json). Sin eso el primer
+// `b3l0w update --dotfiles` del sistema instalado no tiene historia: lo
+// que el escritorio ya tocó sale conflicto falso y un cambio del repo se
+// reporta conflicto en vez de aplicarse.
+func TestApplyRegistraBaseDotfiles(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	root := filepath.Join(t.TempDir(), "dotfiles")
+	src := filepath.Join(root, "fish")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "config.fish"), []byte("set -g x 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	plan := &Plan{Files: []FileStatus{{
+		Src:       src,
+		Dest:      filepath.Join(home, ".config", "fish"),
+		SrcExists: true,
+	}}}
+
+	// Runner real: el `cp -a` del dotfile tiene que ocurrir de verdad
+	// (no usa sudo ni toca afuera de los tempdir).
+	if err := Apply(plan, Options{SyncPlugins: func() {}}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(home, ".local", "state", "b3l0w", "dotfiles.json"))
+	if err != nil {
+		t.Fatalf("no se escribió la base de dotfiles: %v", err)
+	}
+	var st map[string]string
+	if err := json.Unmarshal(data, &st); err != nil {
+		t.Fatalf("dotfiles.json inválido: %v", err)
+	}
+	if _, ok := st["fish/config.fish"]; !ok {
+		t.Errorf("la base no tiene fish/config.fish: %v", st)
+	}
 }

@@ -488,3 +488,24 @@ menos loguear cada paso con `output.Step` antes de ejecutarlo.
   cubierto y debería: `Apply` con plan nil (MEDIO-7), `Build`/`Apply` con
   `Runner` puntero nil (BAJO-1), `Build` cuando falta `flatpak`
   (MEDIO-5) y `Apply` con un destino de dotfile peligroso (ALTO-2).
+
+
+---
+
+## Pruebas en VM (2026-12-18)
+
+### — `install system --apply` no registra la base de dotfiles
+
+Después del firstboot, `~/.local/state/b3l0w/dotfiles.json` no existía:
+`install system` copia los dotfiles con `cp -a` y nunca llama a
+`dotfiles.Adopt`. En el primer `b3l0w update --dotfiles` todo entraba
+por la rama "sin historial" (`baseHash == ""`): los archivos idénticos
+salen como `kept (local change)` (6143 líneas en la VM), y lo que el
+escritorio ya había tocado (`noctalia/config.toml`,
+`umbriel/noctalia.toml`) o un TOML cambiado en el repo salían
+**conflicto** en vez de aplicarse.
+
+Fix: `registrarBaseDotfiles(plan)` al final de `Apply` — deduce el
+dotfiles root de los `Files` (`dotfilesRoot`: Dest bajo `~/.config` y Src
+con el mismo sufijo) y llama `dotfiles.Adopt` (solo agrega bases:
+re-aplicar no pisa el historial). Test: `TestApplyRegistraBaseDotfiles`.

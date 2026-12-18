@@ -53,3 +53,9 @@ pisa un archivo que ya está en su lugar.
 | `Apply` con un perfil real completo | Los tests usan perfiles sintéticos y un `Runner` falso. Un apply real cambiaría la máquina. |
 | El `Runner` real (`systemRunner`) | Solo `TestSystemRunnerNoEsNil` verifica que no sea nil. Ejecutarlo de verdad es `sudo pacman -S`. |
 | Los caminos de error de `copyFile` | Necesitan un filesystem sin permiso. |
+
+### Pruebas en VM (2026-12-18)
+
+- `TestApplyRegistraBaseDotfiles`: tras copiar un dotfile, `Apply`
+  escribe `~/.local/state/b3l0w/dotfiles.json` con la base del archivo
+  (sin eso, el primer `update --dotfiles` no tiene historia).

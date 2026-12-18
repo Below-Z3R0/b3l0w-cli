@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Below-Z3R0/b3l0w-cli/internal/dotfiles"
 	"github.com/Below-Z3R0/b3l0w-cli/internal/plugins"
 
 	"github.com/Below-Z3R0/b3l0w-cli/kit/output"
@@ -172,10 +173,59 @@ func Apply(plan *Plan, opts Options) error {
 		}
 	}
 
+	// La base del merge 3-way queda registrada con lo recién instalado:
+	// sin esto el primer `b3l0w update --dotfiles` del sistema instalado
+	// no tiene historia (lo que el escritorio ya tocó sale conflicto
+	// falso y un cambio del repo se reporta conflicto en vez de aplicarse).
+	registrarBaseDotfiles(plan)
+
 	// Dejar los plugins de Noctalia listos: source y backends.
 	opts.syncPlugins()()
 
 	return nil
+}
+
+// registrarBaseDotfiles adopta como base el contenido actual de los
+// dotfiles instalados. Adopt solo agrega (no pisa una base existente),
+// así que re-aplicar el plan no pierde el historial. Los errores son
+// aviso: la instalación ya quedó hecha.
+func registrarBaseDotfiles(plan *Plan) {
+	root := dotfilesRoot(plan)
+	if root == "" {
+		return
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return
+	}
+	state := filepath.Join(home, ".local", "state", "b3l0w", "dotfiles.json")
+	if _, err := dotfiles.Adopt(root, home, state); err != nil {
+		output.Warn("base de dotfiles: " + err.Error())
+	}
+}
+
+// dotfilesRoot deduce el directorio que espera dotfiles.Pull (el que
+// contiene fish/, noctalia/, ...) desde los Files del plan: el Dest
+// cuelga de ~/.config y el Src termina con el mismo sufijo relativo.
+// Si nada cuelga de ~/.config devuelve "" (no hay base que registrar).
+func dotfilesRoot(plan *Plan) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	cfg := filepath.Join(home, ".config")
+	for _, f := range plan.Files {
+		rel, rerr := filepath.Rel(cfg, f.Dest)
+		if rerr != nil || rel == "." || rel == "" || strings.HasPrefix(rel, "..") {
+			continue
+		}
+		suf := "/" + filepath.ToSlash(rel)
+		src := filepath.ToSlash(f.Src)
+		if strings.HasSuffix(src, suf) {
+			return filepath.FromSlash(strings.TrimSuffix(src, suf))
+		}
+	}
+	return ""
 }
 
 // dryRun informa qué haría Apply, sin ejecutar nada.
