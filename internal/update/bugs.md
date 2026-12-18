@@ -843,3 +843,30 @@ caché local del registry (`XDG_STATE_HOME` temporal).
 | B2 | El warning del sync dice la categoría y al final hay un resumen de cuántos catálogos quedaron sin refrescar | código |
 | B3 | Descartado: lo resolvió M1. Con `--self` solo, `confirmPrompt` ya dice únicamente `b3l0w` | `TestM1_CapasPedidasSelfNoArrastraLasDemas` |
 | B4 | `localVersion` devuelve `(string, error)`: `pacman -Q` exit 1 es "no instalado"; cualquier otro código es un fallo real | `TestLocalVersionNoInstalado`, `TestLocalVersionConError` |
+
+
+---
+
+## Pruebas en VM — sistema instalado (2026-12-18)
+
+Dos fallos que solo aparecen cuando `b3l0w update --dotfiles` corre en
+una instalación limpia (no en el repo de desarrollo):
+
+### M1 — `defaultDotfilesDir` no mira `/usr/share/b3l0w/dotfiles`
+
+`b3l0w update --dotfiles` en el sistema instalado fallaba con
+`dotfiles/ not found; pass --dotfiles-dir=<path>`. Los dotfiles de la
+ISO viven en `/usr/share/b3l0w/dotfiles` (los copia
+`shellprocess@dotfiles` de Calamares) y ese camino no estaba entre los
+candidatos. Fix: tercer candidato `dotfilesEnSistema` (var, para que los
+tests no dependan del host). Tests: `TestDefaultDotfilesDirCaeAlSistema`,
+`TestDefaultDotfilesDirSinDotfiles` (ahora hermético).
+
+### M2 — `umbriel config validate` no acepta la ruta posicional
+
+Con el dir resuelto, el paso de validación abortaba con
+`repo TOML does not validate (umbriel): error: unknown option
+'.../umbriel/config.toml' for config validate`. Umbriel pide `-c
+<archivo>` (igual que `doctor/apps.go` `checkUmbriel`); noctalia sí la
+toma posicional. Fix: `-c` solo para umbriel. Test:
+`TestUpdateDotfilesValidaUmbrielConC`.

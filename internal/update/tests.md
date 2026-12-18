@@ -195,3 +195,11 @@ go test ./internal/update/ -count=1 -cover
 go test ./internal/update/ -count=1 -coverprofile=/tmp/update.cover
 go tool cover -func=/tmp/update.cover
 ```
+### Pruebas en VM (2026-12-18)
+
+- `TestDefaultDotfilesDirCaeAlSistema`: con HOME temporal y
+  `dotfilesEnSistema` apuntando a un dir existente, `defaultDotfilesDir()`
+  cae al del sistema (`/usr/share/b3l0w/dotfiles` en la instalación).
+- `TestUpdateDotfilesValidaUmbrielConC`: fake de umbriel que solo acepta
+  `config validate -c <archivo>`; `updateDotfiles` tiene que llamarlo
+  así (la ruta posicional es "unknown option").
