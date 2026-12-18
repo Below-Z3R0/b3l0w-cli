@@ -4,7 +4,7 @@
 # El binario va a /usr/bin: una sola ruta, un solo dueño.
 pkgname=b3l0w-cli
 pkgver=0.5.1
-pkgrel=10
+pkgrel=11
 pkgdesc="CLI de administración de b3l0wz3r0-os"
 arch=(x86_64)
 url="https://github.com/Below-Z3R0/b3l0w-cli"
