@@ -613,6 +613,34 @@ func TestUpdateDotfilesAdopt(t *testing.T) {
 	}
 }
 
+// TestUpdateDotfilesValidaUmbrielConC: `umbriel config validate` pide la
+// ruta con -c (posicional falla con "unknown option"). El CLI tiene que
+// llamarlo con -c <path>; un fake que solo acepta -c verifica el contrato.
+func TestUpdateDotfilesValidaUmbrielConC(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	repo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, "umbriel"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "umbriel", "config.toml"), []byte("x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	fakeBin(t, dir, "umbriel", "#!/bin/sh\n"+
+		"[ \"$1\" = config ] && [ \"$2\" = validate ] && [ \"$3\" = -c ] && [ -f \"$4\" ] || { echo \"error: unknown option\" >&2; exit 1; }\n"+
+		"echo 'config: ok'\n")
+	t.Setenv("PATH", dir)
+
+	_, _ = capturarSalida(t, func() {
+		if code := updateDotfiles(Options{Adopt: true, DotfilesDir: repo}); code != 0 {
+			t.Errorf("updateDotfiles con umbriel -c = %d, quería 0", code)
+		}
+	})
+}
+
 // TestDesktopUpdateMuestraElComandoPorCanalEl escritorio no se actualiza
 // con pacman: el CLI muestra el comando y el canal.
 //

@@ -456,7 +456,13 @@ func updateDotfiles(opts Options) int {
 			output.Warn(cfg.cmd + " no está instalado: no se valida el TOML del repo")
 			continue
 		}
-		if out, err := kitsystem.RunCombined(cfg.cmd, "config", "validate", path); err != nil {
+		// Umbriel pide la ruta con -c; Noctalia la toma posicional
+		// (ver doctor/apps.go checkUmbriel vs checkNoctalia).
+		args := []string{"config", "validate", path}
+		if cfg.cmd == "umbriel" {
+			args = []string{"config", "validate", "-c", path}
+		}
+		if out, err := kitsystem.RunCombined(cfg.cmd, args...); err != nil {
 			output.Fail("repo TOML does not validate (" + cfg.dir + "): " + out)
 			return 1
 		}
