@@ -22,9 +22,12 @@ func updateCommand(args []string) int {
 			continue
 		}
 		if strings.HasPrefix(arg, "--keep=") {
-			if n, err := strconv.Atoi(strings.TrimPrefix(arg, "--keep=")); err == nil && n > 0 {
-				opts.Keep = n
+			n, err := strconv.Atoi(strings.TrimPrefix(arg, "--keep="))
+			if err != nil || n < 1 {
+				output.Fail("--keep debe ser un entero positivo")
+				return 1
 			}
+			opts.Keep = n
 			continue
 		}
 		switch arg {
@@ -67,21 +70,36 @@ func updateCommand(args []string) int {
 	return withManifest(func(m *config.Manifest) int { return update.Run(m, opts) })
 }
 
-func checkCommand(args []string) int {
-	keep := 20
-	yes := false
+// parseCheckArgs interpreta los flags de `b3l0w check`.
+//
+// `--yes`/`-y` se leen con presente() pero parsearFlags los deja en
+// desconocidos (no están en banderaConValor): sin el filtro de acá,
+// `b3l0w check --yes` fallaba siempre con "flag desconocido: --yes" y
+// la poda de snapshots nunca se podía saltear el prompt.
+func parseCheckArgs(args []string) (keep int, yes bool, errMsg string) {
+	keep = 20
 	f := parsearFlags(args)
 	if v := f.valor("--keep"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
-			output.Fail("--keep debe ser un entero positivo")
-			return 1
+			return 0, false, "--keep debe ser un entero positivo"
 		}
 		keep = n
 	}
 	yes = f.presente("--yes") || f.presente("-y")
 	for _, d := range f.desconocidos {
-		output.Fail("flag desconocido: " + d)
+		if d == "--yes" || d == "-y" {
+			continue
+		}
+		return 0, false, "flag desconocido: " + d
+	}
+	return keep, yes, ""
+}
+
+func checkCommand(args []string) int {
+	keep, yes, errMsg := parseCheckArgs(args)
+	if errMsg != "" {
+		output.Fail(errMsg)
 		return 1
 	}
 	code := withManifest(func(m *config.Manifest) int {

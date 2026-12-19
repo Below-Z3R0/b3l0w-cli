@@ -870,3 +870,16 @@ Con el dir resuelto, el paso de validación abortaba con
 <archivo>` (igual que `doctor/apps.go` `checkUmbriel`); noctalia sí la
 toma posicional. Fix: `-c` solo para umbriel. Test:
 `TestUpdateDotfilesValidaUmbrielConC`.
+
+### — `b3l0w check --yes` → `flag desconocido: --yes`; `update --keep=abc` silencioso
+
+`parsearFlags` deja los flags booleanos (`--yes`, `-y`, `--dry-run`) en
+`desconocidos` (solo `banderaConValor` no va ahí). `checkCommand` leía
+`f.presente("--yes")` y acto seguido fallaba con el mismo flag en el
+loop de `desconocidos`: la poda de snapshots de Limine (`check --keep=N
+--yes`) **nunca** podía saltear el prompt. Fix: `parseCheckArgs(args)`
+(extrae el parseo y filtra `--yes`/`-y`); test `TestParseCheckArgs`.
+
+`b3l0w update --keep=abc` (y `--keep=0`) se ignoraban en silencio
+(`if err == nil && n > 0 { … }` sin else) mientras `check --keep=abc`
+avisaba. Ahora `update` falla con `--keep debe ser un entero positivo`.
