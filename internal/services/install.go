@@ -21,6 +21,9 @@ type Installer struct {
 	RepoDir func(svc Service) string
 	// HealthTimeout es cuanto se espera al healthcheck. Cero = 2 minutos.
 	HealthTimeout time.Duration
+	// DryRun hace que Update solo informe lo que haría: no pulea, no
+	// recrea el stack ni toca el estado.
+	DryRun bool
 }
 
 // ResolveVariant decide la variante: la que pide el usuario, o la
@@ -306,6 +309,10 @@ func (in *Installer) Update(svc Service, state *State, rebuild bool, yes bool) (
 	}
 
 	fmt.Printf("  %s: %s -> %s\n", svc.ID, shortDigest(localDigest), shortDigest(remoteDigest))
+	if in.DryRun {
+		fmt.Println("  → dry-run: no se actualiza")
+		return state, nil
+	}
 	if rebuild {
 		fmt.Println("  → recompilo: pull de la imagen nueva y recreate del stack")
 	} else {

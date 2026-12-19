@@ -79,7 +79,7 @@ func servicesInstall(args []string) int {
 
 // servicesUpdate actualiza los servicios instalados.
 func servicesUpdate(args []string) int {
-	manifest, stateDir, rest, _ := servicePaths(args)
+	manifest, stateDir, rest, dryRun := servicePaths(args)
 	m, err := services.LoadManifest(manifest)
 	if err != nil {
 		output.Fail(err.Error())
@@ -94,6 +94,8 @@ func servicesUpdate(args []string) int {
 			yes = true
 		case arg == "--no-rebuild":
 			rebuild = false
+		case arg == "--dry-run":
+			// ya lo agarro servicePaths: acá solo se descarta
 		case strings.HasPrefix(arg, "--service="):
 			only = strings.TrimPrefix(arg, "--service=")
 		default:
@@ -110,6 +112,7 @@ func servicesUpdate(args []string) int {
 		Docker:   services.NewDocker(),
 		Registry: services.NewRegistry(""),
 		StateDir: stateDir,
+		DryRun:   dryRun,
 	}
 	if len(states) == 0 {
 		output.Warn("no hay servicios instalados")
@@ -119,10 +122,12 @@ func servicesUpdate(args []string) int {
 	// Un fallo tiene que verse en el exit code: un script que hace
 	// "b3l0w services update && echo OK" no puede mentir.
 	fallaron := 0
+	vistos := 0
 	for _, state := range states {
 		if only != "" && state.ID != only {
 			continue
 		}
+		vistos++
 		svc := m.Find(state.ID)
 		if svc == nil {
 			continue
@@ -136,6 +141,10 @@ func servicesUpdate(args []string) int {
 		if newState.UpdatedAt != state.UpdatedAt {
 			output.Ok(fmt.Sprintf("%s actualizado", state.ID))
 		}
+	}
+	if only != "" && vistos == 0 {
+		output.Fail(fmt.Sprintf("servicio no instalado: %s", only))
+		return 1
 	}
 	if fallaron > 0 {
 		return 1

@@ -802,3 +802,15 @@ en `Install`, `Update` y `Rollback`: `dirsDeVolumenes` lee las secciones
 compose (`expandirCompose`), se queda con las rutas absolutas del host y
 hace `MkdirAll`. Tests: `TestDirsDeVolumenes`,
 `TestPrepararDirectoriosCreaLosDelHost`.
+
+### — `services update --dry-run` → "flag desconocido"; `update <id>` inexistente sin aviso
+
+`servicesUpdate` no aceptaba `--dry-run` (`servicePaths` lo deja en
+`rest`) aunque el resto de los verbos sí: "flag desconocido: --dry-run".
+Fix: `Installer.DryRun` (Update solo informa: no pulea, no recrea el
+stack, no guarda estado) + case en el loop; test
+`TestUpdateDryRunNoTocaNada`.
+
+`b3l0w services update nope-xyz --yes` imprimía el encabezado y salía 0
+(el filtro por id no matcheaba nada). Ahora `servicio no instalado:
+nope-xyz`, rc 1.

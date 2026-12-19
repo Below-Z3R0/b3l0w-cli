@@ -455,3 +455,42 @@ func TestTagPorDefectoTomaElTagDeVersion(t *testing.T) {
 		t.Errorf("TagFor(default) = %q, quería latest", got)
 	}
 }
+
+// TestUpdateDryRunNoTocaNada: con DryRun, si hay digest nuevo el update
+// lo informa pero no pulea, no recrea el stack y no guarda estado.
+func TestUpdateDryRunNoTocaNada(t *testing.T) {
+	stub := newDockerStub(t)
+	remoto := "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+	reg, host := fakeRegistry(t, []string{"cpu-latest"}, remoto)
+
+	stateDir := t.TempDir()
+	in := &Installer{
+		Docker:   NewDocker(),
+		Registry: reg,
+		StateDir: stateDir,
+		RepoDir:  func(Service) string { return t.TempDir() },
+		DryRun:   true,
+	}
+	svc := Service{ID: "argos", Image: host + "/repo", Variants: []string{"cpu"}}
+	state := &State{
+		ID: "argos", Variant: "cpu", Tag: "cpu-latest",
+		Image:  host + "/repo:cpu-latest",
+		Digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+	}
+	got, err := in.Update(svc, state, true, true)
+	if err != nil {
+		t.Fatalf("Update dry-run: %v", err)
+	}
+	if ups := stub.callsContaining(t, "up -d"); len(ups) != 0 {
+		t.Errorf("dry-run recreó el stack: %v", ups)
+	}
+	if pulls := stub.callsContaining(t, "pull"); len(pulls) != 0 {
+		t.Errorf("dry-run puleó: %v", pulls)
+	}
+	if got.Digest != state.Digest {
+		t.Errorf("dry-run cambió el digest en memoria: %q", got.Digest)
+	}
+	if _, err := LoadState(stateDir, "argos"); err == nil {
+		t.Error("dry-run guardó estado")
+	}
+}
