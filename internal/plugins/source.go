@@ -25,13 +25,28 @@ const SourceName = "b3l0w"
 // RegistryURL es el repo que Noctalia clona como source.
 const RegistryURL = "https://github.com/Below-Z3R0/b3l0w-plugins"
 
-// EnsureSource agrega el source a Noctalia si falta.
+// EnsureSource deja el source de Noctalia apuntando a RegistryURL.
+//
+// No basta con que el source exista: un source "b3l0w" de kind "path"
+// (la copia local vieja que sembraba la ISO) o con una URL que no es la
+// del registry bloquea el source de GitHub para siempre, y
+// `update --plugins` dice "actualizado" sin cambiar nada. Si existe
+// pero está mal, se saca y se vuelve a agregar contra RegistryURL.
 func EnsureSource() error {
-	if HasSource(SourceName) {
+	if sourceCorrect() {
 		return nil
 	}
 	if !system.HaveCommand("noctalia") {
 		return fmt.Errorf("noctalia no está en PATH")
+	}
+	// Hay un source con ese nombre pero no es el del registry: hay que
+	// sacarlo antes de agregar el bueno (Noctalia no acepta dos sources
+	// con el mismo nombre).
+	if HasSource(SourceName) {
+		out, err := system.RunCombined("noctalia", "msg", "plugins", "source", "remove", SourceName)
+		if err != nil {
+			return fmt.Errorf("%v: %s", err, out)
+		}
 	}
 	out, err := system.RunCombined("noctalia", "msg", "plugins", "source", "add", SourceName, "git", RegistryURL)
 	if err != nil {
@@ -41,6 +56,9 @@ func EnsureSource() error {
 }
 
 // HasSource dice si Noctalia tiene el source agregado.
+//
+// Sólo mira el nombre: dice "hay un source con este nombre", no "el
+// source está bien configurado". Para eso está sourceCorrect.
 func HasSource(name string) bool {
 	if !system.HaveCommand("noctalia") {
 		return false
@@ -55,6 +73,57 @@ func HasSource(name string) bool {
 		}
 	}
 	return false
+}
+
+// sourceCorrect dice si el source "b3l0w" de Noctalia es el del registry:
+// tipo git y URL RegistryURL. Un source que existe con otro tipo o con
+// otra URL no cuenta: es el caso que quedaba atascado.
+func sourceCorrect() bool {
+	if !system.HaveCommand("noctalia") {
+		return false
+	}
+	out, err := system.RunCombined("noctalia", "msg", "plugins", "source", "list")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if sourceLineOK(line) {
+			return true
+		}
+	}
+	return false
+}
+
+// sourceLineOK dice si una línea de `noctalia msg plugins source list`
+// describe el source que queremos: nombre b3l0w, tipo git y la URL del
+// registry.
+//
+// El formato de la lista es "nombre tipo ruta-o-URL", con los campos
+// separados por espacio.
+func sourceLineOK(line string) bool {
+	fields := strings.Fields(line)
+	if len(fields) < 3 {
+		return false
+	}
+	if fields[0] != SourceName || fields[1] != "git" {
+		return false
+	}
+	return sameRepoURL(fields[2], RegistryURL)
+}
+
+// sameRepoURL compara dos URLs de repo sin distinguir el "/" final ni
+// el sufijo ".git": el source se puede haber escrito a mano con
+// cualquiera de las dos formas.
+func sameRepoURL(a, b string) bool {
+	return trimRepoURL(a) == trimRepoURL(b)
+}
+
+// trimRepoURL normaliza una URL de repo: sin "/" final y sin ".git".
+func trimRepoURL(url string) string {
+	url = strings.TrimSpace(url)
+	url = strings.TrimSuffix(url, "/")
+	url = strings.TrimSuffix(url, ".git")
+	return url
 }
 
 // AutoUpdate lee plugins.auto_update del estado (settings.toml) y, si

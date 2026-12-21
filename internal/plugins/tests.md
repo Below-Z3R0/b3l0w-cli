@@ -184,3 +184,15 @@ go tool cover -func=/tmp/cov.out
 home real (`~/.local/share/noctalia/plugins`). En una máquina sin esos
 plugins instalados, el test falla. Es el único punto no hermético del
 paquete (BUGS B4).
+
+## Tests del source de plugins (C4)
+
+`internal/plugins/source_test.go`:
+- `TestSourceLineOK` — tabla: la línea de `noctalia msg plugins source list` vale sólo si es
+  `b3l0w git <RegistryURL>` (acepta `/` final y `.git`; rechaza path, otra URL, otro nombre, vacía).
+- `TestEnsureSourceReparaUnSourcePath` — source `b3l0w path …` → `EnsureSource` hace
+  `source remove b3l0w` y luego `source add b3l0w git <URL>` (en ese orden).
+- `TestEnsureSourceReparaUnaURLVieja` — source git con otra URL → igual (remove+add).
+- `TestEnsureSourceNoTocaElSourceBueno` — si ya es el registry no llama ni remove ni add.
+Los tres de `EnsureSource` usan `stubNoctalia`: un script `noctalia` en un PATH temporal que
+loguea sus argumentos y responde `msg plugins source list`.

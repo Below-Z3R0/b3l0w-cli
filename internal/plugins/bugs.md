@@ -509,3 +509,21 @@ queda intacto y el check llega al comando.
 
 **Test:** `cmd/b3l0w/flags_test.go` — `TestParsearFlagsCheckEsBooleano`,
 `TestParsearFlagsCheckSolo`, `TestPluginPathsCheckLlegaARest`.
+
+## C4 — un source `b3l0w` tipo `path` (o URL vieja) bloqueaba el registry para siempre
+
+**Síntoma:** en una máquina donde el source `b3l0w` de Noctalia es de tipo `path` (copia local
+vieja, p. ej. la que sembraba la ISO) `b3l0w update --plugins --yes` dice «actualizado» y
+materializa lo mismo: el fix del repo no llega nunca y el lint sigue fallando, sin error visible.
+
+**Causa:** `EnsureSource` preguntaba `HasSource(SourceName)`, que da true con cualquier línea
+`b3l0w …` (sólo mira el nombre). `repairSourceRepo` sólo conoce el layout de los sources git
+(`sources/<n>/repo`); con un source path no hace nada.
+
+**Fix:** `sourceCorrect()` corre `noctalia msg plugins source list` y exige `b3l0w git <RegistryURL>`
+(URL tolerante a `/` final y `.git`). Si el source existe pero no es ése, `EnsureSource` hace
+`source remove b3l0w` y después `source add b3l0w git <RegistryURL>`.
+
+**Test:** `internal/plugins/source_test.go` — `TestSourceLineOK`, `TestEnsureSourceReparaUnSourcePath`,
+`TestEnsureSourceReparaUnaURLVieja`, `TestEnsureSourceNoTocaElSourceBueno` (stub de `noctalia`
+por PATH).
