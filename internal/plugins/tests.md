@@ -137,6 +137,29 @@ Los que un test podría fijar de inmediato, sin refactor:
 
 ---
 
+## Tests del flag `--check` (en `cmd/b3l0w`)
+
+El gate de `b3l0w plugins build --check` no lo decide este módulo: lo decide
+el parseo de flags del CLI (`cmd/b3l0w/flags.go`). Por eso los tests viven en
+`cmd/b3l0w/flags_test.go`, pero se anotan acá porque son los que cierran
+BUGS C3 (`plugins build --check` nunca evaluaba el check).
+
+| Test | Qué fija |
+|---|---|
+| `TestParsearFlagsCheckEsBooleano` | `parsearFlags(["build", "--check", "--registry=/tmp/x"])`: `--registry` conserva su valor `/tmp/x`, `--check` **no** tiene valor, `presente("--check")` da `true`, `--check` queda anotado en `desconocidos` y `libres` es `["build"]`. Es el caso exacto que fallaba: `--check` se comía el flag siguiente |
+| `TestParsearFlagsCheckSolo` | `parsearFlags(["build", "--check"])`: `--check` queda en `desconocidos` y no aparece ningún valor en el mapa. Un `--check` solo no se come nada |
+| `TestPluginPathsCheckLlegaARest` | `pluginPaths(["build", "--check", "--registry=/r"])`: `registry` vale `/r` y `rest` incluye `--check`. Es el camino real de `pluginsBuild`, que busca el flag en `rest` y no en los flags con valor |
+
+**Por qué el flag terminaba en `desconocidos`:** `pluginPaths` arma `rest` con
+`f.libres` + los flags con valor que no son de ruta + `f.desconocidos`
+(`cmd/b3l0w/plugins_paths.go`). Como `--check` ya no es un flag con valor,
+`parsearFlags` lo anota en `desconocidos` y de ahí llega a `rest`, que es
+donde `pluginsBuild` lo busca. El parser no distingue "flag booleano que el
+comando conoce" de "flag desconocido": la diferencia la hace el comando, que
+compara contra `"--check"`.
+
+---
+
 ## Cómo correr la suite
 
 ```bash

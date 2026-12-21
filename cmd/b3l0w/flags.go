@@ -42,7 +42,6 @@ var banderaConValor = map[string]bool{
 	"--api":          true,
 	"--plugin":       true,
 	"--keep":         true,
-	"--check":        true,
 	"--channel":      true,
 	"--registry-url": true,
 }

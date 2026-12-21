@@ -75,3 +75,67 @@ func TestParsearFlagsValorVacio(t *testing.T) {
 		t.Errorf("libre = %q, quiero argos", got)
 	}
 }
+
+// TestParsearFlagsCheckEsBooleano verifica que `--check` no se come
+// el flag que viene después.
+//
+// `--check` estaba en `banderaConValor`: en `--check --registry=/r`
+// se comía `--registry=/r` como si fuera su valor y el check nunca
+// llegaba al comando (que lo busca en `rest`).
+func TestParsearFlagsCheckEsBooleano(t *testing.T) {
+	f := parsearFlags([]string{"build", "--check", "--registry=/tmp/x"})
+	if got := f.valor("--registry"); got != "/tmp/x" {
+		t.Errorf("valor de --registry = %q, quiero /tmp/x", got)
+	}
+	if got, ok := f.valores["--check"]; ok {
+		t.Errorf("--check tiene valor %q, quiero que no tenga", got)
+	}
+	if !f.presente("--check") {
+		t.Error("no vio --check")
+	}
+	if !contiene(f.desconocidos, "--check") {
+		t.Errorf("desconocidos = %v, quiero que incluya --check", f.desconocidos)
+	}
+	want := []string{"build"}
+	if !reflect.DeepEqual(f.libres, want) {
+		t.Errorf("libres = %v, quiero %v", f.libres, want)
+	}
+}
+
+// TestParsearFlagsCheckSolo verifica que `--check` solo quede
+// anotado como desconocido, sin valor y sin comerse nada.
+func TestParsearFlagsCheckSolo(t *testing.T) {
+	f := parsearFlags([]string{"build", "--check"})
+	if !f.presente("--check") {
+		t.Error("no vio --check")
+	}
+	if !contiene(f.desconocidos, "--check") {
+		t.Errorf("desconocidos = %v, quiero que incluya --check", f.desconocidos)
+	}
+	if len(f.valores) != 0 {
+		t.Errorf("valores = %v, quiero ninguno", f.valores)
+	}
+}
+
+// TestPluginPathsCheckLlegaARest verifica que el `--check` de
+// `plugins build` llegue al comando: `pluginsBuild` lo busca en
+// `rest`, no en los flags con valor.
+func TestPluginPathsCheckLlegaARest(t *testing.T) {
+	_, registry, _, _, rest, _ := pluginPaths([]string{"build", "--check", "--registry=/r"})
+	if registry != "/r" {
+		t.Errorf("registry = %q, quiero /r", registry)
+	}
+	if !contiene(rest, "--check") {
+		t.Errorf("rest = %v, quiero que incluya --check", rest)
+	}
+}
+
+// contiene dice si una lista de strings tiene un elemento.
+func contiene(lista []string, s string) bool {
+	for _, v := range lista {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}

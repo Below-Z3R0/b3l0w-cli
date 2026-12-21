@@ -481,3 +481,31 @@ Los tres caminos de borrado/ejecución fuera del directorio privado, con
 | A6 | `AutoUpdate` matchea la clave exacta con `reAutoUpdate`, no por prefijo: `auto_update_mode` ya no gana | `TestAutoUpdateNoConfundeClaves` |
 | A7 | `repairSourceRepo` se llama desde `UpdateSource`, como prometía su docstring | código |
 | A8 | Descartado: el build acepta una API más nueva a propósito (`TestCollectAcceptsNewAPI`); el runtime decide | `TestCollectAcceptsNewAPI` |
+
+---
+
+## C3 — `plugins build --check` nunca evaluaba el check
+
+**Síntoma:** `b3l0w plugins build --check` no decía si el catálogo estaba
+al día: se comía el flag siguiente y caía en el camino de escritura (o
+fallaba con un error de registry). El gate de `CheckCatalog` — que sí
+funciona, `TestCheckCatalog` lo prueba — nunca se alcanzaba.
+
+**Causa:** el flag no era del módulo: lo parsea `cmd/b3l0w/flags.go`, y
+`--check` estaba en `banderaConValor`. `parsearFlags` consume el
+argumento siguiente para los flags con valor, así que en
+`--check --registry=$PWD` se comía `--registry=$PWD` como si fuera el
+valor de `--check`. Ningún `valor("--check")` existe en el código: los
+tres usos (`cmd/b3l0w/plugins.go:77`, `cmd/b3l0w/update.go:38`,
+`cmd/b3l0w/sync.go:24`) lo tratan como booleano. `pluginsBuild` lo
+busca en `rest`, y `rest` se arma con `f.libres` + los desconocidos
+(`cmd/b3l0w/plugins_paths.go`): como `--check` era "conocido con
+valor", nunca llegaba a `rest`.
+
+**Fix:** `--check` sale de `banderaConValor` y queda booleano. Ahora
+`presente("--check")` da `true` y `--check` entra en `desconocidos`,
+que es de donde `pluginPaths` lo vuelca a `rest`. El flag siguiente
+queda intacto y el check llega al comando.
+
+**Test:** `cmd/b3l0w/flags_test.go` — `TestParsearFlagsCheckEsBooleano`,
+`TestParsearFlagsCheckSolo`, `TestPluginPathsCheckLlegaARest`.
