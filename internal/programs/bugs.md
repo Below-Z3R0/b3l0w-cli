@@ -491,3 +491,17 @@ archivos de prueba nuevos.
 | B1 | Descartado: el prefijo `b3l0w-` es el criterio de naming del repo; un paquete ajeno con ese prefijo es hipotético y consultar pacman en cada uninstall añade una llamada | —
 | B2 | Descartado: `exec.Command` no usa shell, un path con espacios funciona | —
 | B3 | Descartado: el mensaje ya trae la última línea de la salida o el error; distinguir el motivo pediría cambiar el contrato | — |
+
+### — `PackageOwner` con LANG=es_*: `pacman -Qo` localizado → auto-update de un binario de paquete muere con EACCES
+
+`kit/system.PackageOwner` parseaba la salida de `pacman -Qo` buscando la
+palabra `by` ("... is owned by ..."). En la VM instalada
+(LANG=es_PA.UTF-8) pacman dice `... está contenido en kitty-shapes
+1.0.3-1` → devolvía "" y `b3l0w update --programs --yes` trataba a
+`kitty-shapes` (paquete 1.0.3-1) como programa propio: corría
+`kitty-shapes update` y fallaba con
+`EACCES: permission denied, copyfile ... -> '/usr/bin/kitty-shapes.new'`.
+
+Fix: `pacman -Qoq <path>` (quiet = solo el nombre, sin texto
+traducible). Test: `TestPackageOwnerNoDependeDelIdioma` (fake pacman que
+solo responde a `-Qoq` y en español para `-Qo`).

@@ -122,15 +122,17 @@ func PackageOwner(path string) string {
 	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
-	out, err := RunCombined("pacman", "-Qo", path)
+	// `-Qoq` (quiet) imprime solo el nombre del paquete: `pacman -Qo`
+	// sale traducido ("... está contenido en ..." con LANG=es_*) y
+	// buscar la palabra "by" fallaba -> el binario de un paquete se
+	// tomaba por propio y su `update` moría con EACCES en /usr/bin.
+	out, err := Run("pacman", "-Qoq", path)
 	if err != nil {
 		return ""
 	}
-	// "ruta is owned by paquete version"
-	fields := strings.Fields(out)
-	for i, field := range fields {
-		if field == "by" && i+1 < len(fields) {
-			return fields[i+1]
+	for _, line := range strings.Split(out, "\n") {
+		if f := strings.Fields(line); len(f) > 0 {
+			return f[0]
 		}
 	}
 	return ""

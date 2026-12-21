@@ -121,3 +121,9 @@ go test ./internal/programs/ -run TestVerifyReleaseCompleto -v -count=1
 go test ./internal/programs/ -count=1 -coverprofile=/tmp/programs.cover
 go tool cover -func=/tmp/programs.cover
 ```
+
+## Pruebas en VM — sistema instalado (2026-12-21)
+
+- `TestPackageOwnerNoDependeDelIdioma` (kit/system): cubre H — `pacman
+  -Qo` localizado en es_PA hacía fallar `b3l0w update --programs`
+  (EACCES en /usr/bin/kitty-shapes.new).

@@ -155,3 +155,30 @@ func TestReplaceBinaryDejaEjecutable(t *testing.T) {
 		t.Errorf("ReplaceBinary pisó el modo: quedó %o, quería 0700", info.Mode().Perm())
 	}
 }
+
+// TestPackageOwnerNoDependeDelIdioma: `pacman -Qo` sale localizado
+// ("está contenido en ..."); buscar la palabra "by" fallaba con LANG=es_*
+// y el binario de un paquete se intentaba auto-actualizar (EACCES).
+// Con `pacman -Qoq` (solo el nombre) un pacman en español tiene que
+// resolver igual el dueño.
+func TestPackageOwnerNoDependeDelIdioma(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "pacman")
+	script := "#!/bin/sh\n" +
+		"case \"$1\" in\n" +
+		"  -Qoq) echo kitty-shapes; exit 0 ;;\n" +
+		"  *) echo '/usr/bin/kitty-shapes está contenido en kitty-shapes 1.0.3-1'; exit 0 ;;\n" +
+		"esac\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+
+	path := filepath.Join(dir, "kitty-shapes")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if owner := PackageOwner(path); owner != "kitty-shapes" {
+		t.Errorf("PackageOwner(%s) = %q, quería kitty-shapes", path, owner)
+	}
+}
