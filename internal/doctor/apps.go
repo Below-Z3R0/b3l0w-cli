@@ -24,8 +24,13 @@ type commandRunner func(name string, args ...string) (string, error)
 var hermesProfiles = []string{"coding", "work", "know", "parallel", "uny"}
 
 // runCommand ejecuta un comando con timeout y devuelve la salida combinada.
+//
+// El timeout es de 180 s: hermes doctor hace probes de red y con los 5
+// perfiles en paralelo bajo carga pasa los 40 s con facilidad. Con 40 s el
+// timeout devolvía salida vacía y el chequeo marcaba "el doctor no reportó
+// el estado de las claves" como falso aviso.
 func runCommand(name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
