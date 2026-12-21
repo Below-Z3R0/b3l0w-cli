@@ -8,6 +8,7 @@ import (
 	"github.com/Below-Z3R0/b3l0w-cli/internal/programs"
 	"github.com/Below-Z3R0/b3l0w-cli/kit/output"
 	"github.com/Below-Z3R0/b3l0w-cli/kit/paths"
+	"github.com/Below-Z3R0/b3l0w-cli/kit/system"
 )
 
 // Los comandos de programas: instalar, desinstalar y registrar los
@@ -74,11 +75,28 @@ func installCommand(args []string) int {
 		output.Step(fmt.Sprintf("Instalando %s", name))
 		if insecure {
 			output.Warn("--insecure: se salta la verificación de firma")
+			version, err := programs.InstallVerified(*program, false)
+			if err != nil {
+				output.Fail(err.Error())
+				return 1
+			}
+			dest, _ := programs.InstallPath(name)
+			output.Ok(fmt.Sprintf("%s %s en %s", name, version, dest))
+			return 0
 		}
-		version, err := programs.InstallVerified(*program, !insecure)
+		// Install (no InstallVerified) es el que respeta el paquete:
+		// si el nombre es un paquete del repo, va por pacman. Llamar a
+		// InstallVerified de frente bajaba el release de GitHub a
+		// ~/.local/bin y pisaba la versión del paquete (kitty-shapes
+		// 1.0.2 de ~/.local/bin al lado de 1.0.3 del repo).
+		version, err := programs.Install(*program)
 		if err != nil {
 			output.Fail(err.Error())
 			return 1
+		}
+		if programs.Packaged(name) {
+			output.Ok(fmt.Sprintf("%s %s (paquete) en %s", name, version, system.CommandPath(name)))
+			return 0
 		}
 		dest, _ := programs.InstallPath(name)
 		output.Ok(fmt.Sprintf("%s %s en %s", name, version, dest))

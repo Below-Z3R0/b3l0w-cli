@@ -505,3 +505,14 @@ palabra `by` ("... is owned by ..."). En la VM instalada
 Fix: `pacman -Qoq <path>` (quiet = solo el nombre, sin texto
 traducible). Test: `TestPackageOwnerNoDependeDelIdioma` (fake pacman que
 solo responde a `-Qoq` y en español para `-Qo`).
+
+### — `b3l0w install <pkg-del-repo>` bajaba el release de GitHub a ~/.local/bin en vez de ir por pacman
+
+`installCommand` llamaba a `programs.InstallVerified` de frente, salteando
+la guarda `Packaged()` de `programs.Install`. En la VM, `b3l0w install
+kitty-shapes` (paquete 1.0.3 del repo) bajó el release v1.0.2 a
+`~/.local/bin/kitty-shapes`: quedaban dos versiones y la del paquete no
+se usaba. Fix: sin `--insecure` va por `programs.Install` (que si es
+paquete hace `sudo pacman -S --needed` y limpia el binario viejo de
+~/.local/bin); el mensaje distingue `(paquete)`. Test:
+`TestInstallProgramaPaqueteVaPorPacman`.

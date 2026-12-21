@@ -127,3 +127,6 @@ go tool cover -func=/tmp/programs.cover
 - `TestPackageOwnerNoDependeDelIdioma` (kit/system): cubre H — `pacman
   -Qo` localizado en es_PA hacía fallar `b3l0w update --programs`
   (EACCES en /usr/bin/kitty-shapes.new).
+- `TestInstallProgramaPaqueteVaPorPacman` (cmd/b3l0w): con fake pacman/sudo
+  en PATH, `install kitty-shapes` tiene que pasar por `sudo pacman -S
+  --needed kitty-shapes` y no dejar binario en ~/.local/bin.
