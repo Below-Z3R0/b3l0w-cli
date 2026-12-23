@@ -171,6 +171,19 @@ para **parsear** y para serializar bloques de tabla/array.
   `overrides_kept:false` por stderr.
 - `preset save` guarda una copia **saneada** en `user/<slug>.toml`.
 - `preset delete` sólo borra `kind=user`; los shipped dan exit 2.
+- **Validación propia antes de escribir** (`preset_validate.go`):
+  `noctalia config validate` es necesario pero no suficiente — avisa de tipos,
+  enums conocidos y claves desconocidas, pero **no** de un widget que no
+  existe ni de un `bar.<nombre>.position` fuera de enum. `preset apply`
+  valida el preset (también los del usuario) y, si algo falla, sale con
+  **exit 2 sin escribir `settings.toml` y sin crear backup**:
+  - `position` tiene que ser `top|bottom|left|right`;
+  - cada entrada de `start`/`center`/`end` tiene que ser un texto;
+  - `group:<id>` tiene que existir en los `capsule_group` de **esa** barra;
+  - el resto tiene que ser uno de los **32 widgets integrados** (con o sin
+    sufijo `_N`), un `plugin:<id>` o una instancia definida en
+    `[widget.<nombre>]` del mismo preset;
+  - `[bar]` con sub-tablas de barra tiene que traer `bar.order`.
 - Sanitización: fuera `[wallpaper]`, `[calendar.account.*]`, `[plugin_settings.*]`,
   segmentos de clave explícitos `secret|token|password|api_key|access_key|
   private_key|client_secret` (con límites `^`, `_`, `-`, `.`) y cualquier valor
@@ -308,5 +321,6 @@ patcher de líneas es propio. Es la única dependencia nueva de este módulo.
 | `umbriel.go` | schema cacheado, `get`/`set`/`validate`/`init`, mapa de dominios |
 | `noctalia.go` | `get`/`set`/`export` por IPC y sanitización compartida |
 | `presets.go` | list/show/apply (COW y overrides)/save/delete |
+| `preset_validate.go` | validación propia del preset: 32 widgets integrados, enum `position`, grupos `capsule_group` por barra y `bar.order` |
 | `store.go` | `catalog` y `update`: invoca `b3l0w --json` y `install|uninstall` con argv separado, allowlist sin shell |
 | `cli/` | parseo de argumentos, dispatch y shapes JSON (`store.go` despacha `catalog`/`update`) |

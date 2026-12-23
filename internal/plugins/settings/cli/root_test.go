@@ -430,6 +430,30 @@ func TestPresetSaveSaneaYApplyHaceBackup(t *testing.T) {
 	}
 }
 
+// TestPresetApplyRechazaUnPresetInvalido: la validacion propia corta la
+// aplicacion con exit 2 ANTES de tocar settings.toml y sin crear backup.
+func TestPresetApplyRechazaUnPresetInvalido(t *testing.T) {
+	sandbox := newSandbox(t)
+	sandbox.writeFile(sandbox.NoctaliaState, noctaliaState)
+	sandbox.writeFile(filepath.Join(sandbox.Presets, "roto.toml"),
+		"[bar]\norder = [ \"bar\" ]\n\n[bar.bar]\nposition = \"arriba\"\nstart = [ \"no_existe_widget\" ]\n")
+
+	code, _, stderr := sandbox.run("preset", "apply", "roto")
+	if code != 2 {
+		t.Fatalf("apply: código = %d, quería 2 (stderr: %s)", code, stderr)
+	}
+	if !strings.Contains(stderr, "no_existe_widget") && !strings.Contains(stderr, "position") {
+		t.Fatalf("el error no explica el problema: %s", stderr)
+	}
+	if sandbox.readFile(sandbox.NoctaliaState) != noctaliaState {
+		t.Fatal("el settings.toml cambió con un preset inválido")
+	}
+	backups, err := os.ReadDir(filepath.Join(sandbox.State, "backups"))
+	if err == nil && len(backups) > 0 {
+		t.Fatalf("se creó un backup sin aplicar nada: %v", backups)
+	}
+}
+
 // TestPresetDeleteShippedEsConflicto: shipped devuelve 2; user se borra.
 func TestPresetDeleteShippedEsConflicto(t *testing.T) {
 	sandbox := newSandbox(t)
