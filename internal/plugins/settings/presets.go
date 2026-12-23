@@ -147,6 +147,14 @@ func (b *Backend) PresetApply(id string, keepOverrides bool) (PresetApplyResult,
 	if err != nil {
 		return PresetApplyResult{}, Conflictf("el preset %s no es TOML válido: %v", id, err)
 	}
+	// Validacion propia ANTES de tocar nada: `noctalia config validate` no
+	// ve un widget inexistente ni un `position` fuera de enum (medido en la
+	// investigacion de P9 §5.5), y un preset con una barra rota deja el
+	// escritorio sin barra. Si el preset es invalido no se escribe el state
+	// ni se crea un backup: el error sale antes de ambos.
+	if err := validatePresetDoc(presetDoc); err != nil {
+		return PresetApplyResult{}, describePresetError(id, err)
+	}
 	currentRaw, existed, err := readFileOrEmpty(b.Paths.NoctaliaState)
 	if err != nil {
 		return PresetApplyResult{}, Usagef("leyendo settings.toml: %v", err)
