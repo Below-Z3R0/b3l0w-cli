@@ -20,6 +20,9 @@ type Option struct {
 	Max     *float64 `json:"max,omitempty"`
 	Default any      `json:"default,omitempty"`
 	Format  string   `json:"format,omitempty"`
+	// Values son los valores válidos de un enum: el schema los trae y sin
+	// ellos el backend acepta cualquier string (H-03).
+	Values []string `json:"values,omitempty"`
 }
 
 // Schema es el documento del binario, con la revisión como versión de cache.
@@ -189,6 +192,12 @@ func domainFileFor(key string) string {
 		{"workspace", "windows.toml"},
 		{"scratchpad", "windows.toml"},
 		{"overview.", "windows.toml"},
+		// Dominios propios: sin regla caían en general.toml, que quedaba
+		// como cajón de sastre (H-09).
+		{"hot_corners.", "hot_corners.toml"},
+		{"workspaces.", "workspaces.toml"},
+		{"events.", "events.toml"},
+		{"screencast.", "screencast.toml"},
 	}
 	for _, entry := range rules {
 		if key != entry.prefix && !strings.HasPrefix(key, entry.prefix) {
@@ -517,8 +526,9 @@ type SetResult struct {
 }
 
 // UmbrielSet valida contra el schema, escribe de forma atómica y sólo recarga si
-// `umbriel config validate` acepta el resultado. Si no, restaura el backup:
-// nunca se deja la config rota.
+// `umbriel config validate` acepta el resultado. Si no, restaura el estado
+// anterior byte a byte: ni el archivo de dominio ni el `include` quedan
+// colgando (H-02).
 func (b *Backend) UmbrielSet(key, rawJSON, fileFlag string) (SetResult, error) {
 	if key == "" {
 		return SetResult{}, Usagef("falta la clave")
@@ -539,40 +549,97 @@ func (b *Backend) UmbrielSet(key, rawJSON, fileFlag string) (SetResult, error) {
 	if err != nil {
 		return SetResult{}, err
 	}
-	// El archivo de dominio tiene que estar incluido: si no, validate pasa
-	// igual y el valor no tiene efecto.
-	if _, err := b.ensureInclude(relative); err != nil {
-		return SetResult{}, err
+	// Estado previo: config.toml y el archivo de dominio, para poder volver
+	// atrás byte a byte si la config queda inválida.
+	rootPath := filepath.Join(b.Paths.UmbrielDir, "config.toml")
+	rootBefore, rootExisted, err := readFileOrEmpty(rootPath)
+	if err != nil {
+		return SetResult{}, Usagef("leyendo config.toml: %v", err)
 	}
 	content, existed, err := readFileOrEmpty(path)
 	if err != nil {
 		return SetResult{}, Usagef("leyendo %s: %v", relative, err)
 	}
+	domainDir := filepath.Dir(path)
+	domainDirExisted := fileExists(domainDir)
+	// El parche se calcula antes de tocar el disco: si la clave o el valor no
+	// se pueden serializar, se sale sin haber modificado nada (H-02).
 	patched, err := patchTOMLValue(content, key, value)
 	if err != nil {
+		return SetResult{}, err
+	}
+	// El archivo de dominio tiene que estar incluido: si no, validate pasa
+	// igual y el valor no tiene efecto. El include del plugin va al final de
+	// la lista para que su escritura gane (H-01).
+	// A partir de acá se toca el disco: cualquier error tiene que dejar la
+	// config como estaba, include incluido (H-02).
+	restore := func() {
+		_ = b.restoreFile(rootPath, rootBefore, rootExisted)
+	}
+	if _, err := b.ensureInclude(relative); err != nil {
 		return SetResult{}, err
 	}
 	var backupID string
 	if existed {
 		backupID, err = b.BackupFiles(path)
 		if err != nil {
+			restore()
 			return SetResult{}, err
 		}
 	}
 	if err := writeAtomic(path, []byte(patched)); err != nil {
+		// El include ya quedó: se deshace para no dejar un include colgando.
+		restore()
 		return SetResult{}, Usagef("escribiendo %s: %v", relative, err)
 	}
-	if _, err := b.UmbrielValidate(); err != nil {
-		if restoreErr := b.restoreBackup(path, backupID, existed); restoreErr != nil {
+	validate, err := b.UmbrielValidate()
+	if err != nil {
+		if restoreErr := b.rollbackSet(rootPath, rootBefore, rootExisted, path, content, existed, domainDirExisted); restoreErr != nil {
 			return SetResult{}, Usagef("config inválida y no se pudo restaurar: %v", restoreErr)
 		}
-		return SetResult{}, Conflictf("config inválida después de escribir %s: %v", relative, err)
+		detail := diagnosticsSummary(validate.Diagnostics)
+		if detail == "" {
+			detail = err.Error()
+		}
+		return SetResult{}, Conflictf("config inválida después de escribir %s: %s", relative, detail)
 	}
 	reloaded := false
 	if _, _, err := runBinary(b.UmbrielBin, 5*time.Second, "msg", "config-reload"); err == nil {
 		reloaded = true
 	}
 	return SetResult{OK: true, Key: key, File: path, Backup: backupID, Reloaded: reloaded}, nil
+}
+
+// rollbackSet deja la config como estaba antes del set: config.toml byte a
+// byte (así el include agregado también se cae) y el archivo de dominio con
+// su contenido previo, o borrado si lo creó esta llamada (H-02).
+func (b *Backend) rollbackSet(rootPath, rootBefore string, rootExisted bool, path, content string, existed, domainDirExisted bool) error {
+	if err := b.restoreFile(rootPath, rootBefore, rootExisted); err != nil {
+		return err
+	}
+	if existed {
+		return writeAtomic(path, []byte(content))
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if !domainDirExisted {
+		// El directorio lo creó esta llamada: si quedó vacío, se va con él.
+		_ = os.Remove(filepath.Dir(path))
+	}
+	return nil
+}
+
+// restoreFile devuelve un archivo a su contenido previo; si no existía, lo
+// borra.
+func (b *Backend) restoreFile(path, before string, existed bool) error {
+	if existed {
+		return writeAtomic(path, []byte(before))
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 // restoreBackup devuelve el archivo a su estado previo. Si no existía, lo
@@ -589,6 +656,67 @@ func (b *Backend) restoreBackup(path, backupID string, existed bool) error {
 		return err
 	}
 	return writeAtomic(path, data)
+}
+
+// diagnosticsSummary resume los diagnósticos de la validación en una línea
+// legible: el error tiene que decir qué está mal, no "config inválida"
+// genérico (H-03).
+func diagnosticsSummary(diagnostics []any) string {
+	messages := []string{}
+	for _, item := range diagnostics {
+		switch typed := item.(type) {
+		case string:
+			if trimmed := strings.TrimSpace(typed); trimmed != "" {
+				messages = append(messages, trimmed)
+			}
+		case map[string]any:
+			message, _ := typed["message"].(string)
+			message = strings.TrimSpace(message)
+			if message == "" {
+				continue
+			}
+			messages = append(messages, diagnosticLabel(typed, message))
+		}
+	}
+	return strings.Join(messages, "; ")
+}
+
+// diagnosticLabel arma la etiqueta de un diagnóstico: severidad, mensaje y
+// dónde está. El error tiene que decir qué está mal y en qué archivo, no
+// "config inválida" a secas (H-03).
+func diagnosticLabel(diagnostic map[string]any, message string) string {
+	label := message
+	severity, _ := diagnostic["severity"].(string)
+	if severity = strings.TrimSpace(severity); severity != "" {
+		label = severity + ": " + label
+	}
+	if location := diagnosticLocation(diagnostic); location != "" {
+		label += " (" + location + ")"
+	}
+	return label
+}
+
+// diagnosticLocation arma "archivo:línea" del diagnóstico: el usuario tiene
+// que poder abrir el archivo donde quedó el valor inválido.
+func diagnosticLocation(diagnostic map[string]any) string {
+	file, _ := diagnostic["file"].(string)
+	file = strings.TrimSpace(file)
+	if file == "" {
+		return ""
+	}
+	line := ""
+	switch typed := diagnostic["line"].(type) {
+	case float64:
+		line = strconv.Itoa(int(typed))
+	case int:
+		line = strconv.Itoa(typed)
+	case json.Number:
+		line = typed.String()
+	}
+	if line == "" {
+		return file
+	}
+	return file + ":" + line
 }
 
 // decodeJSONValue parsea el valor JSON del argumento conservando enteros.
@@ -650,9 +778,35 @@ func checkValue(option Option, value any) error {
 		if err := checkRange(option, number); err != nil {
 			return err
 		}
-	case "string", "enum":
+	case "string":
 		if _, ok := value.(string); !ok {
 			return Conflictf("%s espera string, llegó %s", option.Path, inferType(value))
+		}
+	case "enum":
+		text, ok := value.(string)
+		if !ok {
+			return Conflictf("%s espera string, llegó %s", option.Path, inferType(value))
+		}
+		if err := checkEnumValue(option, text); err != nil {
+			return err
+		}
+	case "enum_or_array":
+		switch typed := value.(type) {
+		case string:
+			return checkEnumValue(option, typed)
+		case []any:
+			for index, item := range typed {
+				text, ok := item.(string)
+				if !ok {
+					return Conflictf("%s[%d] espera string, llegó %s", option.Path, index, inferType(item))
+				}
+				if err := checkEnumValue(option, text); err != nil {
+					return err
+				}
+			}
+			return nil
+		default:
+			return Conflictf("%s espera string o array, llegó %s", option.Path, inferType(value))
 		}
 	case "string_or_table":
 		if _, ok := value.(string); ok {
@@ -705,6 +859,21 @@ func checkValue(option Option, value any) error {
 	return nil
 }
 
+// checkEnumValue valida que el valor esté en la lista `values` del schema:
+// sin esto el backend acepta cualquier string y el rechazo llega tarde y
+// genérico (H-03).
+func checkEnumValue(option Option, value string) error {
+	if len(option.Values) == 0 {
+		return nil
+	}
+	for _, allowed := range option.Values {
+		if allowed == value {
+			return nil
+		}
+	}
+	return Conflictf("%q no es un valor de %s (opciones: %s)", value, option.Path, strings.Join(option.Values, ", "))
+}
+
 // checkArray valida un array elemento por elemento con el predicado del tipo.
 func checkArray(option Option, value any, accept func(any) bool) error {
 	items, ok := value.([]any)
@@ -750,16 +919,69 @@ type ValidateResult struct {
 // UmbrielValidate corre la validación real del compositor y normaliza los
 // diagnósticos. Los slices van vacíos, nunca null.
 func (b *Backend) UmbrielValidate() (ValidateResult, error) {
-	stdout, stderr, err := runBinary(b.UmbrielBin, 5*time.Second, "config", "validate", "--json")
+	stdout, stderr, err := b.runValidate()
 	diagnostics := parseDiagnostics(stdout, stderr)
+	// El compositor puede responder `valid: false` con exit 0: el backend no
+	// puede dar por buena una config que Umbriel rechaza (H-03).
+	if err == nil && validateReportsInvalid(stdout) {
+		err = fmt.Errorf("config inválida")
+	}
 	if err != nil {
 		message := strings.TrimSpace(stderr)
 		if message == "" {
+			// Sin stderr, el detalle está en los diagnostics: el error tiene
+			// que decir qué está mal, no "config inválida" a secas (H-03).
 			message = "config inválida"
+			if detail := diagnosticsSummary(diagnostics); detail != "" {
+				message += ": " + detail
+			}
 		}
 		return ValidateResult{OK: false, Diagnostics: diagnostics}, Conflictf("%s", firstLine(message))
 	}
 	return ValidateResult{OK: true, Diagnostics: diagnostics}, nil
+}
+
+// runValidate corre `umbriel config validate --json` sobre el config.toml que
+// administra el backend. Con `-c` se valida el archivo exacto que se acaba
+// de escribir: sin eso, con UMBRIEL_DIR apuntado a otro lado se validaría el
+// config de otro lado y el rollback de H-02 no se dispararía nunca.
+func (b *Backend) runValidate() (string, string, error) {
+	stdout, stderr, err := runBinary(b.UmbrielBin, 5*time.Second, "config", "validate", "-c", b.validateConfigPath(), "--json")
+	if err != nil && validateFlagUnsupported(stderr) {
+		// Umbriel que no conoce `-c`: se valida el config por defecto.
+		return runBinary(b.UmbrielBin, 5*time.Second, "config", "validate", "--json")
+	}
+	return stdout, stderr, err
+}
+
+// validateConfigPath es el config.toml de Umbriel que administra el backend.
+func (b *Backend) validateConfigPath() string {
+	return filepath.Join(b.Paths.UmbrielDir, "config.toml")
+}
+
+// validateFlagUnsupported dice si el binario no entiende el flag `-c`: en
+// ese caso se reintenta sin él en vez de dar la validación por rota.
+func validateFlagUnsupported(stderr string) bool {
+	lowered := strings.ToLower(stderr)
+	return strings.Contains(lowered, "unknown option") ||
+		strings.Contains(lowered, "unknown flag") ||
+		strings.Contains(lowered, "unexpected argument")
+}
+
+// validateReportsInvalid lee el `valid` del JSON de validación. Ausente no
+// significa inválida: sólo un `false` explícito invalida la config.
+func validateReportsInvalid(stdout string) bool {
+	trimmed := strings.TrimSpace(stdout)
+	if trimmed == "" {
+		return false
+	}
+	var wrapper struct {
+		Valid *bool `json:"valid"`
+	}
+	if json.Unmarshal([]byte(trimmed), &wrapper) != nil || wrapper.Valid == nil {
+		return false
+	}
+	return !*wrapper.Valid
 }
 
 func parseDiagnostics(stdout, stderr string) []any {
@@ -844,9 +1066,11 @@ func (b *Backend) UmbrielInit() (InitResult, error) {
 	return result, nil
 }
 
-// ensureInclude agrega `relative` a [include.optional].files si no está en
-// ningún include, con backup de config.toml cuando existía. Es idempotente:
-// el segundo set no toca nada.
+// ensureInclude deja el archivo de dominio incluido y con la última posición
+// entre los includes: en Umbriel el último include gana, así que si el
+// archivo del plugin queda antes que noctalia.toml lo que escribe el panel no
+// se ve (H-01). Los archivos del plugin (b3l0w/*) quedan agrupados al final
+// de la lista, y el que se está escribiendo en la última posición.
 func (b *Backend) ensureInclude(relative string) (bool, error) {
 	rootPath := filepath.Join(b.Paths.UmbrielDir, "config.toml")
 	content, existed, err := readFileOrEmpty(rootPath)
@@ -860,15 +1084,25 @@ func (b *Backend) ensureInclude(relative string) (bool, error) {
 	if err != nil {
 		return false, Conflictf("config.toml de Umbriel no es TOML válido: %v", err)
 	}
-	for _, field := range []string{"include.files", "include.optional.files"} {
-		for _, name := range includeList(doc, field) {
-			if name == relative {
-				return false, nil
-			}
-		}
+	required := includeList(doc, "include.files")
+	optional := includeList(doc, "include.optional.files")
+	// Los archivos del plugin viven en la lista opcional: es la que se
+	// aplica al final y así la escritura del panel gana (H-01).
+	pluginFiles := pluginIncludes(optional)
+	pluginFiles = append(pluginFiles, pluginIncludes(required)...)
+	if !containsName(pluginFiles, relative) {
+		pluginFiles = append(pluginFiles, relative)
 	}
-	updated, added, _ := addIncludeFiles(content, []string{relative})
-	if len(added) == 0 {
+	newRequired := removePluginIncludes(required)
+	newOptional := groupIncludes(removePluginIncludes(optional), pluginFiles, relative)
+	updated := content
+	if !sameIncludes(newRequired, required) {
+		updated, _ = setIncludeFiles(updated, "include", newRequired)
+	}
+	if !sameIncludes(newOptional, optional) {
+		updated, _ = setIncludeFiles(updated, "include.optional", newOptional)
+	}
+	if updated == content {
 		return false, nil
 	}
 	if existed {
@@ -882,40 +1116,124 @@ func (b *Backend) ensureInclude(relative string) (bool, error) {
 	return true, nil
 }
 
-// addIncludeFiles agrega nombres al array `files` de [include.optional].
+// isPluginInclude dice si el include es un archivo de dominio del plugin.
+func isPluginInclude(name string) bool {
+	return strings.HasPrefix(filepath.ToSlash(name), "b3l0w/")
+}
+
+// pluginIncludes devuelve los archivos de dominio del plugin de una lista,
+// en el orden en que aparecen.
+func pluginIncludes(names []string) []string {
+	found := []string{}
+	for _, name := range names {
+		if isPluginInclude(name) {
+			found = append(found, name)
+		}
+	}
+	return found
+}
+
+// removePluginIncludes saca de la lista los archivos de dominio del plugin.
+func removePluginIncludes(names []string) []string {
+	filtered := []string{}
+	for _, name := range names {
+		if isPluginInclude(name) {
+			continue
+		}
+		filtered = append(filtered, name)
+	}
+	return filtered
+}
+
+// groupIncludes arma la lista de includes: los que no son del plugin primero,
+// en su orden original, y después los del plugin, con `last` en la última
+// posición. En Umbriel el último include gana, así que el archivo del plugin
+// tiene que ir después de noctalia.toml (H-01).
+func groupIncludes(others, plugin []string, last string) []string {
+	ordered := make([]string, 0, len(others)+len(plugin))
+	ordered = append(ordered, others...)
+	group := make([]string, 0, len(plugin)+1)
+	for _, name := range plugin {
+		if name == last {
+			continue
+		}
+		group = append(group, name)
+	}
+	if last != "" {
+		group = append(group, last)
+	}
+	return append(ordered, group...)
+}
+
+// containsName dice si la lista tiene el nombre.
+func containsName(names []string, name string) bool {
+	for _, item := range names {
+		if item == name {
+			return true
+		}
+	}
+	return false
+}
+
+// sameIncludes compara dos listas de includes.
+func sameIncludes(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for index := range a {
+		if a[index] != b[index] {
+			return false
+		}
+	}
+	return true
+}
+
+// addIncludeFiles agrega nombres al array `files` de [include.optional]. Los
+// archivos del plugin quedan agrupados al final de la lista: el último
+// include gana (H-01).
 func addIncludeFiles(content string, want []string) (string, []string, []string) {
 	added := []string{}
 	skipped := []string{}
 	lines := strings.Split(content, "\n")
-	sectionStart := -1
-	for index, line := range lines {
-		if header, ok := normalizeHeader(line); ok && header == "include.optional" {
-			sectionStart = index
-			break
-		}
+	_, _, _, existing, _ := scanIncludeFiles(lines, "include.optional")
+	merged := make([]string, 0, len(existing)+len(want))
+	seen := map[string]bool{}
+	for _, name := range existing {
+		seen[name] = true
+		merged = append(merged, name)
 	}
+	for _, name := range want {
+		if seen[name] {
+			skipped = append(skipped, name)
+			continue
+		}
+		seen[name] = true
+		merged = append(merged, name)
+		added = append(added, name)
+	}
+	ordered := groupIncludes(removePluginIncludes(merged), pluginIncludes(merged), "")
+	if len(added) == 0 && sameIncludes(ordered, existing) {
+		return content, added, skipped
+	}
+	updated, _ := setIncludeFiles(content, "include.optional", ordered)
+	return updated, added, skipped
+}
+
+// setIncludeFiles reescribe el array `files` de una sección de include con la
+// lista dada. Si la sección no existe la agrega al final; si no tiene la
+// clave `files`, la inserta. El resto del archivo (comentarios, orden, claves
+// desconocidas) queda intacto.
+func setIncludeFiles(content, section string, names []string) (string, bool) {
+	lines := strings.Split(content, "\n")
+	sectionStart, sectionEnd, filesIndex, _, consumed := scanIncludeFiles(lines, section)
 	if sectionStart < 0 {
 		trimmed := strings.TrimRight(content, "\n")
 		if trimmed != "" {
 			trimmed += "\n\n"
 		}
-		return trimmed + "[include.optional]\nfiles = [" + quoteList(want) + "]\n", want, skipped
+		return trimmed + "[" + section + "]\nfiles = [" + quoteList(names) + "]\n", true
 	}
-	sectionEnd := len(lines)
-	for index := sectionStart + 1; index < len(lines); index++ {
-		if _, ok := normalizeHeader(lines[index]); ok {
-			sectionEnd = index
-			break
-		}
-	}
-	start := -1
-	for index := sectionStart + 1; index < sectionEnd; index++ {
-		if keySegments, ok := lineKeySegments(lines[index]); ok && len(keySegments) == 1 && keySegments[0] == "files" {
-			start = index
-			break
-		}
-	}
-	if start < 0 {
+	if filesIndex < 0 {
 		insertAt := sectionStart + 1
 		for index := sectionEnd - 1; index > sectionStart; index-- {
 			if strings.TrimSpace(lines[index]) != "" {
@@ -923,14 +1241,53 @@ func addIncludeFiles(content string, want []string) (string, []string, []string)
 				break
 			}
 		}
-		lines = insertLine(lines, insertAt, "files = ["+quoteList(want)+"]")
-		return strings.Join(lines, "\n"), want, skipped
+		lines = insertLine(lines, insertAt, "files = ["+quoteList(names)+"]")
+		return strings.Join(lines, "\n"), true
 	}
-	joined := strings.Join(lines[start:sectionEnd], "\n")
+	out := make([]string, 0, len(lines))
+	out = append(out, lines[:filesIndex]...)
+	out = append(out, "files = ["+quoteList(names)+"]")
+	out = append(out, lines[filesIndex+consumed:]...)
+	return strings.Join(out, "\n"), true
+}
+
+// scanIncludeFiles localiza la sección de include y su clave `files` dentro
+// del contenido. Devuelve el índice de la primera línea de la sección, el de
+// la línea siguiente (fin de la sección), el índice de la línea con `files`
+// (-1 si no está), los nombres actuales del array y cuántas líneas ocupa ese
+// array.
+func scanIncludeFiles(lines []string, section string) (sectionStart, sectionEnd, filesIndex int, names []string, consumed int) {
+	sectionStart = -1
+	for index, line := range lines {
+		if header, ok := normalizeHeader(line); ok && header == section {
+			sectionStart = index
+			break
+		}
+	}
+	if sectionStart < 0 {
+		return -1, -1, -1, nil, 0
+	}
+	sectionEnd = len(lines)
+	for index := sectionStart + 1; index < len(lines); index++ {
+		if _, ok := normalizeHeader(lines[index]); ok {
+			sectionEnd = index
+			break
+		}
+	}
+	for index := sectionStart + 1; index < sectionEnd; index++ {
+		keySegments, ok := lineKeySegments(lines[index])
+		if ok && len(keySegments) == 1 && keySegments[0] == "files" {
+			filesIndex = index
+			break
+		}
+	}
+	if filesIndex < 0 {
+		return sectionStart, sectionEnd, filesIndex, nil, 0
+	}
+	joined := strings.Join(lines[filesIndex:sectionEnd], "\n")
 	open := strings.Index(joined, "[")
 	if open < 0 {
-		lines[start] = "files = [" + quoteList(want) + "]"
-		return strings.Join(lines, "\n"), want, skipped
+		return sectionStart, sectionEnd, filesIndex, nil, 1
 	}
 	depth := 0
 	closeIndex := -1
@@ -949,34 +1306,9 @@ func addIncludeFiles(content string, want []string) (string, []string, []string)
 		}
 	}
 	if closeIndex < 0 {
-		lines[start] = "files = [" + quoteList(want) + "]"
-		return strings.Join(lines, "\n"), want, skipped
+		return sectionStart, sectionEnd, filesIndex, nil, 1
 	}
-	existing := parseQuotedList(joined[open+1 : closeIndex])
-	consumed := strings.Count(joined[:closeIndex], "\n") + 1
-	seen := map[string]bool{}
-	merged := make([]string, 0, len(existing)+len(want))
-	for _, name := range existing {
-		seen[name] = true
-		merged = append(merged, name)
-	}
-	for _, name := range want {
-		if seen[name] {
-			skipped = append(skipped, name)
-			continue
-		}
-		seen[name] = true
-		merged = append(merged, name)
-		added = append(added, name)
-	}
-	if len(added) == 0 {
-		return content, added, skipped
-	}
-	out := make([]string, 0, len(lines)+1)
-	out = append(out, lines[:start]...)
-	out = append(out, "files = ["+quoteList(merged)+"]")
-	out = append(out, lines[start+consumed:]...)
-	return strings.Join(out, "\n"), added, skipped
+	return sectionStart, sectionEnd, filesIndex, parseQuotedList(joined[open+1 : closeIndex]), strings.Count(joined[:closeIndex], "\n") + 1
 }
 
 func quoteList(values []string) string {
