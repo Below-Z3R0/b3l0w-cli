@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -422,6 +423,7 @@ type backupManifest struct {
 type BackupEntry struct {
 	ID        string   `json:"id"`
 	CreatedAt int64    `json:"created_at"`
+	Seq       int      `json:"seq"`
 	Files     []string `json:"files"`
 	Targets   []string `json:"targets,omitempty"`
 }
@@ -438,23 +440,75 @@ type RestoreResult struct {
 }
 
 // newBackupDir crea un directorio de backup único y devuelve su id y ruta.
-// Dos llamadas en el mismo segundo usan un sufijo -2, -3: un backup por
-// operación se restaura entero.
-func (b *Backend) newBackupDir() (string, string, error) {
-	base := b.stamp()
-	id := base
-	dir := filepath.Join(b.Paths.BackupsDir(), id)
-	for suffix := 2; ; suffix++ {
-		if _, err := os.Stat(dir); os.IsNotExist(err) {
-			break
-		}
-		id = fmt.Sprintf("%s-%d", base, suffix)
-		dir = filepath.Join(b.Paths.BackupsDir(), id)
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+// El id es YYYYMMDD-HHMMSS y, si ese segundo ya tiene backups, se le agrega
+// un sufijo creciente: -2, -3, ... El sufijo nunca se reusa: aunque el
+// usuario borre un backup, el siguiente sigue siendo mayor, así el orden por
+// creación se sostiene.
+func (b *Backend) newBackupDir(now time.Time) (string, string, error) {
+	base := now.Format("20060102-150405")
+	if err := os.MkdirAll(b.Paths.BackupsDir(), 0o755); err != nil {
 		return "", "", Usagef("creando backup: %v", err)
 	}
-	return id, dir, nil
+	next := b.nextBackupSeq(base)
+	for attempt := 0; attempt < 1000; attempt++ {
+		id := base
+		if next > 1 {
+			id = fmt.Sprintf("%s-%d", base, next)
+		}
+		dir := filepath.Join(b.Paths.BackupsDir(), id)
+		err := os.Mkdir(dir, 0o755)
+		if err == nil {
+			return id, dir, nil
+		}
+		if !os.IsExist(err) {
+			return "", "", Usagef("creando backup: %v", err)
+		}
+		// Otro proceso tomó este id: se prueba el siguiente.
+		next++
+	}
+	return "", "", Usagef("creando backup: no hay id libre para %s", base)
+}
+
+// nextBackupSeq devuelve el próximo sufijo libre del segundo dado. El sufijo
+// es el número de backups de ese segundo: uno nuevo siempre es mayor que
+// todos los existentes, aunque el usuario haya borrado alguno.
+func (b *Backend) nextBackupSeq(base string) int {
+	highest := 0
+	entries, _ := os.ReadDir(b.Paths.BackupsDir())
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, base+"-") {
+			continue
+		}
+		if seq := backupSeq(name); seq > highest {
+			highest = seq
+		}
+	}
+	if highest < 1 {
+		if _, err := os.Stat(filepath.Join(b.Paths.BackupsDir(), base)); err == nil {
+			highest = 1
+		}
+	}
+	return highest + 1
+}
+
+// backupSeq devuelve la secuencia de creación que codifica el sufijo del id.
+// El backup sin sufijo es el primero de su segundo (1) y los siguientes son
+// -2, -3, ...: el sufijo es creciente, así ordenar por este número es
+// ordenar por creación. Los ids viejos no cambian: solo cambia el orden.
+func backupSeq(id string) int {
+	parts := strings.Split(id, "-")
+	if len(parts) < 3 {
+		return 1
+	}
+	suffix, err := strconv.Atoi(parts[len(parts)-1])
+	if err != nil || suffix < 2 {
+		return 1
+	}
+	return suffix
 }
 
 // writeManifest escribe el manifest.json de un backup.
@@ -473,8 +527,8 @@ func writeManifest(dir string, manifest backupManifest) error {
 // deja además el sidecar <archivo>.bak-<id> junto al original. El manifest
 // devuelto registra el nombre interno y el destino real: con el destino el
 // restore sabe a dónde va cada archivo.
-func (b *Backend) copyIntoBackup(dir, id string, paths []string) (backupManifest, error) {
-	manifest := backupManifest{CreatedAt: b.now().Unix()}
+func (b *Backend) copyIntoBackup(dir, id string, paths []string, now time.Time) (backupManifest, error) {
+	manifest := backupManifest{CreatedAt: now.Unix()}
 	for _, path := range paths {
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -497,7 +551,8 @@ func (b *Backend) copyIntoBackup(dir, id string, paths []string) (backupManifest
 
 // BackupFiles copia archivos a backups/<id>/ y deja además el sidecar
 // <archivo>.bak-<id>. Si dos llamadas caen en el mismo segundo, la segunda usa
-// un id con sufijo -2: un backup por operación se restaura entero.
+// un id con sufijo -2: un backup por operación se restaura entero. El sufijo
+// es creciente, así `backup list` muestra siempre primero el último creado.
 func (b *Backend) BackupFiles(paths ...string) (string, error) {
 	if len(paths) == 0 {
 		return "", nil
@@ -509,11 +564,12 @@ func (b *Backend) BackupFiles(paths ...string) (string, error) {
 // preservar, el directorio y el manifest existen. El pre-backup de un restore
 // lo necesita: sin ese id el restore no sería reversible.
 func (b *Backend) createBackup(paths []string) (string, error) {
-	id, dir, err := b.newBackupDir()
+	now := b.now()
+	id, dir, err := b.newBackupDir(now)
 	if err != nil {
 		return "", err
 	}
-	manifest, err := b.copyIntoBackup(dir, id, paths)
+	manifest, err := b.copyIntoBackup(dir, id, paths, now)
 	if err != nil {
 		return "", err
 	}
@@ -544,7 +600,7 @@ func (b *Backend) BackupList() ([]BackupEntry, error) {
 			continue
 		}
 		dir := filepath.Join(b.Paths.BackupsDir(), entry.Name())
-		backup := BackupEntry{ID: entry.Name(), Files: []string{}}
+		backup := BackupEntry{ID: entry.Name(), Files: []string{}, Seq: backupSeq(entry.Name())}
 		raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
 		if err == nil {
 			var manifest backupManifest
@@ -572,11 +628,18 @@ func (b *Backend) BackupList() ([]BackupEntry, error) {
 		}
 		backups = append(backups, backup)
 	}
+	// Orden por creación: primero el instante y, si empatan (dos backups en
+	// el mismo segundo), la secuencia del sufijo del id. El sufijo se compara
+	// como número: "-10" es posterior a "-9" aunque como texto se ordenen al
+	// revés.
 	sort.Slice(backups, func(i, j int) bool {
-		if backups[i].CreatedAt == backups[j].CreatedAt {
-			return backups[i].ID > backups[j].ID
+		if backups[i].CreatedAt != backups[j].CreatedAt {
+			return backups[i].CreatedAt > backups[j].CreatedAt
 		}
-		return backups[i].CreatedAt > backups[j].CreatedAt
+		if backups[i].Seq != backups[j].Seq {
+			return backups[i].Seq > backups[j].Seq
+		}
+		return backups[i].ID > backups[j].ID
 	})
 	return backups, nil
 }

@@ -294,6 +294,10 @@ b3l0w settings trial clear
 - `backup list` devuelve `id`, `created_at`, `files` y **`targets`**: los
   destinos reales de cada archivo del backup. Sin `targets` la UI no puede
   mostrar a dónde restaura.
+- El orden de `backup list` es por creación, más nuevo primero: `created_at`
+  y, si dos backups caen en el mismo segundo, `seq` (la secuencia del sufijo
+  del id: `-2`, `-3`, … comparada como número, no como texto). `seq` viaja en
+  el JSON; los ids viejos no cambian (el backup sin sufijo es `seq` 1).
 - `backup restore <id>` **antes de escribir** valida todos los targets del
   manifest (target no vacío, legible si existe) y lee los bytes actuales de
   los que existen. Después crea un **backup previo** del estado actual
