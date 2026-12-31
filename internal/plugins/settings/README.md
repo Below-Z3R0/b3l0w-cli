@@ -106,9 +106,10 @@ corrida**: el schema se lee una vez y cada TOML se parsea una vez. Es lo que
 usa el panel B2 para pintar cientos de controles sin un `get` por clave.
 
 ```json
-{"revision":"v1.0.0-45-g...","count":494,"values":{
+{"revision":"v1.0.0-45-g...","count":501,"values":{
   "appearance.blur.enabled":{"value":true,"type":"bool","default":true,"source":"default"},
   "animation.border.duration_ms":{"value":null,"type":"int","source":"default"},
+  "window_rule[].blur":{"value":true,"type":"bool","default":true,"source":"default"},
   "b3l0w.example":{"value":7,"type":"int","source":"config.toml","orphan":true}
 }}
 ```
@@ -117,9 +118,11 @@ usa el panel B2 para pintar cientos de controles sin un `get` por clave.
   `string`, `color`, `int_or_string` y los **arrays simples** `string_array` y
   `float_array` (el valor va como array JSON). Las tablas, arrays de tablas,
   mapas, uniones de tipo (`string_or_table`, `float_or_table`, …) y los
-  patterns `<name>` quedan para B3: no aparecen. Las plantillas (`ventana[]`)
-  tampoco: no son una clave concreta. `include.files` e
-  `include.optional.files` quedan afuera: son la mecánica del include, no un
+  patterns `<name>` quedan para B3: no aparecen. Las **plantillas escalares**
+  (`ventana[].blur`) sí aparecen: el panel las muestra en solo lectura bajo
+  «Reglas y plantillas» (P11). Las plantillas de **array**
+  (`ventana[].tags`) no: no son una lista editable, son la forma de un item.
+  Todo el subárbol `include.` queda afuera: es la mecánica del include, no un
   ajuste del usuario.
 - La precedencia es la de `get` (`config.toml` + `[include].files` +
   `[include.optional].files`, último gana). `source` es el archivo relativo que

@@ -8,8 +8,9 @@ import (
 )
 
 // p13bSchema es el schema de mentira de P13b: tiene los arrays simples que
-// faltaban en el snapshot (H-04), una plantilla (`[]`), un pattern (`<name>`)
-// y una tabla, para comprobar qué entra y qué no.
+// faltaban en el snapshot (H-04), una plantilla escalar, una plantilla de
+// array, un pattern (`<name>`), los includes y una tabla, para comprobar qué
+// entra y qué no.
 const p13bSchema = `{"version":"1.0.0","revision":"rev-p13b","options":[
 {"path":"appearance.blur.enabled","type":"bool","default":true},
 {"path":"appearance.title_bar.buttons","type":"string_array","values":["minimize","maximize","close"],"default":["minimize","maximize","close"]},
@@ -17,9 +18,13 @@ const p13bSchema = `{"version":"1.0.0","revision":"rev-p13b","options":[
 {"path":"layout.extent_presets","type":"float_array","min":0.1,"max":4.0,"default":[0.3333333333333333,0.5,0.6666666666666666]},
 {"path":"scratchpad[].layout.extent_presets","type":"float_array","min":0.1,"max":4.0},
 {"path":"security_context_rule[].allow_globals","type":"string_array","default":[]},
+{"path":"window_rule[].blur","type":"bool","default":true},
+{"path":"input.device[].layout","type":"enum","values":["es","us"],"default":"es"},
 {"path":"animation.beziers.<name>","type":"float_array","format":"bezier"},
 {"path":"input.cursor.size","type":"int","min":1,"max":64},
-{"path":"output.<name>.position","type":"int_array"}
+{"path":"output.<name>.position","type":"int_array"},
+{"path":"include.files","type":"string_array","default":[]},
+{"path":"include.optional.files","type":"string_array","default":[]}
 ]}`
 
 // newP13bBackend arma el backend de P13b sobre el arnés de P13a: mismo binario
@@ -83,9 +88,12 @@ func TestSnapshotPublicaLosArraysSimples(t *testing.T) {
 	}
 }
 
-// TestSnapshotNoPublicaPlantillasNiPatterns (H-04): las plantillas (`[]`), los
-// patterns (`<name>`) y los includes quedan afuera: no son claves concretas.
-func TestSnapshotNoPublicaPlantillasNiPatterns(t *testing.T) {
+// TestSnapshotPublicaLasPlantillasEscalares (H-04): las plantillas de tipo
+// escalar (`window_rule[].blur`, `input.device[].layout`) sí se publican: el
+// panel las muestra en solo lectura bajo «Reglas y plantillas» (P11). Las
+// plantillas de array no (no son una lista editable), los patterns (`<name>`)
+// tampoco y `include.files` menos: son la mecánica del include.
+func TestSnapshotPublicaLasPlantillasEscalares(t *testing.T) {
 	backend, dir := newP13bBackend(t)
 	writeP13File(t, dir, "config.toml", "[include]\nfiles = []\n\n[include.optional]\nfiles = []\n")
 
@@ -93,6 +101,32 @@ func TestSnapshotNoPublicaPlantillasNiPatterns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UmbrielSnapshot: %v", err)
 	}
+
+	blur, ok := snapshot.Values["window_rule[].blur"]
+	if !ok {
+		t.Fatalf("el snapshot no tiene window_rule[].blur: %v", snapshot.Values)
+	}
+	if blur.Type != "bool" {
+		t.Fatalf("type = %q, quería bool", blur.Type)
+	}
+	if blur.Value != true {
+		t.Fatalf("value = %#v, quería el default true", blur.Value)
+	}
+	if blur.Source != "default" {
+		t.Fatalf("source = %q, quería default", blur.Source)
+	}
+
+	layout, ok := snapshot.Values["input.device[].layout"]
+	if !ok {
+		t.Fatalf("el snapshot no tiene input.device[].layout: %v", snapshot.Values)
+	}
+	if layout.Type != "enum" {
+		t.Fatalf("type = %q, quería enum", layout.Type)
+	}
+	if layout.Value != "es" {
+		t.Fatalf("value = %#v, quería el default es", layout.Value)
+	}
+
 	for _, skipped := range []string{
 		"scratchpad[].layout.extent_presets",
 		"security_context_rule[].allow_globals",
@@ -103,6 +137,39 @@ func TestSnapshotNoPublicaPlantillasNiPatterns(t *testing.T) {
 	} {
 		if _, exists := snapshot.Values[skipped]; exists {
 			t.Fatalf("%s no debería estar en el snapshot: %v", skipped, snapshot.Values)
+		}
+	}
+}
+
+// TestSnapshotCuentaLasClavesPublicadas (H-04): el snapshot publica el
+// total esperable con el schema de mentira: 7 claves (2 escalares simples,
+// 3 arrays simples y 2 plantillas escalares) y ninguna más.
+func TestSnapshotCuentaLasClavesPublicadas(t *testing.T) {
+	backend, dir := newP13bBackend(t)
+	writeP13File(t, dir, "config.toml", "[include]\nfiles = []\n\n[include.optional]\nfiles = []\n")
+
+	snapshot, err := backend.UmbrielSnapshot()
+	if err != nil {
+		t.Fatalf("UmbrielSnapshot: %v", err)
+	}
+	want := []string{
+		"appearance.blur.enabled",
+		"appearance.title_bar.buttons",
+		"general.autostart",
+		"input.cursor.size",
+		"input.device[].layout",
+		"layout.extent_presets",
+		"window_rule[].blur",
+	}
+	if snapshot.Count != len(want) {
+		t.Fatalf("count = %d, quería %d (values: %v)", snapshot.Count, len(want), snapshot.Values)
+	}
+	if len(snapshot.Values) != len(want) {
+		t.Fatalf("len(values) = %d, quería %d: %v", len(snapshot.Values), len(want), snapshot.Values)
+	}
+	for _, key := range want {
+		if _, exists := snapshot.Values[key]; !exists {
+			t.Fatalf("el snapshot no tiene %s: %v", key, snapshot.Values)
 		}
 	}
 }

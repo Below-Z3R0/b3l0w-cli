@@ -315,27 +315,43 @@ var snapshotScalarTypes = map[string]bool{
 	"string_array": true, "float_array": true,
 }
 
-// snapshotSkip son claves que el schema declara pero que no son un ajuste del
-// usuario: los includes son la mecánica del plugin (agrega y saca archivos
-// del include), no algo que el panel pueda escribir.
-func snapshotSkip(path string) bool {
-	return path == "include.files" || path == "include.optional.files"
+// snapshotTemplateTypes son los tipos que se publican aun cuando la ruta es
+// una plantilla (`ventana[]`): el panel las muestra en solo lectura bajo
+// «Reglas y plantillas» (P11), así que perderlas las deja inalcanzables.
+// Las plantillas de array no entran: `ventana[].tags` no es una lista
+// editable, es la forma de un item.
+var snapshotTemplateTypes = map[string]bool{
+	"bool": true, "enum": true, "int": true, "float": true,
+	"string": true, "color": true, "int_or_string": true,
 }
 
-// snapshotScalar dice si una opción del schema es un escalar concreto. Los
+// snapshotSkip son claves que el schema declara pero que no son un ajuste del
+// usuario: los includes son la mecánica del plugin (agrega y saca archivos
+// del include), no algo que el panel pueda escribir. Todo el subárbol
+// `include.` queda afuera, no sólo los dos `files` que se conocían.
+func snapshotSkip(path string) bool {
+	return path == "include" || strings.HasPrefix(path, "include.")
+}
+
+// snapshotScalar dice si una opción del schema es un escalar publicable. Los
 // patterns con `<name>` no son claves: se saltean enteros. Las plantillas
-// (`ventana[]`) tampoco: no son una clave concreta (H-04).
+// (`ventana[]`) de tipo escalar sí se publican (son sólo lectura en el
+// panel); las de array no, porque no son una lista editable (H-04).
 func snapshotScalar(option Option) bool {
 	if strings.ContainsAny(option.Path, "<>") {
-		return false
-	}
-	if strings.Contains(option.Path, "[]") {
 		return false
 	}
 	if snapshotSkip(option.Path) {
 		return false
 	}
-	return snapshotScalarTypes[strings.ToLower(option.Type)]
+	kind := strings.ToLower(option.Type)
+	if !snapshotScalarTypes[kind] {
+		return false
+	}
+	if strings.Contains(option.Path, "[]") && !snapshotTemplateTypes[kind] {
+		return false
+	}
+	return true
 }
 
 // snapshotKnown dice si el schema ya conoce la clave: ruta exacta, pattern
