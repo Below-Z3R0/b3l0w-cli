@@ -15,11 +15,20 @@ type NoctaliaValue struct {
 	Value any    `json:"value"`
 }
 
-// NoctaliaSetResult es la salida de `noctalia set`.
+// NoctaliaSetResult es la salida de `noctalia set`. `persisted` dice si el
+// valor quedó escrito en el settings.toml del state (la persistencia la
+// garantiza el backend, no el IPC) y `reloaded` si Noctalia tomó el cambio en
+// vivo. `warning` explica el aviso cuando el IPC falla pero el archivo quedó
+// escrito (H-06).
 type NoctaliaSetResult struct {
-	OK    bool   `json:"ok"`
-	Key   string `json:"key"`
-	Value any    `json:"value"`
+	OK        bool   `json:"ok"`
+	Key       string `json:"key"`
+	Value     any    `json:"value"`
+	File      string `json:"file,omitempty"`
+	Backup    string `json:"backup,omitempty"`
+	Persisted bool   `json:"persisted"`
+	Reloaded  bool   `json:"reloaded"`
+	Warning   string `json:"warning,omitempty"`
 }
 
 // NoctaliaGet lee por IPC. La respuesta del binario es texto: se intenta JSON
@@ -68,8 +77,15 @@ func unquoteSingle(raw string) (string, bool) {
 	return out.String(), true
 }
 
-// NoctaliaSet escribe por IPC con los argumentos separados. Un string va tal
-// cual (sin comillas); el resto va como JSON compacto.
+// NoctaliaSet escribe el valor en el settings.toml del state (atómico, con
+// backup) y además lo manda por IPC con los argumentos separados. Un string va
+// tal cual (sin comillas); el resto va como JSON compacto.
+//
+// La persistencia la garantiza el backend, no el IPC: `noctalia msg
+// config-set` sólo garantiza el runtime. Si el IPC falla pero el archivo
+// quedó escrito, el comando sale con ok:true, `reloaded:false` y un aviso:
+// el ajuste persiste y se aplica en el próximo arranque (H-06). Si la
+// escritura del archivo falla, no se toca el IPC y el comando sale con error.
 func (b *Backend) NoctaliaSet(key, rawJSON string) (NoctaliaSetResult, error) {
 	if key == "" {
 		return NoctaliaSetResult{}, Usagef("falta la clave")
@@ -78,28 +94,73 @@ func (b *Backend) NoctaliaSet(key, rawJSON string) (NoctaliaSetResult, error) {
 	if err != nil {
 		return NoctaliaSetResult{}, Usagef("valor JSON inválido para %s: %v", key, err)
 	}
+	backupID, err := b.persistNoctaliaValue(key, value)
+	if err != nil {
+		return NoctaliaSetResult{}, err
+	}
+	result := NoctaliaSetResult{
+		OK:        true,
+		Key:       key,
+		Value:     value,
+		File:      b.Paths.NoctaliaState,
+		Backup:    backupID,
+		Persisted: true,
+	}
 	argument := strings.TrimSpace(rawJSON)
 	if text, ok := value.(string); ok {
 		argument = text
 	} else if canonical, err := json.Marshal(value); err == nil {
 		argument = string(canonical)
 	}
-	_, stderr, err := runBinary(b.NoctaliaBin, 5*time.Second, "msg", "config-set", key, argument)
-	if err != nil {
-		message := strings.TrimSpace(stderr)
-		if message == "" {
-			message = err.Error()
-		}
-		return NoctaliaSetResult{}, Usagef("noctalia config-set %s: %s", key, firstLine(message))
+	if _, stderr, err := runBinary(b.NoctaliaBin, 5*time.Second, "msg", "config-set", key, argument); err != nil {
+		result.Warning = "el valor quedó escrito en settings.toml pero Noctalia no lo aplicó en vivo: " + firstLine(errorMessage(stderr, err))
+		return result, nil
 	}
 	if _, stderr, err := runBinary(b.NoctaliaBin, 5*time.Second, "msg", "config-reload"); err != nil {
-		message := strings.TrimSpace(stderr)
-		if message == "" {
-			message = err.Error()
-		}
-		return NoctaliaSetResult{}, Usagef("valor aplicado pero config-reload falló: %s", firstLine(message))
+		result.Warning = "el valor quedó escrito en settings.toml pero Noctalia no recargó la config: " + firstLine(errorMessage(stderr, err))
+		return result, nil
 	}
-	return NoctaliaSetResult{OK: true, Key: key, Value: value}, nil
+	result.Reloaded = true
+	return result, nil
+}
+
+// persistNoctaliaValue escribe la clave en el settings.toml del state,
+// preservando el resto del archivo (comentarios, orden y claves ajenas). Es el
+// mismo patrón que PresetApply: backup antes de escribir y escritura atómica
+// (H-06).
+func (b *Backend) persistNoctaliaValue(key string, value any) (string, error) {
+	content, existed, err := readFileOrEmpty(b.Paths.NoctaliaState)
+	if err != nil {
+		return "", Usagef("leyendo settings.toml: %v", err)
+	}
+	patched, err := patchTOMLValue(content, key, value)
+	if err != nil {
+		return "", err
+	}
+	if _, err := parseTOML(patched); err != nil {
+		return "", Conflictf("el valor de %s no se puede escribir en settings.toml: %v", key, err)
+	}
+	backupID := ""
+	if existed {
+		backupID, err = b.BackupFiles(b.Paths.NoctaliaState)
+		if err != nil {
+			return "", err
+		}
+	}
+	if err := writeAtomic(b.Paths.NoctaliaState, []byte(patched)); err != nil {
+		return "", Usagef("escribiendo settings.toml: %v", err)
+	}
+	return backupID, nil
+}
+
+// errorMessage saca el motivo de un error de proceso: el stderr del binario
+// si lo hay, si no el error de exec.
+func errorMessage(stderr string, err error) string {
+	message := strings.TrimSpace(stderr)
+	if message == "" && err != nil {
+		message = err.Error()
+	}
+	return message
 }
 
 // NoctaliaExport devuelve el TOML exportado por Noctalia. Con sanitized aplica

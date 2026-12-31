@@ -9,6 +9,7 @@ uso: b3l0w settings <comando> [opciones]
   umbriel get <key>               valor, tipo, default y archivo de origen
   umbriel snapshot                todos los escalares efectivos en una corrida
   umbriel set <key> <json>        escribe un valor (--file=<dominio> lo fuerza)
+  umbriel unset <key>             borra la clave del archivo de dominio
   umbriel validate                valida la config de Umbriel
   umbriel init                    crea b3l0w/*.toml y sus includes
   noctalia get <key>              lee un valor por IPC

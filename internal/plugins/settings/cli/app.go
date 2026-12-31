@@ -149,6 +149,16 @@ func (app *app) runUmbriel(args []string) int {
 			return app.fail(err)
 		}
 		return app.writeJSON(result)
+	case "unset":
+		flags := parseArgs(rest)
+		if len(flags.pos) != 1 {
+			return app.usageErr("uso: b3l0w settings umbriel unset <key>")
+		}
+		result, err := app.backend.UmbrielUnset(flags.pos[0])
+		if err != nil {
+			return app.fail(err)
+		}
+		return app.writeJSON(result)
 	case "validate":
 		result, err := app.backend.UmbrielValidate()
 		if code := app.writeJSON(result); code != settings.ExitOK {

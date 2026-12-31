@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -305,16 +306,33 @@ type SnapshotResult struct {
 }
 
 // snapshotScalarTypes son los tipos del schema que el panel B2 pinta como
-// controles simples. Tablas, arrays, mapas y los uniones de tipo son B3.
+// controles simples. Tablas, arrays de tablas, mapas y los uniones de tipo son
+// B3. Los arrays simples de strings y de floats también entran: son una lista
+// editable y si no llegan al panel quedan inalcanzables (H-04).
 var snapshotScalarTypes = map[string]bool{
 	"bool": true, "enum": true, "int": true, "float": true,
 	"string": true, "color": true, "int_or_string": true,
+	"string_array": true, "float_array": true,
+}
+
+// snapshotSkip son claves que el schema declara pero que no son un ajuste del
+// usuario: los includes son la mecánica del plugin (agrega y saca archivos
+// del include), no algo que el panel pueda escribir.
+func snapshotSkip(path string) bool {
+	return path == "include.files" || path == "include.optional.files"
 }
 
 // snapshotScalar dice si una opción del schema es un escalar concreto. Los
-// patterns con `<name>` no son claves: se saltean enteros.
+// patterns con `<name>` no son claves: se saltean enteros. Las plantillas
+// (`ventana[]`) tampoco: no son una clave concreta (H-04).
 func snapshotScalar(option Option) bool {
 	if strings.ContainsAny(option.Path, "<>") {
+		return false
+	}
+	if strings.Contains(option.Path, "[]") {
+		return false
+	}
+	if snapshotSkip(option.Path) {
 		return false
 	}
 	return snapshotScalarTypes[strings.ToLower(option.Type)]
@@ -610,6 +628,257 @@ func (b *Backend) UmbrielSet(key, rawJSON, fileFlag string) (SetResult, error) {
 	return SetResult{OK: true, Key: key, File: path, Backup: backupID, Reloaded: reloaded}, nil
 }
 
+// UnsetResult es la salida de `umbriel unset`. `removed` dice si la clave
+// estaba en un archivo del plugin: si no estaba, el comando es idempotente y
+// sale con 0 igual (H-05).
+type UnsetResult struct {
+	OK       bool   `json:"ok"`
+	Key      string `json:"key"`
+	File     string `json:"file,omitempty"`
+	Backup   string `json:"backup,omitempty"`
+	Removed  bool   `json:"removed"`
+	Reloaded bool   `json:"reloaded"`
+}
+
+// unsetTarget es un archivo del plugin del que hay que borrar la clave.
+type unsetTarget struct {
+	path    string
+	content string
+	patched string
+	deleted bool
+}
+
+// UmbrielUnset borra la clave del archivo de dominio del plugin. El reset del
+// panel lo usa en vez de escribir el default: si no, el default queda fijado
+// en el archivo del usuario y la fila nunca vuelve a "source: default" (H-05).
+//
+// Borra sólo la línea de la clave: el resto del archivo (comentarios, orden,
+// claves desconocidas y secciones vacías) queda intacto. Si el archivo queda
+// sin claves se borra y se saca su entrada del include. Si la clave no está en
+// ningún archivo del plugin no hace nada y sale con 0 (idempotente).
+func (b *Backend) UmbrielUnset(key string) (UnsetResult, error) {
+	result := UnsetResult{Key: key}
+	if key == "" {
+		return result, Usagef("falta la clave")
+	}
+	if strings.Contains(key, "[]") {
+		return result, Conflictf("%s es una plantilla del schema: no se puede borrar", key)
+	}
+	files, err := b.pluginFiles()
+	if err != nil {
+		return result, err
+	}
+	targets := []unsetTarget{}
+	for _, path := range files {
+		content, existed, err := readFileOrEmpty(path)
+		if err != nil {
+			return result, Usagef("leyendo %s: %v", path, err)
+		}
+		if !existed {
+			continue
+		}
+		doc, err := parseTOML(content)
+		if err != nil {
+			return result, Conflictf("%s no es TOML válido: %v", filepath.Base(path), err)
+		}
+		if _, ok := lookupPath(doc, key); !ok {
+			continue
+		}
+		patched, removed, err := removeTOMLKey(content, key)
+		if err != nil {
+			return result, err
+		}
+		if !removed {
+			continue
+		}
+		targets = append(targets, unsetTarget{path: path, content: content, patched: patched})
+	}
+	if len(targets) == 0 {
+		// Idempotente: la clave no estaba en ningún archivo del plugin.
+		result.OK = true
+		return result, nil
+	}
+
+	// Estado previo de config.toml: si algo falla, el include vuelve a estar
+	// como estaba (H-05).
+	rootPath := filepath.Join(b.Paths.UmbrielDir, "config.toml")
+	rootBefore, rootExisted, err := readFileOrEmpty(rootPath)
+	if err != nil {
+		return result, Usagef("leyendo config.toml: %v", err)
+	}
+	// Un archivo sin claves se borra: dejarlo sería un include de un archivo
+	// vacío.
+	for index := range targets {
+		doc, err := parseTOML(targets[index].patched)
+		if err != nil {
+			return result, Conflictf("%s no queda como TOML válido: %v", filepath.Base(targets[index].path), err)
+		}
+		leaves := map[string]any{}
+		flatten("", doc, leaves)
+		targets[index].deleted = len(leaves) == 0
+	}
+	backupPaths := []string{}
+	for _, target := range targets {
+		backupPaths = append(backupPaths, target.path)
+	}
+	if rootExisted {
+		backupPaths = append(backupPaths, rootPath)
+	}
+	backupID, err := b.BackupFiles(backupPaths...)
+	if err != nil {
+		return result, err
+	}
+	restore := func() {
+		for _, target := range targets {
+			_ = writeAtomic(target.path, []byte(target.content))
+		}
+		_ = b.restoreFile(rootPath, rootBefore, rootExisted)
+	}
+	// 1. Los archivos de dominio: se reescriben o se borran.
+	for _, target := range targets {
+		if target.deleted {
+			if err := os.Remove(target.path); err != nil && !os.IsNotExist(err) {
+				restore()
+				return result, Usagef("borrando %s: %v", filepath.Base(target.path), err)
+			}
+			continue
+		}
+		if err := writeAtomic(target.path, []byte(target.patched)); err != nil {
+			restore()
+			return result, Usagef("escribiendo %s: %v", filepath.Base(target.path), err)
+		}
+	}
+	// 2. El include de los archivos borrados.
+	updated := rootBefore
+	if !rootExisted {
+		updated = "[include]\nfiles = []\n\n[include.optional]\nfiles = []\n"
+	}
+	includeChanged := false
+	for _, target := range targets {
+		if !target.deleted {
+			continue
+		}
+		relative := configRelative(b.Paths.UmbrielDir, target.path)
+		next, ok := removeIncludeName(updated, relative)
+		if ok {
+			updated = next
+			includeChanged = true
+		}
+	}
+	if includeChanged {
+		if err := writeAtomic(rootPath, []byte(updated)); err != nil {
+			restore()
+			return result, Usagef("escribiendo config.toml: %v", err)
+		}
+	}
+	// 3. Validar: si la config queda inválida, se restaura todo.
+	validate, err := b.UmbrielValidate()
+	if err != nil {
+		restore()
+		detail := diagnosticsSummary(validate.Diagnostics)
+		if detail == "" {
+			detail = err.Error()
+		}
+		return result, Conflictf("config inválida después de borrar %s: %s", key, detail)
+	}
+	reloaded := false
+	if _, _, err := runBinary(b.UmbrielBin, 5*time.Second, "msg", "config-reload"); err == nil {
+		reloaded = true
+	}
+	result.OK = true
+	result.Removed = true
+	result.File = targets[len(targets)-1].path
+	result.Backup = backupID
+	result.Reloaded = reloaded
+	return result, nil
+}
+
+// pluginFiles devuelve los archivos de dominio del plugin en el orden en que
+// Umbriel los lee: los incluidos en config.toml y, después, los que están en
+// el directorio del plugin pero no incluidos (no tienen efecto, pero se
+// limpian igual).
+func (b *Backend) pluginFiles() ([]string, error) {
+	sources, err := b.effectiveSources()
+	if err != nil {
+		return nil, err
+	}
+	ordered := []string{}
+	seen := map[string]bool{}
+	for _, source := range sources {
+		if !isPluginInclude(source.Relative) {
+			continue
+		}
+		if seen[source.Path] {
+			continue
+		}
+		seen[source.Path] = true
+		ordered = append(ordered, source.Path)
+	}
+	entries, err := os.ReadDir(b.Paths.DomainDir())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return ordered, nil
+		}
+		return nil, Usagef("leyendo %s: %v", b.Paths.DomainDir(), err)
+	}
+	names := []string{}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".toml") {
+			continue
+		}
+		names = append(names, entry.Name())
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		path := filepath.Join(b.Paths.DomainDir(), name)
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+		ordered = append(ordered, path)
+	}
+	return ordered, nil
+}
+
+// removeIncludeName saca un archivo de las listas de include del config.toml
+// sin tocar el resto del archivo. Si la sección no existe, no hace nada: no
+// se crea una lista vacía donde no la había.
+func removeIncludeName(content, name string) (string, bool) {
+	updated := content
+	changed := false
+	for _, section := range []string{"include", "include.optional"} {
+		doc, err := parseTOML(updated)
+		if err != nil {
+			return content, false
+		}
+		lines := strings.Split(updated, "\n")
+		sectionStart, _, _, _, _ := scanIncludeFiles(lines, section)
+		if sectionStart < 0 {
+			continue
+		}
+		names := includeList(doc, section+".files")
+		filtered := []string{}
+		found := false
+		for _, item := range names {
+			if item == name {
+				found = true
+				continue
+			}
+			filtered = append(filtered, item)
+		}
+		if !found {
+			continue
+		}
+		next, ok := setIncludeFiles(updated, section, filtered)
+		if !ok {
+			continue
+		}
+		updated = next
+		changed = true
+	}
+	return updated, changed
+}
+
 // rollbackSet deja la config como estaba antes del set: config.toml byte a
 // byte (así el include agregado también se cae) y el archivo de dominio con
 // su contenido previo, o borrado si lo creó esta llamada (H-02).
@@ -830,15 +1099,51 @@ func checkValue(option Option, value any) error {
 			return ok && number == float64(int64(number))
 		})
 	case "float_array":
-		return checkArray(option, value, func(item any) bool {
+		// El rango del schema aplica a cada elemento: `layout.extent_presets`
+		// no acepta un 0.01 (min 0.1).
+		if err := checkArray(option, value, func(item any) bool {
 			_, ok := asFloat(item)
 			return ok
-		})
+		}); err != nil {
+			return err
+		}
+		if len(option.Values) == 0 && option.Min == nil && option.Max == nil {
+			return nil
+		}
+		items, _ := value.([]any)
+		for index, item := range items {
+			number, _ := asFloat(item)
+			if option.Min != nil && number < *option.Min {
+				return Conflictf("%s[%d]=%v está debajo del mínimo %v", option.Path, index, number, *option.Min)
+			}
+			if option.Max != nil && number > *option.Max {
+				return Conflictf("%s[%d]=%v supera el máximo %v", option.Path, index, number, *option.Max)
+			}
+		}
+		return nil
 	case "string_array":
-		return checkArray(option, value, func(item any) bool {
+		// Un array de strings con `values` en el schema es una lista con
+		// valores permitidos: `appearance.title_bar.buttons` sólo acepta
+		// minimize/maximize/close. Sin esta comprobación el backend acepta
+		// cualquier string y el compositor lo rechaza tarde (H-03/H-04).
+		if err := checkArray(option, value, func(item any) bool {
 			_, ok := item.(string)
 			return ok
-		})
+		}); err != nil {
+			return err
+		}
+		if len(option.Values) == 0 {
+			return nil
+		}
+		items, _ := value.([]any)
+		for index, item := range items {
+			text, _ := item.(string)
+			if err := checkEnumValue(option, text); err != nil {
+				return Conflictf("%s[%d]: %q no es un valor de %s (opciones: %s)",
+					option.Path, index, text, option.Path, strings.Join(option.Values, ", "))
+			}
+		}
+		return nil
 	case "int_or_string_array":
 		return checkArray(option, value, func(item any) bool {
 			if _, ok := item.(string); ok {

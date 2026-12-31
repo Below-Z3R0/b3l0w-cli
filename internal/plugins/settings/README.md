@@ -32,6 +32,7 @@ b3l0w settings umbriel schema [--refresh]
 b3l0w settings umbriel get <key>
 b3l0w settings umbriel snapshot
 b3l0w settings umbriel set <key> <json-value> [--file=<dominio>]
+b3l0w settings umbriel unset <key>
 b3l0w settings umbriel validate
 b3l0w settings umbriel init
 b3l0w settings noctalia get <key>
@@ -113,9 +114,13 @@ usa el panel B2 para pintar cientos de controles sin un `get` por clave.
 ```
 
 - `values` trae los tipos escalares del schema: `bool`, `enum`, `int`, `float`,
-  `string`, `color` e `int_or_string`. Las tablas, arrays, mapas, uniones de
-  tipo (`string_or_table`, `float_or_table`, …) y los patterns `<name>` quedan
-  para B3: no aparecen.
+  `string`, `color`, `int_or_string` y los **arrays simples** `string_array` y
+  `float_array` (el valor va como array JSON). Las tablas, arrays de tablas,
+  mapas, uniones de tipo (`string_or_table`, `float_or_table`, …) y los
+  patterns `<name>` quedan para B3: no aparecen. Las plantillas (`ventana[]`)
+  tampoco: no son una clave concreta. `include.files` e
+  `include.optional.files` quedan afuera: son la mecánica del include, no un
+  ajuste del usuario.
 - La precedencia es la de `get` (`config.toml` + `[include].files` +
   `[include.optional].files`, último gana). `source` es el archivo relativo que
   aportó el valor o `default`.
@@ -160,6 +165,31 @@ para **parsear** y para serializar bloques de tabla/array.
 - `umbriel init` hace backup de `config.toml` antes de tocar los includes.
 - Una clave que el schema ya no conoce se preserva: nunca se borra.
 
+## Borrar una clave (`umbriel unset`)
+
+`umbriel unset <key>` borra la clave del **archivo de dominio del plugin**
+(`b3l0w/*.toml`). Es lo que usa el reset del panel: escribir el default en
+vez de borrar dejaba el default *fijado* en el archivo del usuario y la fila
+nunca volvía a `source: default`.
+
+```json
+{"ok":true,"key":"appearance.blur.enabled","file":"…/b3l0w/appearance.toml","backup":"20261231-024458-4","removed":true,"reloaded":true}
+```
+
+- Borra **sólo** la línea de la clave: comentarios, orden, claves desconocidas
+  y las secciones que quedan vacías quedan intactos. Si la clave nombra una
+  tabla, se borra el bloque entero con su cuerpo.
+- Si el archivo de dominio queda **sin claves**, se borra el archivo y se saca
+  su entrada de `[include].files` / `[include.optional].files` (un include de
+  un archivo vacío no sirve).
+- Backup + escritura atómica, `umbriel config validate` y
+  `umbriel msg config-reload`, igual que `set`. Si la validación falla se
+  restauran los archivos y el `config.toml` byte a byte y se sale con exit 2.
+- Si la clave **no está** en ningún archivo del plugin: `{"ok":true,…,"removed":false}`
+  con **exit 0**. Es idempotente: el reset se puede repetir sin efecto.
+- Si la clave es una **plantilla** del schema (`ventana[].clave`): exit 2 con
+  un error claro; no es una clave concreta y no se puede borrar.
+
 ## Presets
 
 - `preset list` lee los shipped (`B3L0W_SETTINGS_PRESETS_DIR`) y los del usuario.
@@ -193,8 +223,21 @@ para **parsear** y para serializar bloques de tabla/array.
 
 - `noctalia get` parsea la respuesta: JSON primero y, si viene `'light'` (TOML
   con comillas simples), saca una capa y desescapa.
-- `noctalia set` hace `config-set` y después `msg config-reload`; el valor no se
-  aplica hasta la recarga.
+- `noctalia set` **escribe el `settings.toml` del state** (backup + escritura
+  atómica, el patrón de `preset apply`) y además manda `config-set` +
+  `msg config-reload` por IPC. La persistencia la garantiza el backend: el
+  IPC sólo garantiza el runtime.
+
+```json
+{"ok":true,"key":"bar.position","value":"bottom","file":"…/noctalia/settings.toml","backup":"20261231-024458-5","persisted":true,"reloaded":true}
+```
+
+- La escritura preserva el resto del archivo (comentarios, orden y claves
+  ajenas): se edita la línea de la clave, no se reescribe el TOML entero.
+- Si el IPC falla pero el archivo quedó escrito: **exit 0** con `ok:true`,
+  `persisted:true`, `reloaded:false` y un `warning` que explica que el valor
+  persiste pero el runtime no lo tomó (se aplica en el próximo arranque). Si
+  la escritura del archivo falla, no se toca el IPC y se sale con error.
 
 
 ## Trial
@@ -317,9 +360,9 @@ patcher de líneas es propio. Es la única dependencia nueva de este módulo.
 | Archivo | Contenido |
 |---|---|
 | `backend.go` | paths y env, runner con allowlist/timeouts, errores y códigos, trial (get/set/clear), backups, restore con pre-backup, `doctor` |
-| `toml.go` | lectura/parseo, patcher de línea, reemplazo de bloque, escritura atómica |
-| `umbriel.go` | schema cacheado, `get`/`set`/`validate`/`init`, mapa de dominios |
-| `noctalia.go` | `get`/`set`/`export` por IPC y sanitización compartida |
+| `toml.go` | lectura/parseo, patcher de línea, reemplazo de bloque, borrado de una clave, escritura atómica |
+| `umbriel.go` | schema cacheado, `get`/`set`/`unset`/`validate`/`init`, mapa de dominios, snapshot con arrays simples |
+| `noctalia.go` | `get`/`set` (escribe el state + IPC)/`export` por IPC y sanitización compartida |
 | `presets.go` | list/show/apply (COW y overrides)/save/delete |
 | `preset_validate.go` | validación propia del preset: 32 widgets integrados, enum `position`, grupos `capsule_group` por barra y `bar.order` |
 | `store.go` | `catalog` y `update`: invoca `b3l0w --json` y `install|uninstall` con argv separado, allowlist sin shell |
