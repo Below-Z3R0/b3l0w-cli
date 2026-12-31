@@ -13,7 +13,7 @@ const p13bUmbrielScript = `#!/bin/sh
 echo "umbriel $*" >> "$FAKE_LOG"
 case "$1 $2" in
   "config schema")
-    printf '%s\n' '{"version":"1.0.0","revision":"rev-p13b","options":[{"path":"appearance.blur.enabled","type":"bool","default":true},{"path":"appearance.title_bar.buttons","type":"string_array","values":["minimize","maximize","close"],"default":["minimize","maximize","close"]},{"path":"layout.extent_presets","type":"float_array","min":0.1,"max":4.0,"default":[0.3333333333333333,0.5,0.6666666666666666]},{"path":"scratchpad[].layout.extent_presets","type":"float_array"}]}' ;;
+    printf '%s\n' '{"version":"1.0.0","revision":"rev-p13b","options":[{"path":"appearance.blur.enabled","type":"bool","default":true},{"path":"appearance.title_bar.buttons","type":"string_array","values":["minimize","maximize","close"],"default":["minimize","maximize","close"]},{"path":"layout.extent_presets","type":"float_array","min":0.1,"max":4.0,"default":[0.3333333333333333,0.5,0.6666666666666666]},{"path":"scratchpad[].layout.extent_presets","type":"float_array"},{"path":"window_rule[].blur","type":"bool","default":true}]}' ;;
   "config validate")
     if [ -n "$P13B_VALIDATE_FAIL" ]; then
       printf '%s\n' '{"valid":false,"diagnostics":[{"severity":"error","message":"algo roto","file":"/tmp/x.toml","line":2}]}'
@@ -143,7 +143,9 @@ func TestUmbrielUnsetInvalidoRestauraElArchivo(t *testing.T) {
 }
 
 // TestUmbrielSnapshotConArraysPorCLI: el snapshot trae los arrays simples con
-// su tipo y su valor (H-04).
+// su tipo y su valor (H-04), y las plantillas escalares en solo lectura: el
+// panel las muestra bajo «Reglas y plantillas» (P11). Las plantillas de array
+// no entran.
 func TestUmbrielSnapshotConArraysPorCLI(t *testing.T) {
 	sandbox := newP13bSandbox(t)
 	code, payload, stderr := sandbox.run("umbriel", "snapshot")
@@ -170,7 +172,14 @@ func TestUmbrielSnapshotConArraysPorCLI(t *testing.T) {
 		t.Fatalf("type = %v, quería float_array", presets["type"])
 	}
 	if _, exists := values["scratchpad[].layout.extent_presets"]; exists {
-		t.Fatalf("la plantilla no debería estar en el snapshot: %v", values)
+		t.Fatalf("la plantilla de array no debería estar en el snapshot: %v", values)
+	}
+	template, ok := values["window_rule[].blur"].(map[string]any)
+	if !ok {
+		t.Fatalf("el snapshot no tiene window_rule[].blur: %v", values)
+	}
+	if template["type"] != "bool" || template["value"] != true || template["source"] != "default" {
+		t.Fatalf("la plantilla escalar salió mal: %v", template)
 	}
 }
 
