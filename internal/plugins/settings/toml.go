@@ -560,6 +560,53 @@ func patchTOMLValue(content, key string, value any) (string, error) {
 	return patchBlock(content, key, value)
 }
 
+// removeTOMLKey borra la clave del contenido y devuelve el contenido nuevo y
+// si la clave estaba. Preserva el resto del archivo: comentarios, orden,
+// claves desconocidas y las secciones que quedan vacías (H-05). Si la clave
+// nombra una tabla, se borra el bloque entero con su cuerpo.
+func removeTOMLKey(content, key string) (string, bool, error) {
+	segments := splitKeySegments(key)
+	if len(segments) == 0 || segments[len(segments)-1] == "" {
+		return content, false, Usagef("clave inválida: %q", key)
+	}
+	lines := strings.Split(content, "\n")
+	out := make([]string, 0, len(lines))
+	current := []string{}
+	skipping := false
+	removed := false
+	for _, line := range lines {
+		if header, ok := normalizeHeader(line); ok {
+			headerSegments := splitKeySegments(header)
+			// La clave nombra una tabla (o una subtabla): se borra el bloque.
+			if len(headerSegments) >= len(segments) && sameSegments(headerSegments[:len(segments)], segments) {
+				skipping = true
+				removed = true
+				current = headerSegments
+				continue
+			}
+			skipping = false
+			current = headerSegments
+			out = append(out, line)
+			continue
+		}
+		if skipping {
+			continue
+		}
+		if lineSegments, ok := lineKeySegments(line); ok {
+			full := make([]string, 0, len(current)+len(lineSegments))
+			full = append(full, current...)
+			full = append(full, lineSegments...)
+			if sameSegments(full, segments) ||
+				(len(full) > len(segments) && sameSegments(full[:len(segments)], segments)) {
+				removed = true
+				continue
+			}
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n"), removed, nil
+}
+
 // lookupPath busca una clave punteada en el documento usando segmentos TOML
 // (respeta claves citadas). Prueba primero la clave restante entera para que
 // las claves de keybinds con puntos no se partan mal.
